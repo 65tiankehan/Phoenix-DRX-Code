@@ -4,7 +4,7 @@
   "displayName": "Phoenix-DRX",
   "exeName": "phoenix-drx.exe",
   "publisher": "Phoenix-DRX",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "tagline": "SPT 存档编辑器 · 永久免费",
   "taglineEn": "SPT profile editor · free forever",
   "defaultDirName": "Phoenix-DRX",
@@ -15,7 +15,7 @@
   },
   "uninstall": {
     "keepUserData": true,
-    "dataDirs": ["%APPDATA%/com.phoenixdrx.app"]
+    "dataDirs": ["%APPDATA%/com.phoenix.drx", "%LOCALAPPDATA%/com.phoenix.drx"]
   },
   "webview2": {
     "required": true

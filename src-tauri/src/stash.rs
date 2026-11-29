@@ -519,6 +519,9 @@ fn load_addable(app: &AppHandle, db: &ItemsDb) -> (Vec<AddCategoryRow>, Vec<AddI
     };
     // 真实 handbook 分类只有 Id/ParentId/Icon，无 Name 字段；
     // 分类名 = locales 按「裸分类 Id」查（参考 HandbookCategory 本地化口径）
+    // 少数分类 BSG 没给本地化名（实测 `6564b96a189fe36f356d177c`，护甲插板材料桶，
+    // icon_barter_others，挂 343 件物品）→ 这里留空串，由前端换成「其他」兜底文案；
+    // 拿 24 位 hex Id 当名字显示是旧实现的事故，别再回退成 key。
     let cat_name = |c: &Value| -> String {
         let key = c.get("Id").and_then(|n| n.as_str()).unwrap_or("");
         db.names
@@ -526,7 +529,7 @@ fn load_addable(app: &AppHandle, db: &ItemsDb) -> (Vec<AddCategoryRow>, Vec<AddI
             .and_then(|n| n.get(key))
             .and_then(|x| x.as_str())
             .map(|s| s.to_string())
-            .unwrap_or_else(|| key.to_string())
+            .unwrap_or_default()
     };
     let categories: Vec<AddCategoryRow> = v
         .get("Categories")

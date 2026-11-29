@@ -64,6 +64,8 @@
   >([])
   /** 添加物品的目标：仓库网格 / 口袋（口袋格是 1×1，只列 1×1 物品） */
   let addTarget = $state<'stash' | 'pocket'>('stash')
+  /** 一次添加几件（1..9999）：后端按堆叠上限自动拆行，口袋只放 1 件 */
+  let addCount = $state(1)
   /** 口袋格名：口袋模板的四个 1×1 格（pocket1..pocket4） */
   const POCKET_CELLS = ['pocket1', 'pocket2', 'pocket3', 'pocket4']
   let rubles = $state(0)
@@ -97,10 +99,24 @@
   let dlgKind = $state<'one' | 'stash' | 'equip'>('one')
   let dlgId = $state('')
 
-  const rootId = $derived(categories.find((c) => c.parentId === null)?.id ?? '')
-  /** 顶层分类：parent 是根；子分类：parent 是顶层（稿图两级树） */
-  const topCats = $derived(categories.filter((c) => c.parentId === rootId && rootId))
+  /**
+   * 真实 handbook 是**多根**树（实测 14 个顶层：装备/武器/弹药/交换用物品…，最多三层），
+   * 旧实现只认「唯一根」的子树，把其他 13 个根整个丢掉（事故：仓库分类只剩「装备」的 10 个子类）。
+   * 这里：无 parentId 的都算顶层，子级按 parentId 递归挂载，与参考编辑器 TreeView 口径一致。
+   */
+  const topCats = $derived(categories.filter((c) => !c.parentId))
   const subsOf = (topId: string) => categories.filter((c) => c.parentId === topId)
+  /** 分类显示名：BSG 没给本地化名的分类（如护甲插板材料桶）一律显示「其他」，绝不显示 hex Id */
+  const catLabel = (c: { name: string }) => c.name || t('stash.tree.other')
+  /** 选中分类的整棵子树（含自己）：挂在子级/孙级上的物品，选中父级也要能看到 */
+  const catScope = (id: string): string[] => {
+    const out = [id]
+    for (let i = 0; i < out.length; i++) {
+      const pid = out[i]
+      for (const c of categories) if (c.parentId === pid && !out.includes(c.id)) out.push(c.id)
+    }
+    return out
+  }
 
   /** 当前分类的可添加列表；选中根分类 = 全部物品（稿图「全部物品」语义） */
   const visAddable = $derived.by(() => {
@@ -108,7 +124,8 @@
     return addable.filter((a) => {
       // 加到口袋时只列 1×1 的物品：口袋格就是 1×1，多格物品后端会直接拒绝
       if (addTarget === 'pocket' && (a.w !== 1 || a.h !== 1)) return false
-      if (curCat !== rootId && a.categoryId !== curCat) return false
+      // 空 curCat = 「全部物品」；否则按整棵子树匹配（父级分类也要带出子级物品）
+      if (curCat && !catScope(curCat).includes(a.categoryId)) return false
       if (!q) return true
       // 名称 / 短名（M4A1）/ 模板 id 三者都命中，中文名与英文缩写都能搜
       return (
@@ -342,7 +359,9 @@
       void runOps([{ op: 'addToPocket', tpl }], true)
       return
     }
-    void runOps([{ op: 'addItem', tpl }], true)
+    // 数量由「数量」步进器给；后端按堆叠上限自动拆成多行（stash.rs add_item_to_stash）
+    const count = Math.min(9999, Math.max(1, Math.floor(addCount) || 1))
+    void runOps([{ op: 'addItem', tpl, count }], true)
   }
 
   /** 口袋内换格（pocket1..pocket4）；目标格有物品时后端两者互换 */
@@ -382,8 +401,8 @@
     hasModded = data.hasModded
     stashCols = data.gridCols
     stashRows = data.gridRows
-    // 默认选中第一个顶层分类（无子分类时退回根 = 全部物品）
-    curCat = topCats[0]?.id ?? rootId
+    // 默认落在「全部物品」：多根树没有一个天然的默认分支，开局给全集最不容易找不到东西
+    curCat = ''
     loaded = true
   }
 
@@ -443,7 +462,7 @@
           {t('stash.act.clearStash')}
         </button>
       {:else if seg === 'add'}
-        <button class="btn ghost" type="button" onclick={() => { playSound('ui'); curCat = rootId }} disabled={!loaded}>
+        <button class="btn ghost" type="button" onclick={() => { playSound('ui'); curCat = '' }} disabled={!loaded}>
           {t('stash.act.allItems')}
         </button>
       {:else}
@@ -712,18 +731,26 @@
           <span>{t('stash.warn.presets')}</span>
         </div>
         <div class="addwrap">
+          {#snippet catNode(c: { id: string; name: string }, depth: number)}
+            <button
+              class="titem"
+              class:sub={depth > 0}
+              style:padding-left={`${10 + depth * 18}px`}
+              type="button"
+              class:on={curCat === c.id}
+              onclick={() => { playSound('ui'); curCat = c.id }}
+            >
+              <span class="tico"></span>{catLabel(c)}
+            </button>
+            {#each subsOf(c.id) as kid (kid.id)}
+              {@render catNode(kid, depth + 1)}
+            {/each}
+          {/snippet}
           <aside class="tree">
             {#each topCats as top (top.id)}
-              <button class="titem" type="button" class:on={curCat === top.id} onclick={() => { playSound('ui'); curCat = top.id }}>
-                <span class="tico"></span>{top.name}
-              </button>
-              {#each subsOf(top.id) as sub (sub.id)}
-                <button class="titem sub" type="button" class:on={curCat === sub.id} onclick={() => { playSound('ui'); curCat = sub.id }}>
-                  <span class="tico"></span>{sub.name}
-                </button>
-              {/each}
+              {@render catNode(top, 0)}
             {/each}
-            <button class="titem" type="button" class:on={curCat === rootId} onclick={() => { playSound('ui'); curCat = rootId }}>
+            <button class="titem" type="button" class:on={!curCat} onclick={() => { playSound('ui'); curCat = '' }}>
               <span class="tico"></span>{t('stash.tree.all')}
             </button>
           </aside>
@@ -749,6 +776,34 @@
               >{t('stash.add.target.pocket')}</button>
               {#if addTarget === 'pocket'}
                 <span class="atnote">{pockets.length} / 4</span>
+              {:else}
+                <!-- 数量：一次加多件，后端按堆叠上限自动拆行（口袋只有 1 格，不出这个控件） -->
+                <span class="atlabel">{t('stash.add.count')}</span>
+                <div class="stepbox">
+                  <button
+                    class="stepbtn"
+                    type="button"
+                    disabled={addCount <= 1}
+                    onclick={() => { playSound('ui'); addCount = Math.max(1, addCount - 1) }}
+                  >−</button>
+                  <input
+                    class="stepin"
+                    type="text"
+                    inputmode="numeric"
+                    aria-label={t('stash.add.count')}
+                    value={String(addCount)}
+                    oninput={(e) => {
+                      const n = Number(e.currentTarget.value.replace(/\D/g, ''))
+                      addCount = Number.isFinite(n) ? Math.min(9999, Math.max(1, n)) : 1
+                    }}
+                  />
+                  <button
+                    class="stepbtn"
+                    type="button"
+                    disabled={addCount >= 9999}
+                    onclick={() => { playSound('ui'); addCount = Math.min(9999, addCount + 1) }}
+                  >+</button>
+                </div>
               {/if}
             </div>
             <div class="qcard">
@@ -1491,6 +1546,54 @@
     font-size: 12px;
     color: var(--phx-text-3);
     margin-left: 2px;
+  }
+  /* 数量步进器：自绘 − / 数字 / +（不用原生 number 控件） */
+  .stepbox {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 24px;
+    padding: 0 3px;
+    border-radius: 999px;
+    border: 0.5px solid var(--phx-sep);
+    background: var(--phx-fill-quaternary);
+    margin-left: 4px;
+  }
+  .stepbtn {
+    width: 18px;
+    height: 18px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--phx-text-2);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.12s, color 0.12s;
+  }
+  .stepbtn:not(:disabled):hover {
+    background: var(--phx-fill-tertiary);
+    color: var(--phx-text);
+  }
+  .stepbtn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .stepin {
+    width: 44px;
+    height: 18px;
+    border: none;
+    background: transparent;
+    color: var(--phx-text);
+    font-size: 12px;
+    text-align: center;
+    font-family: inherit;
+    outline: none;
+    font-variant-numeric: tabular-nums;
   }
 
   /* ———————— 格子视图（稿图 09 屏） ———————— */

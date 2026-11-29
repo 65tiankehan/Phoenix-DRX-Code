@@ -320,7 +320,8 @@ fn write_uninstall_registry(cfg: &Config, target: &Path) -> Result<(), String> {
     key.set_value("Publisher", &cfg.publisher).map_err(|e| e.to_string())?;
     key.set_value("InstallLocation", &target.to_string_lossy().to_string()).map_err(|e| e.to_string())?;
     key.set_value("DisplayIcon", &target.join(&cfg.exe_name).to_string_lossy().to_string()).map_err(|e| e.to_string())?;
-    key.set_value("UninstallString", &format!("\"{}\"", uninstaller.display())).map_err(|e| e.to_string())?;
+    // 必须带 --uninstall：缺了它，从「添加/删除程序」点卸载会进安装向导（0.3.0 事故）
+    key.set_value("UninstallString", &format!("\"{}\" --uninstall", uninstaller.display())).map_err(|e| e.to_string())?;
     key.set_value("NoModify", &1u32).map_err(|e| e.to_string())?;
     key.set_value("NoRepair", &1u32).map_err(|e| e.to_string())?;
     key.set_value("EstimatedSize", &(dir_size_kb(target) as u32)).map_err(|e| e.to_string())?;
@@ -440,9 +441,22 @@ fn run_install(app: AppHandle, target: PathBuf, desktop_sc: bool, start_menu_sc:
     ok
 }
 
+/// 卸载器模式判定：显式 `--uninstall` 参数，或本进程文件名就叫 Uninstall.exe。
+/// 安装时 run_install 把自身复制成 `<安装目录>\Uninstall.exe` 并登记为卸载入口，
+/// 用户直接在目录里双击那个副本时没有任何参数 —— 只看参数会让卸载器退回安装向导（0.3.0 事故）。
+fn launched_as_uninstaller() -> bool {
+    if std::env::args().any(|a| a == "--uninstall") {
+        return true;
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("uninstall"))
+}
+
 #[tauri::command]
 fn installer_info() -> LaunchInfo {
-    let mode = if std::env::args().any(|a| a == "--uninstall") { "uninstall" } else { "install" };
+    let mode = if launched_as_uninstaller() { "uninstall" } else { "install" };
     let install_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -574,8 +588,13 @@ fn run_uninstall(app: AppHandle, keep_data: bool) {
     if !keep_data {
         emit(&app, "removing", 60.0, "删除个人数据");
         let appdata = std::env::var("APPDATA").unwrap_or_default();
+        let localappdata = std::env::var("LOCALAPPDATA").unwrap_or_default();
         for tpl in &cfg.uninstall.data_dirs {
-            let expanded = tpl.replace("%APPDATA%", &appdata).replace('/', "\\");
+            // %LOCALAPPDATA% 必须先换：它字面上以 APPDATA 结尾，先换 %APPDATA% 会把它劈成 %LOCAL<appdata>
+            let expanded = tpl
+                .replace("%LOCALAPPDATA%", &localappdata)
+                .replace("%APPDATA%", &appdata)
+                .replace('/', "\\");
             rm_rf(Path::new(&expanded));
         }
     }
@@ -588,13 +607,41 @@ fn run_uninstall(app: AppHandle, keep_data: bool) {
             }
         }
     }
-    // 自删除：卸载器 exe 运行中删不掉自己，退出前挂延迟 cmd 清掉整个目录（方案 §四.1）
-    let dir_str = dir.to_string_lossy().to_string();
-    let _ = cmd_hidden(&["/C", "timeout /t 2 /nobreak >nul & rmdir /s /q", &format!("\"{}\"", dir_str)]);
+    // 自删除：卸载器 exe 运行中删不掉自己，得等本进程退出后由外部进程清目录。
+    // 旧做法是一条 `timeout /t 2 & rmdir` 的 cmd：无控制台时 timeout 立刻失败，rmdir 于是在
+    // exe 仍被占用时执行 → 卸载完留一个只剩 Uninstall.exe 的空壳目录（0.3.0 事故）。
+    // 改为落临时脚本 + start 分离进程，脚本自己轮询重试，删成功后再删脚本。
+    schedule_self_delete(&dir);
     emit(&app, "done", 100.0, "卸载完成");
     *app.state::<InstallState>().running.lock().unwrap() = false;
     std::thread::sleep(std::time::Duration::from_millis(400)); // 给前端一帧看到完成
     app.exit(0);
+}
+
+/// 落一个临时 .cmd 并分离启动：轮询重试删除整目录（本进程退出、exe 解锁后才可能成功）。
+#[cfg(windows)]
+fn schedule_self_delete(dir: &Path) {
+    use std::os::windows::process::CommandExt;
+    let script = std::env::temp_dir().join(format!("phx-uninstall-{}.cmd", std::process::id()));
+    let dir_str = dir.to_string_lossy().to_string();
+    let body = format!(
+        "@echo off\r\n\
+         for /l %%i in (1,1,40) do (\r\n\
+         \x20 rmdir /s /q \"{dir}\" >nul 2>&1\r\n\
+         \x20 if not exist \"{dir}\" goto done\r\n\
+         \x20 ping -n 2 127.0.0.1 >nul\r\n\
+         )\r\n\
+         :done\r\n\
+         del /f /q \"%~f0\" >nul 2>&1\r\n",
+        dir = dir_str
+    );
+    if fs::write(&script, body).is_err() {
+        return;
+    }
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "/min", "", &script.to_string_lossy()])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW（start 只闪一下，不常驻）
+        .spawn();
 }
 
 #[cfg(not(windows))]
