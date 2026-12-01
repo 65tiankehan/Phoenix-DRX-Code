@@ -36,3 +36,18 @@ export function setReducedMotion(v: boolean): void {
 export function applyMotionClass(): void {
   document.documentElement.classList.toggle('phx-reduced-motion', isReducedMotion())
 }
+
+/**
+ * 弹性出场曲线（感官层基线：侧抽屉出场的「弹一下」）。
+ * t=0 → 0、t=1 → 1，中间只过冲一次、峰值约 1.1（140px 位移约回弹 14px）。
+ * 不用 elasticOut 是因为它一来回摆三次、峰值 1.37，看着像卡通弹簧；
+ * 抽成纯函数是为了让 vitest 钉住「确实过冲、且不过火」，曲线被换成普通 ease 会红。
+ */
+export function springOut(t: number): number {
+  if (t <= 0) return 0
+  if (t >= 1) return 1
+  const s = 1.70158;
+  const t1 = t - 1;
+  return 1 + (s + 1) * t1 * t1 * t1 + s * t1 * t1;
+}
+

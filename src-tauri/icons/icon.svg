@@ -1,23 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- 应用图标源：dock 蓝色 P 标识（PhxDock dock-logo 同源）。
-       圆角比例 232/960 对齐 dock 9/34；主色 phx accent 0091ff 渐变；白色粗斜体 P。
+  <!-- 应用图标源（C2 暗顶版，2026-12-02 定稿）。
+       工艺照抄 tengriqaghan 的 build/icon.svg：squircle 超椭圆 + 多层渐变直接填路径
+       （不用 clipPath 包 rect —— resvg 在 ≤32px 会在四角渲染白色伪影）+ glyph 自身渐变/顶部受光/投影。
+       字形一个坐标未改：笔画 130/1024、skewX(-10)、重心与旧图标完全一致。
+       底色沿用旧图标方向（顶深底亮）：#00447f → #0073d6 → #22a6ff。
        更新方式：改此文件后 npx tauri icon src-tauri/icons/icon.svg 重新生成全套。 -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0059a6"/>
-      <stop offset="1" stop-color="#0091ff"/>
+    <path id="sq" d="M 230 0 L 794 0 C 923 0 1024 101 1024 230 L 1024 794 C 1024 923 923 1024 794 1024 L 230 1024 C 101 1024 0 923 0 794 L 0 230 C 0 101 101 0 230 0 Z"/>
+
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00447f"/><stop offset="52%" stop-color="#0073d6"/><stop offset="100%" stop-color="#22a6ff"/>
     </linearGradient>
+    <linearGradient id="diag" x1="0" y1="1024" x2="1024" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".26"/><stop offset="55%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="duo" cx="80%" cy="14%" r="70%">
+      <stop offset="0" stop-color="#a78bfa" stop-opacity=".34"/><stop offset="62%" stop-color="#a78bfa" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="top" cx="50%" cy="6%" r="58%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="66%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig" cx="50%" cy="100%" r="74%">
+      <stop offset="52%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#001233" stop-opacity=".30"/>
+    </radialGradient>
+
+    <linearGradient id="p-stroke" x1="0" y1="240" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="56%" stop-color="#f2f9ff"/><stop offset="1" stop-color="#c8dff2"/>
+    </linearGradient>
+    <linearGradient id="p-shine" x1="0" y1="240" x2="0" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="p-shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#001a3a" flood-opacity=".45"/>
+    </filter>
   </defs>
-  <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>
-  <g
-    fill="none"
-    stroke="#ffffff"
-    stroke-width="130"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    transform="translate(155 -13) skewX(-10)"
-  >
-    <path d="M300 265 V785"/>
-    <path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+
+  <use href="#sq" fill="url(#base)"/>
+  <use href="#sq" fill="url(#diag)"/>
+  <use href="#sq" fill="url(#duo)"/>
+  <use href="#sq" fill="url(#top)"/>
+  <use href="#sq" fill="url(#vig)"/>
+  <use href="#sq" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="10"/>
+
+  <g filter="url(#p-shadow)">
+    <g fill="none" stroke="url(#p-stroke)" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>
+    <g fill="none" stroke="url(#p-shine)" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>
   </g>
 </svg>

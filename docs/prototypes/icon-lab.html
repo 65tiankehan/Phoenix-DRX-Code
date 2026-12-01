@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Phoenix-DRX 图标实验台 · A 九宫格火 / B 重做 P</title>
+<style>
+  :root{
+    --phx-win-bg:#09090b; --phx-surface:#101013; --phx-surface-2:#16161a;
+    --phx-glass-float:#191920; --phx-sep:rgba(255,255,255,.08); --phx-sep-strong:rgba(255,255,255,.14);
+    --phx-text:rgba(255,255,255,.92); --phx-text-2:rgba(235,235,245,.6); --phx-text-3:rgba(235,235,245,.3);
+    --phx-accent:#0091ff; --phx-accent-dim:rgba(0,145,255,.16);
+    --phx-orange:#a78bfa; --phx-orange-dim:rgba(167,139,250,.16);
+    --phx-r-card:12px; --phx-r-btn:8px;
+    --phx-font-sans:-apple-system,'SF Pro Text','Segoe UI Variable','Segoe UI','Microsoft YaHei UI',sans-serif;
+    --phx-font-mono:ui-monospace,Consolas,monospace;
+    --lab-light:#f4f4f6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--phx-win-bg); color:var(--phx-text);
+    font:14px/1.55 var(--phx-font-sans); padding:40px 32px 80px;
+  }
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--phx-text-2);margin:0 0 28px;max-width:74ch}
+  h2{font-size:17px;margin:0 0 4px}
+  .tag{font:11px var(--phx-font-mono);color:var(--phx-text-3);letter-spacing:.06em;text-transform:uppercase}
+  section{
+    background:var(--phx-surface); border:1px solid var(--phx-sep);
+    border-radius:var(--phx-r-card); padding:22px 24px 26px; margin:0 0 20px;
+  }
+  .head{display:flex;align-items:baseline;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+  .verdict{font:11px var(--phx-font-mono);padding:2px 8px;border-radius:999px;border:1px solid var(--phx-sep-strong);color:var(--phx-text-2)}
+  .verdict.warn{color:#ffc860;border-color:rgba(255,159,10,.32);background:rgba(255,159,10,.1)}
+  .verdict.ok{color:#30d158;border-color:rgba(48,209,88,.32);background:rgba(48,209,88,.1)}
+  .ladder{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+  .cell{display:flex;flex-direction:column;align-items:center;gap:8px}
+  .pad{
+    display:grid;place-items:center;border-radius:var(--phx-r-btn);
+    background:#0b0a0e;border:1px solid var(--phx-sep);
+  }
+  .pad.light{background:var(--lab-light);border-color:rgba(0,0,0,.1)}
+  .pad.forge{background:#1b1f27;border-color:rgba(255,255,255,.07)}
+  .cap{font:11px var(--phx-font-mono);color:var(--phx-text-3)}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+  .panel{background:var(--phx-surface-2);border:1px solid var(--phx-sep);border-radius:var(--phx-r-btn);padding:16px}
+  .panel h3{margin:0 0 10px;font-size:13px;color:var(--phx-text-2);font-weight:600}
+  ul{margin:0;padding-left:18px;color:var(--phx-text-2)}
+  li{margin:3px 0}
+  code{font:12px var(--phx-font-mono);color:var(--phx-text);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px}
+  .hero{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+  .rowlist{display:flex;align-items:center;gap:10px;background:#1b1f27;border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:10px 12px}
+  .rowlist .ghost{width:48px;height:48px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.05)}
+  .rowlist .mine{outline:1px solid rgba(0,145,255,.5);outline-offset:2px;border-radius:10px}
+  .rowlist .txt{color:var(--phx-text-2);font-size:12px;margin-left:6px}
+  .note{color:var(--phx-text-3);font-size:12px;margin-top:12px}
+  .pick{margin-top:8px}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--phx-sep);vertical-align:top}
+  th{color:var(--phx-text-3);font-weight:600;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+  td code{font-size:11.5px}
+</style>
+</head>
+<body>
+
+<h1>图标实验台</h1>
+<p class="sub">
+  四个候选并排：<b>0 = 现有</b>（0.3.1 线上那枚）、<b>A = 九宫格仓库 + 一格青火</b>、<b>B = 重做 P</b>、
+  <b>C = 旧字形 P + 参考项目那套工艺</b>（字形不动，只换工艺；C1 亮顶 / C2 暗顶）。
+  每个候选都在同一组尺寸（16/24/32/48/64/128/256）和三种背景下给出，尺寸按原生像素渲染，不是缩放预览。
+  色值全部取自 <code>src/app.css</code> 的真实 token（accent <code>#0091ff</code>、紫 <code>#a78bfa</code>、底 <code>#101013</code>）。
+</p>
+
+<!-- ============ 共享 defs：三枚图标共用，避免克隆出重复 id ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <path id="sq" d="M 230 0 L 794 0 C 923 0 1024 101 1024 230 L 1024 794 C 1024 923 923 1024 794 1024 L 230 1024 C 101 1024 0 923 0 794 L 0 230 C 0 101 101 0 230 0 Z"/>
+
+  <!-- 0 现有：两段蓝 + 描边 P -->
+  <linearGradient id="o-base" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0059a6"/><stop offset="1" stop-color="#0091ff"/>
+  </linearGradient>
+
+  <!-- A：近黑紫底 + 四层光 -->
+  <linearGradient id="a-base" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1a1424"/><stop offset="55%" stop-color="#0f0c16"/><stop offset="1" stop-color="#08070b"/>
+  </linearGradient>
+  <radialGradient id="a-purple" cx="86%" cy="92%" r="72%">
+    <stop offset="0" stop-color="#a78bfa" stop-opacity=".42"/><stop offset="62%" stop-color="#a78bfa" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="a-cyan" cx="14%" cy="8%" r="66%">
+    <stop offset="0" stop-color="#4fd8ff" stop-opacity=".30"/><stop offset="64%" stop-color="#4fd8ff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="a-top" cx="50%" cy="10%" r="70%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".12"/><stop offset="66%" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="a-vig" cx="50%" cy="104%" r="74%">
+    <stop offset="48%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+  <linearGradient id="a-fire" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#b6f2ff"/><stop offset="52%" stop-color="#4fd8ff"/><stop offset="1" stop-color="#0091ff"/>
+  </linearGradient>
+  <filter id="a-glow" x="-70%" y="-70%" width="240%" height="240%">
+    <feGaussianBlur stdDeviation="34"/>
+  </filter>
+
+  <!-- C：旧字形 P + 参考项目那套工艺（squircle + 多层光 + glyph 材质） -->
+  <!-- C1 亮顶版：光从左上，顶亮底深（参考项目的打光方向） -->
+  <linearGradient id="c1-base" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#3aa8ff"/><stop offset="48%" stop-color="#1f6fe6"/><stop offset="100%" stop-color="#16308f"/>
+  </linearGradient>
+  <linearGradient id="c1-diag" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".42"/><stop offset="52%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="c1-duo" cx="84%" cy="90%" r="74%">
+    <stop offset="0" stop-color="#7a5cff" stop-opacity=".42"/><stop offset="62%" stop-color="#7a5cff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c1-top" cx="50%" cy="12%" r="66%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".46"/><stop offset="64%" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c1-vig" cx="50%" cy="102%" r="72%">
+    <stop offset="50%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#0a1a4d" stop-opacity=".42"/>
+  </radialGradient>
+
+  <!-- C2 暗顶版：沿用旧图标的明暗方向（顶深底亮），只加层次 -->
+  <linearGradient id="c2-base" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#00447f"/><stop offset="52%" stop-color="#0073d6"/><stop offset="100%" stop-color="#22a6ff"/>
+  </linearGradient>
+  <linearGradient id="c2-diag" x1="0" y1="1024" x2="1024" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".26"/><stop offset="55%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="c2-duo" cx="80%" cy="14%" r="70%">
+    <stop offset="0" stop-color="#a78bfa" stop-opacity=".34"/><stop offset="62%" stop-color="#a78bfa" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c2-top" cx="50%" cy="6%" r="58%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="66%" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c2-vig" cx="50%" cy="100%" r="74%">
+    <stop offset="52%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#001233" stop-opacity=".30"/>
+  </radialGradient>
+
+  <!-- C3 保守版：底色与打光方向跟现有图标完全一致，只加无色的工艺（品牌连续性优先） -->
+  <linearGradient id="c3-base" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#0059a6"/><stop offset="100%" stop-color="#0091ff"/>
+  </linearGradient>
+  <radialGradient id="c3-top" cx="50%" cy="4%" r="58%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".06"/><stop offset="68%" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c3-vig" cx="50%" cy="102%" r="76%">
+    <stop offset="54%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#001a3a" stop-opacity=".26"/>
+  </radialGradient>
+  <linearGradient id="c3-stroke" x1="0" y1="240" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="70%" stop-color="#ffffff"/><stop offset="1" stop-color="#e8f3ff"/>
+  </linearGradient>
+  <linearGradient id="c3-shine" x1="0" y1="250" x2="0" y2="540" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".85"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+
+  <!-- C4：C3 换一个方向——两色一字不改，只把渐变调头（顶 #0091ff → 底 #0059a6），让底色本身也「顶亮底暗」，
+       与顶部柔光 / 底部暗角同向。色板与 C3 完全相等，改的只是色值在图里的位置。 -->
+  <linearGradient id="c4-base" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#0091ff"/><stop offset="100%" stop-color="#0059a6"/>
+  </linearGradient>
+  <radialGradient id="c4-top" cx="50%" cy="2%" r="62%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".12"/><stop offset="70%" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c4-vig" cx="50%" cy="104%" r="78%">
+    <stop offset="50%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#001a3a" stop-opacity=".32"/>
+  </radialGradient>
+
+  <!-- glyph 共用：描边自身渐变 + 顶部受光（同一路径描两次，靠 y 轴渐变自然衰减，不用 clipPath） -->
+  <linearGradient id="c-stroke" x1="0" y1="240" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="56%" stop-color="#f2f9ff"/><stop offset="1" stop-color="#c8dff2"/>
+  </linearGradient>
+  <linearGradient id="c-shine" x1="0" y1="240" x2="0" y2="560" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="c-shadow" x="-40%" y="-40%" width="180%" height="180%">
+    <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#001a3a" flood-opacity=".45"/>
+  </filter>
+
+  <!-- B：深底 + 实心 P -->
+  <radialGradient id="b-base" cx="34%" cy="26%" r="86%">
+    <stop offset="0" stop-color="#1d2740"/><stop offset="52%" stop-color="#0f1119"/><stop offset="1" stop-color="#08080c"/>
+  </radialGradient>
+  <radialGradient id="b-purple" cx="88%" cy="96%" r="66%">
+    <stop offset="0" stop-color="#a78bfa" stop-opacity=".34"/><stop offset="60%" stop-color="#a78bfa" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="b-top" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".10"/><stop offset="52%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="b-glyph" x1="0" y1="240" x2="0" y2="792" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="58%" stop-color="#eef7ff"/><stop offset="1" stop-color="#c9e2f5"/>
+  </linearGradient>
+  <filter id="b-shadow" x="-40%" y="-40%" width="180%" height="180%">
+    <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#001226" flood-opacity=".55"/>
+  </filter>
+</defs></svg>
+
+<!-- ============ 0 现有 ============ -->
+<section>
+  <div class="head">
+    <h2>0 · 现有（0.3.1 线上）</h2>
+    <span class="verdict warn">基线 / 要替换的对象</span>
+  </div>
+  <div class="hero">
+    <img id="hero-0" alt="" width="160" height="160" />
+    <div>
+      <p style="margin:0 0 6px;color:var(--phx-text-2)">
+        圆角矩形 <code>rect rx=232</code> + 两段线性渐变 <code>#0059a6→#0091ff</code> + 130/1024 白色描边斜体 P。
+      </p>
+      <p style="margin:0;color:var(--phx-text-3);font-size:12.5px">
+        问题不在“蓝”，在“平”：只有一层渐变、glyph 无材质、无投影；40px 以下退化成一块蓝 + 一根白棒。
+      </p>
+    </div>
+  </div>
+  <div class="ladder" data-build="orig"></div>
+  <p class="note">浅底一列是同尺寸放在 <code>#f4f4f6</code> 上——Windows 资源管理器浅色主题就是这个环境。</p>
+  <div class="ladder" data-build="orig-light" style="margin-top:14px"></div>
+</section>
+
+<!-- ============ A 九宫格 + 青火 ============ -->
+<section>
+  <div class="head">
+    <h2>A · 九宫格仓库 + 一格青火</h2>
+    <span class="verdict ok">语义最准 / 抗缩放最好</span>
+  </div>
+  <div class="hero">
+    <div class="pad" style="width:184px;height:184px"><div id="hero-a"></div></div>
+    <div style="max-width:46ch">
+      <p style="margin:0 0 6px;color:var(--phx-text-2)">
+        深底 squircle，四层光（底渐变 + 左上冷光 + 右下紫环境光 + 顶部柔光/底部暗角）；8 格细描边 + 中心一格实心青火带外发光。
+      </p>
+      <p style="margin:0;color:var(--phx-text-3);font-size:12.5px">
+        读作“仓库里有一格被点亮”。凤凰不用画鸟——火苗就是暗示。九宫格同时是 SPT 仓库的视觉语言。
+      </p>
+    </div>
+  </div>
+  <div class="ladder" data-build="a"></div>
+  <p class="note">⚠️ 32px 以下九宫格会糊成噪点。所以另给一版 <b>A-small</b>：≤32px 用 4 格粗线，这是“手工小尺寸”，不是缩放。</p>
+  <div class="ladder" data-build="a-light" style="margin-top:14px"></div>
+  <div class="head" style="margin:26px 0 10px"><h2 style="font-size:15px">A-small（≤32px 专用简化版）</h2></div>
+  <div class="ladder" data-build="asmall"></div>
+</section>
+
+<!-- ============ B 重做 P ============ -->
+<section>
+  <div class="head">
+    <h2>B · 重做 P</h2>
+    <span class="verdict">改动最小 / 记忆点仍弱</span>
+  </div>
+  <div class="hero">
+    <div class="pad" style="width:184px;height:184px"><div id="hero-b"></div></div>
+    <div style="max-width:46ch">
+      <p style="margin:0 0 6px;color:var(--phx-text-2)">
+        同样换成深底 squircle 与多层光；P 从“描边”改“实心”，带自身渐变、投影与光学重心补偿，P 的孔里点一颗青色光点。
+      </p>
+      <p style="margin:0;color:var(--phx-text-3);font-size:12.5px">
+        优点是承接既有品牌（应用内 dock 的 P 就是它），用户不会觉得换了产品；缺点是 P 这个字母在 SPT 生态里太容易撞，孔里的光点 32px 以下会消失。
+      </p>
+    </div>
+  </div>
+  <div class="ladder" data-build="b"></div>
+  <div class="ladder" data-build="b-light" style="margin-top:14px"></div>
+</section>
+
+<!-- ============ C 旧字形 + 新工艺 ============ -->
+<section id="c">
+  <div class="head">
+    <h2>C · 旧字形 P + 参考项目那套工艺</h2>
+    <span class="verdict ok">你要的：字形不变，工艺照抄</span>
+  </div>
+  <p class="sub" style="margin:0 0 18px;max-width:78ch">
+    P 的字形、笔画粗细（130/1024）、斜切角度（skewX −10）、重心位置完全沿用现有图标，一个坐标都没改；
+    换掉的只有工艺层：<code>rect rx</code> → <b>squircle 连续曲率</b>，单层渐变 → <b>五层光</b>，纯白描边 → <b>描边自身渐变 + 顶部受光 + 投影</b>。
+    两种打光方向都给了，因为这会改变性格：C1 亮顶（学参考），C2 暗顶（沿用旧图标的明暗方向）。
+  </p>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>C1 · 亮顶版（参考项目的打光方向）</h3>
+      <div class="ladder" data-build="c1" style="margin-bottom:4px"></div>
+      <div class="ladder" data-build="c1-light" style="margin-top:12px"></div>
+      <p class="note" style="margin-top:12px">
+        底色 <code>#3aa8ff→#1f6fe6→#16308f</code> 三段，左上对角白 42%，右下紫 <code>#7a5cff</code> 42%，顶部白 46%，底部 <code>#0a1a4d</code> 42%。
+      </p>
+    </div>
+    <div class="panel">
+      <h3>C2 · 暗顶版（沿用旧图标的明暗方向）</h3>
+      <div class="ladder" data-build="c2" style="margin-bottom:4px"></div>
+      <div class="ladder" data-build="c2-light" style="margin-top:12px"></div>
+      <p class="note" style="margin-top:12px">
+        底色 <code>#00447f→#0073d6→#22a6ff</code>（顶深底亮，跟现在这枚一个方向），左下白 26%，右上紫 <code>#a78bfa</code> 34%，顶白 22%，底 <code>#001233</code> 30%。
+      </p>
+    </div>
+    <div class="panel" style="border-color:rgba(48,209,88,.35)">
+      <h3>C3 · 保守版（底色一字不改，只加无色工艺）★</h3>
+      <div class="ladder" data-build="c3" style="margin-bottom:4px"></div>
+      <div class="ladder" data-build="c3-light" style="margin-top:12px"></div>
+      <p class="note" style="margin-top:12px">
+        底色仍是现有图标的原值 <code>#0059a6→#0091ff</code>（两个 stop 一个没动），只加：squircle、内圈白边、glyph 渐变 + 顶部受光 + 投影、顶部白 6%、底部 <code>#001a3a</code> 26%。<b>没有紫环境光、没有对角高光</b>——所有会改色相的层都拿掉。
+      </p>
+    </div>
+    <div class="panel" style="border-color:rgba(48,209,88,.35)">
+      <h3>C4 · 亮顶版（同样两个色值，只把渐变调头）★</h3>
+      <div class="ladder" data-build="c4" style="margin-bottom:4px"></div>
+      <div class="ladder" data-build="c4-light" style="margin-top:12px"></div>
+      <p class="note" style="margin-top:12px">
+        色板与 C3 <b>完全相等</b>：还是 <code>#0091ff</code> 与 <code>#0059a6</code>，一个字节没加、没减。改的只有一件事——渐变调头（顶 <code>#0091ff</code> → 底 <code>#0059a6</code>），让底色本身也「顶亮底暗」，跟顶部柔光 12%、底部 <code>#001a3a</code> 32% 暗角同向。C3 是光说「从上来」、底色说「从下来」，两股劲对撞；C4 是两股劲同向。
+      </p>
+    </div>
+  </div>
+
+  <div class="head" style="margin:26px 0 10px"><h2 style="font-size:15px">C 放进 Forge 列表里</h2></div>
+  <div class="cols">
+    <div class="panel">
+      <h3>C1 亮顶</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list-c1"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>C2 暗顶</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list-c2"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+    <div class="panel" style="border-color:rgba(48,209,88,.35)">
+      <h3>C3 保守版</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list-c3"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+    <div class="panel" style="border-color:rgba(48,209,88,.35)">
+      <h3>C4 亮顶（同色板）</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list-c4"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+  </div>
+  <p class="note">
+    C3 与 C4 的实际差别是「平面感 vs 立体感」：C3 底色顶暗底亮、光从上来，两股劲对撞，读起来偏平；C4 底色与光同向，同一套色值却立起来。两者色板完全相同，ΔE 在定义上为 0，差别只在色值在图里的位置。
+  </p>
+</section>
+
+<!-- ============ Forge 列表模拟 ============ -->
+<section>
+  <div class="head">
+    <h2>在 Forge 的 mod 列表里谁抢得住眼睛</h2>
+    <span class="verdict">真实使用场景</span>
+  </div>
+  <p class="sub" style="margin:0 0 14px;max-width:70ch">
+    左边灰块是“邻居”（代表同列表里其余 mod 的图标占位），蓝框里的是我们。列表实际按 48–64px 渲染，这是唯一能抢注意力的尺寸。
+  </p>
+  <div class="cols">
+    <div class="panel">
+      <h3>0 · 现有</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list-0"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>A · 九宫格火</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>B · 重做 P</h3>
+      <div class="rowlist">
+        <div class="ghost"></div><div class="ghost"></div>
+        <div class="mine" data-build="list-b"></div>
+        <div class="ghost"></div><div class="ghost"></div>
+        <span class="txt">Dark mode list</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 取舍对照 ============ -->
+<section>
+  <div class="head"><h2>取舍</h2></div>
+  <table>
+    <tr><th>维度</th><th>0 现有</th><th>C1 亮顶（推荐）</th><th>C2 暗顶</th><th>A 九宫格火</th><th>B 重做 P</th></tr>
+    <tr><td>字形</td><td>描边斜体 P</td><td>同左，一字未改</td><td>同左，一字未改</td><td>8 格 + 1 实心火</td><td>实心斜体 P（重画）</td></tr>
+    <tr><td>形状</td><td>圆角矩形 rx=232</td><td>squircle 连续曲率</td><td>squircle</td><td>squircle</td><td>squircle</td></tr>
+    <tr><td>底色</td><td>2 段线性</td><td>三段 + 4 层光</td><td>三段 + 3 层光</td><td>近黑紫 + 4 层光</td><td>深底径向 + 2 层光</td></tr>
+    <tr><td>glyph</td><td>纯白描边</td><td>描边渐变 + 顶光 + 投影</td><td>同左</td><td>细格 + 发光火</td><td>实心 + 投影 + 光点</td></tr>
+    <tr><td>24px 可辨</td><td>勉强</td><td>可以（笔画 130 够粗）</td><td>可以</td><td>需专用简化版</td><td>可以</td></tr>
+    <tr><td>老用户感知</td><td>—</td><td>“还是那个 P，但做得更好了”</td><td>同左（明暗方向也没变）</td><td>“换了个产品”</td><td>“P 变实心了”</td></tr>
+    <tr><td>工作量</td><td>—</td><td>源 + 九档产物（dock 的 P 可保持文本，需同步字重）</td><td>同左</td><td>另需小尺寸版 + dock 改矢量</td><td>dock 天然一致</td></tr>
+    <tr><td>主要风险</td><td>廉价感、记不住</td><td>蓝色系在 SPT 生态里较常见</td><td>更“通用蓝”，个性弱于 C1</td><td>小尺寸维护两套 glyph</td><td>辨识度仍靠字母</td></tr>
+  </table>
+  <p class="note">
+    我的判断：既然你要保字形，<b>C1</b> 是这页里性价比最高的——字形零改动（用户不会觉得换了产品），工艺从“应用商店模板”抬到“商业成品”，
+    代价只有一条：得同时产出九档 PNG 并把 ico 补齐 128。C2 更保守，但会明显更“像 Windows 自带图标”。
+  </p>
+</section>
+
+<!-- ============ 待拍板 ============ -->
+<section>
+  <div class="head"><h2>拍板清单</h2></div>
+  <ul class="pick">
+    <li>选 <b>C1</b> / <b>C2</b> / <b>A</b> / <b>B</b> / 都不要（继续用现有）。</li>
+    <li>若选 C：打光方向要 C1（亮顶，更有体积）还是 C2（暗顶，明暗方向跟现在一致）。</li>
+    <li>glyph 底部那道冷灰（<code>#c8dff2</code>）是体积感来源，但会让 P 的下半截略灰——要不要改成更纯的白。</li>
+    <li>应用内 dock 的 P（<code>PhxDock.svelte:54</code>）是否同批换成同一矢量源；若保持 CSS 文本，只调字重与渐变，视觉上会有差异。</li>
+    <li>跟哪次发版：0.4.0 功能批次，还是攒图标改动单发一次修订号（图标进安装包，不能热更）。</li>
+  </ul>
+  <p class="note">
+    本文件只是稿图，按项目规矩不动生产代码。定了之后才改 <code>src-tauri/icons/icon.svg</code> → <code>npx tauri icon</code> 重生成九档 → 与 dock 同步 → 随下一次发版替换包内图标。
+  </p>
+</section>
+
+
+
+<script>
+const SIZES = [16, 24, 32, 48, 64, 128, 256];
+
+const GLYPH_A = `
+  <g>
+    ${[
+      [232,232],[436,232],[640,232],
+      [232,436],[436,436],[640,436],
+      [232,640],[436,640],[640,640]
+    ].map(([x,y])=>{
+      const fire = (x===436 && y===436);
+      return fire
+        ? `<rect x="${x - 8}" y="${y - 8}" width="168" height="168" rx="40" fill="url(#a-fire)" opacity=".55" filter="url(#a-glow)"/>
+           <rect x="${x}" y="${y}" width="152" height="152" rx="36" fill="url(#a-fire)"/>`
+        : `<rect x="${x}" y="${y}" width="152" height="152" rx="36" fill="rgba(124,198,255,.10)"/>
+           <rect x="${x}" y="${y}" width="152" height="152" rx="36" fill="none" stroke="#8fd2ff" stroke-opacity=".55" stroke-width="26"/>`;
+    }).join('')}
+  </g>`;
+
+const GLYPH_A_SMALL = `
+  <g>
+    <rect x="248" y="248" width="232" height="232" rx="54" fill="rgba(124,198,255,.10)"/>
+    <rect x="248" y="248" width="232" height="232" rx="54" fill="none" stroke="#8fd2ff" stroke-opacity=".6" stroke-width="46"/>
+    <rect x="544" y="248" width="232" height="232" rx="54" fill="rgba(124,198,255,.10)"/>
+    <rect x="544" y="248" width="232" height="232" rx="54" fill="none" stroke="#8fd2ff" stroke-opacity=".6" stroke-width="46"/>
+    <rect x="248" y="544" width="232" height="232" rx="54" fill="rgba(124,198,255,.10)"/>
+    <rect x="248" y="544" width="232" height="232" rx="54" fill="none" stroke="#8fd2ff" stroke-opacity=".6" stroke-width="46"/>
+    <rect x="544" y="544" width="232" height="232" rx="54" fill="url(#a-fire)"/>
+  </g>`;
+
+const GLYPH_P = `
+  <g filter="url(#c-shadow)">
+    <g fill="none" stroke="url(#c-stroke)" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>
+    <g fill="none" stroke="url(#c-shine)" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>
+  </g>`;
+
+const GLYPH_P3 = `
+  <g filter="url(#c-shadow)">
+    <g fill="none" stroke="url(#c3-stroke)" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>
+    <g fill="none" stroke="url(#c3-shine)" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>
+  </g>`;
+
+const ICONS = {
+  orig: `
+    <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#o-base)"/>
+    <g fill="none" stroke="#ffffff" stroke-width="130" stroke-linecap="round" stroke-linejoin="round" transform="translate(155 -13) skewX(-10)">
+      <path d="M300 265 V785"/><path d="M300 330 H470 A130 130 0 0 1 470 590 H300"/>
+    </g>`,
+  a: `
+    <use href="#sq" fill="url(#a-base)"/>
+    <use href="#sq" fill="url(#a-cyan)"/>
+    <use href="#sq" fill="url(#a-purple)"/>
+    <use href="#sq" fill="url(#a-top)"/>
+    <use href="#sq" fill="url(#a-vig)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.20)" stroke-width="12"/>
+    ${GLYPH_A}`,
+  asmall: `
+    <use href="#sq" fill="url(#a-base)"/>
+    <use href="#sq" fill="url(#a-cyan)"/>
+    <use href="#sq" fill="url(#a-purple)"/>
+    <use href="#sq" fill="url(#a-top)"/>
+    <use href="#sq" fill="url(#a-vig)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.20)" stroke-width="12"/>
+    ${GLYPH_A_SMALL}`,
+  b: `
+    <use href="#sq" fill="url(#b-base)"/>
+    <use href="#sq" fill="url(#b-purple)"/>
+    <use href="#sq" fill="url(#b-top)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="12"/>
+    <g filter="url(#b-shadow)">
+      <path fill="url(#b-glyph)" fill-rule="evenodd"
+        transform="matrix(1,0,-0.1051,1,53.8,0)"
+        d="M 352 240 H 600 C 726 240 812 330 812 436 C 812 542 726 632 600 632 H 462 V 792 H 352 Z
+           M 462 350 V 522 H 596 C 656 522 696 486 696 436 C 696 386 656 350 596 350 Z"/>
+    </g>
+    <circle cx="529" cy="436" r="27" fill="#4fd8ff" opacity=".9"/>`,
+  c1: `
+    <use href="#sq" fill="url(#c1-base)"/>
+    <use href="#sq" fill="url(#c1-diag)"/>
+    <use href="#sq" fill="url(#c1-duo)"/>
+    <use href="#sq" fill="url(#c1-top)"/>
+    <use href="#sq" fill="url(#c1-vig)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="10"/>
+    ${GLYPH_P}`,
+  c2: `
+    <use href="#sq" fill="url(#c2-base)"/>
+    <use href="#sq" fill="url(#c2-diag)"/>
+    <use href="#sq" fill="url(#c2-duo)"/>
+    <use href="#sq" fill="url(#c2-top)"/>
+    <use href="#sq" fill="url(#c2-vig)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="10"/>
+    ${GLYPH_P}`,
+  c3: `
+    <use href="#sq" fill="url(#c3-base)"/>
+    <use href="#sq" fill="url(#c3-top)"/>
+    <use href="#sq" fill="url(#c3-vig)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="10"/>
+    ${GLYPH_P3}`,
+  c4: `
+    <use href="#sq" fill="url(#c4-base)"/>
+    <use href="#sq" fill="url(#c4-top)"/>
+    <use href="#sq" fill="url(#c4-vig)"/>
+    <use href="#sq" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="10"/>
+    ${GLYPH_P3}`
+};
+
+function svgFor(kind, size){
+  return `<svg viewBox="0 0 1024 1024" width="${size}" height="${size}" role="img" aria-label="${kind} ${size}px">${ICONS[kind]}</svg>`;
+}
+
+function build(selector, kind, bgClass, sizes){
+  const host = document.querySelector(selector);
+  if(!host) return;
+  host.innerHTML = sizes.map(s => `
+    <div class="cell">
+      <div class="pad ${bgClass}" style="width:${Math.max(s,28)+16}px;height:${Math.max(s,28)+16}px">${svgFor(kind, s)}</div>
+      <span class="cap">${s}</span>
+    </div>`).join('');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  build('[data-build="orig"]', 'orig', '', SIZES);
+  build('[data-build="orig-light"]', 'orig', 'light', SIZES);
+  build('[data-build="a"]', 'a', '', SIZES);
+  build('[data-build="a-light"]', 'a', 'light', SIZES);
+  build('[data-build="asmall"]', 'asmall', '', [16,24,32]);
+  build('[data-build="b"]', 'b', '', SIZES);
+  build('[data-build="b-light"]', 'b', 'light', SIZES);
+  build('[data-build="c1"]', 'c1', '', SIZES);
+  build('[data-build="c1-light"]', 'c1', 'light', SIZES);
+  build('[data-build="c2"]', 'c2', '', SIZES);
+  build('[data-build="c2-light"]', 'c2', 'light', SIZES);
+  build('[data-build="c3"]', 'c3', '', SIZES);
+  build('[data-build="c3-light"]', 'c3', 'light', SIZES);
+  build('[data-build="c4"]', 'c4', '', SIZES);
+  build('[data-build="c4-light"]', 'c4', 'light', SIZES);
+  build('[data-build="list-c4"]', 'c4', 'forge', [64]);
+  build('[data-build="list-c3"]', 'c3', 'forge', [64]);
+  build('[data-build="list-c1"]', 'c1', 'forge', [64]);
+  build('[data-build="list-c2"]', 'c2', 'forge', [64]);
+  build('[data-build="list"]', 'a', 'forge', [64]);
+  build('[data-build="list-b"]', 'b', 'forge', [64]);
+  build('[data-build="list-0"]', 'orig', 'forge', [64]);
+
+  const hero0 = document.getElementById('hero-0');
+  if(hero0) hero0.outerHTML = svgFor('orig', 160);
+  const heroA = document.getElementById('hero-a');
+  if(heroA) heroA.outerHTML = svgFor('a', 160);
+  const heroB = document.getElementById('hero-b');
+  if(heroB) heroB.outerHTML = svgFor('b', 160);
+});
+</script>
+</body>
+</html>

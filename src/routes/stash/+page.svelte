@@ -15,15 +15,30 @@
     phxProfile,
     phxStash,
     type PhxStashItemRow,
-    type PhxStashOp
+    type PhxStashOp,
+    type PhxOrganizeOpts,
+    type PhxOrganizeReport
   } from '$lib/ipc'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
   import PhxTooltip from '$lib/components/PhxTooltip.svelte'
   import PhxItemIcon from '$lib/components/PhxItemIcon.svelte'
   import PhxSegmented from '$lib/components/PhxSegmented.svelte'
+  import PhxSwitch from '$lib/components/PhxSwitch.svelte'
   import { playSound } from '$lib/sound'
   import { navIntent } from '$lib/nav'
+  import { fade, fly } from 'svelte/transition'
+  import { cubicIn } from 'svelte/easing'
+  import { springOut } from '$lib/motion'
+
+  /** reduced-motion 双通道：系统偏好或项目设置任一命中 → 动效时长归零 */
+  function reduceMotion(): boolean {
+    if (typeof window === 'undefined') return false
+    return (
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.classList.contains('phx-reduced-motion')
+    )
+  }
 
   /** 骨架屏行序号生成 */
   const skRows = (n: number) => [...Array(n).keys()]
@@ -66,6 +81,8 @@
   let addTarget = $state<'stash' | 'pocket'>('stash')
   /** 一次添加几件（1..9999）：后端按堆叠上限自动拆行，口袋只放 1 件 */
   let addCount = $state(1)
+  /** 弹匣 / 弹药包是否按模板默认弹种装满（关掉 = 只加空壳） */
+  let fillAmmo = $state(true)
   /** 口袋格名：口袋模板的四个 1×1 格（pocket1..pocket4） */
   const POCKET_CELLS = ['pocket1', 'pocket2', 'pocket3', 'pocket4']
   let rubles = $state(0)
@@ -296,6 +313,133 @@
     }
   }
 
+  /** —— 一键整理（P1 重排 + P2 归箱 + P3 造箱 / 方案）—— */
+  let orgOpen = $state(false)
+  let orgDry = $state<PhxOrganizeReport | null>(null)
+  let orgBusy = $state(false)
+  let orgAsk = $state(false)
+  const ORG_STRATEGIES = ['category', 'size', 'keep', 'name'] as const
+  const ORG_CORNERS = ['tl', 'bl', 'tr', 'br'] as const
+  /** 可补建的箱型（key 与 Rust `boxes::BOX_TYPES` 一致，未知 key 后端直接忽略） */
+  const ORG_BOXES = ['ammo', 'money', 'grenade', 'meds', 'items', 'weapon', 'thicc', 'thiccWeapon'] as const
+  let orgStrategy = $state<(typeof ORG_STRATEGIES)[number]>('category')
+  let orgCorner = $state<(typeof ORG_CORNERS)[number]>('tl')
+  let orgPadTop = $state(0)
+  let orgPadBottom = $state(0)
+  let orgKeepRows = $state(0)
+  let orgCollect = $state(false)
+  let orgCreate = $state(false)
+  let orgMerge = $state(false)
+  let orgRepack = $state(false)
+  let orgBoxSel = $state<string[]>(['ammo', 'money', 'grenade', 'meds'])
+
+  const ORG_PLAN_KEY = 'phx.organize.plan'
+
+  const orgOpts = (): PhxOrganizeOpts => ({
+    strategy: orgStrategy,
+    corner: orgCorner,
+    padTop: orgPadTop,
+    padBottom: orgPadBottom,
+    keepRows: orgKeepRows,
+    collect: orgCollect,
+    boxes: orgBoxSel,
+    createBoxes: orgCreate,
+    mergeStacks: orgMerge,
+    repack: orgRepack
+  })
+
+  function toggleBox(key: string): void {
+    playSound('ui')
+    orgDry = null
+    orgBoxSel = orgBoxSel.includes(key) ? orgBoxSel.filter((k) => k !== key) : [...orgBoxSel, key]
+  }
+
+  /** 存方案：把当前这套勾选记在本地，下次开抽屉自动套用 */
+  function orgSavePlan(): void {
+    try {
+      localStorage.setItem(ORG_PLAN_KEY, JSON.stringify(orgOpts()))
+      playSound('success')
+      toast.success(t('stash.org.plan.saved'))
+    } catch {
+      toast.error(t('stash.toast.failed'))
+    }
+  }
+
+  /** 套用方案：一次性把九个选项都写回来；坏的存值直接忽略，不抛到界面 */
+  function orgLoadPlan(): void {
+    try {
+      const raw = localStorage.getItem(ORG_PLAN_KEY)
+      if (!raw) return
+      const p = JSON.parse(raw) as Partial<PhxOrganizeOpts>
+      if (ORG_STRATEGIES.includes(p.strategy as (typeof ORG_STRATEGIES)[number])) orgStrategy = p.strategy!
+      if (ORG_CORNERS.includes(p.corner as (typeof ORG_CORNERS)[number])) orgCorner = p.corner!
+      if (typeof p.padTop === 'number') orgPadTop = Math.min(3, Math.max(0, Math.round(p.padTop)))
+      if (typeof p.padBottom === 'number') orgPadBottom = Math.min(3, Math.max(0, Math.round(p.padBottom)))
+      if (typeof p.keepRows === 'number') orgKeepRows = Math.min(5, Math.max(0, Math.round(p.keepRows)))
+      if (typeof p.collect === 'boolean') orgCollect = p.collect
+      if (typeof p.createBoxes === 'boolean') orgCreate = p.createBoxes
+      if (typeof p.mergeStacks === 'boolean') orgMerge = p.mergeStacks
+      if (typeof p.repack === 'boolean') orgRepack = p.repack
+      if (Array.isArray(p.boxes)) orgBoxSel = p.boxes.filter((k) => ORG_BOXES.includes(k as (typeof ORG_BOXES)[number]))
+      playSound('ui')
+      orgDry = null
+      toast.info(t('stash.org.plan.loaded'))
+    } catch {
+      toast.error(t('stash.toast.failed'))
+    }
+  }
+
+  function openOrganize(): void {
+    playSound('ui')
+    orgOpen = true
+    orgDry = null
+    orgAsk = false
+    orgLoadPlan()
+  }
+
+  function closeOrganize(): void {
+    playSound('ui')
+    orgOpen = false
+    orgDry = null
+    orgAsk = false
+  }
+
+  /** 只算不写：报告里的行数 / 最大空区就是「整理有没有用」的证据 */
+  async function orgPreview(): Promise<void> {
+    if (!currentId || orgBusy) return
+    orgBusy = true
+    try {
+      orgDry = await phxStash.organize(currentId, orgOpts(), true)
+      playSound('pop')
+      if (!(orgDry.moved || orgDry.collected || orgDry.created || orgDry.merged)) toast.info(t('stash.org.nothing'))
+    } catch (e) {
+      toast.error(t('stash.toast.failed'))
+      if (typeof e === 'string' && e) toast.error(e)
+    } finally {
+      orgBusy = false
+    }
+  }
+
+  /** 落盘：Rust 侧写前自动备份，成功后重读对账 */
+  async function orgApply(): Promise<void> {
+    if (!currentId || orgBusy) return
+    orgBusy = true
+    try {
+      const rep = await phxStash.organize(currentId, orgOpts(), false)
+      playSound('success')
+      toast.success(t('stash.org.done', { n: rep.moved }))
+      orgOpen = false
+      orgDry = null
+      orgAsk = false
+      await loadAll(currentId)
+    } catch (e) {
+      toast.error(t('stash.toast.failed'))
+      if (typeof e === 'string' && e) toast.error(e)
+    } finally {
+      orgBusy = false
+    }
+  }
+
   function addMoney(tpl: string, amount: number): void {
     if (hasModded) return
     playSound('gain')
@@ -360,8 +504,9 @@
       return
     }
     // 数量由「数量」步进器给；后端按堆叠上限自动拆成多行（stash.rs add_item_to_stash）
+    // fillAmmo：弹匣 / 弹药包按模板默认弹种装满，关掉只加空壳
     const count = Math.min(9999, Math.max(1, Math.floor(addCount) || 1))
-    void runOps([{ op: 'addItem', tpl, count }], true)
+    void runOps([{ op: 'addItem', tpl, count, fillAmmo }], true)
   }
 
   /** 口袋内换格（pocket1..pocket4）；目标格有物品时后端两者互换 */
@@ -452,6 +597,9 @@
     </div>
     <div class="head-actions">
       {#if seg === 'stash'}
+        <button class="btn org" type="button" onclick={openOrganize} disabled={!loaded || !items.length || hasModded}>
+          {t('stash.act.organize')}
+        </button>
         <button class="btn ghost" type="button" onclick={() => { playSound('ui'); seg = 'add' }} disabled={!loaded}>
           {t('stash.act.addItem')}
         </button>
@@ -804,6 +952,10 @@
                     onclick={() => { playSound('ui'); addCount = Math.min(9999, addCount + 1) }}
                   >+</button>
                 </div>
+                <!-- 弹匣 / 弹药包装弹：装好的子弹在存档里是容器下的独立子项，
+                     不写这一条进游戏就是 0/30、0/120（2026-11-30 B 站反馈） -->
+                <span class="atlabel">{t('stash.add.fillAmmo')}</span>
+                <PhxSwitch bind:checked={fillAmmo} label={t('stash.add.fillAmmo')} />
               {/if}
             </div>
             <div class="qcard">
@@ -901,6 +1053,169 @@
   {/if}
   </div>
 </div>
+
+{#if orgOpen}
+  <!-- 遮罩用 button：与抽屉同一交互语义，且天然可聚焦、可 Esc 关闭（a11y 硬门禁） -->
+  <button
+    class="org-scrim"
+    type="button"
+    aria-label={t('stash.org.close')}
+    transition:fade={{ duration: reduceMotion() ? 0 : 180 }}
+    onclick={closeOrganize}
+  ></button>
+  <aside
+    class="org-drawer"
+    aria-label={t('stash.org.title')}
+    in:fly={{ x: 140, duration: reduceMotion() ? 0 : 480, easing: springOut }}
+    out:fly={{ x: 160, duration: reduceMotion() ? 0 : 200, easing: cubicIn }}
+  >
+    <div class="org-head">
+      <b>{t('stash.org.title')}</b>
+      <button class="org-x" type="button" aria-label={t('stash.org.close')} onclick={closeOrganize}>×</button>
+    </div>
+    <div class="org-body">
+      <div class="org-sec">
+        <div class="org-st">{t('stash.org.strategy')}</div>
+        <div class="org-pills">
+          {#each ORG_STRATEGIES as s (s)}
+            <button class="org-pill" class:on={orgStrategy === s} type="button" onclick={() => { playSound('ui'); orgStrategy = s; orgDry = null }}>
+              {t(`stash.org.strategy.${s}` as MessageKey)}
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="org-sec">
+        <div class="org-st">{t('stash.org.corner')}</div>
+        <div class="org-pills">
+          {#each ORG_CORNERS as c (c)}
+            <button class="org-pill" class:on={orgCorner === c} type="button" onclick={() => { playSound('ui'); orgCorner = c; orgDry = null }}>
+              {t(`stash.org.corner.${c}` as MessageKey)}
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="org-sec">
+        <div class="org-st">{t('stash.org.pad')}</div>
+        <div class="org-steppers">
+          <div class="org-step">
+            <span>{t('stash.org.padTop')}</span>
+            <div class="stepbox">
+              <button class="stepbtn" type="button" aria-label={t('stash.org.minus')} disabled={orgPadTop <= 0} onclick={() => { orgPadTop = Math.max(0, orgPadTop - 1); orgDry = null }}>−</button>
+              <span class="stepval">{orgPadTop}</span>
+              <button class="stepbtn" type="button" aria-label={t('stash.org.plus')} disabled={orgPadTop >= 3} onclick={() => { orgPadTop = Math.min(3, orgPadTop + 1); orgDry = null }}>＋</button>
+            </div>
+          </div>
+          <div class="org-step">
+            <span>{t('stash.org.padBottom')}</span>
+            <div class="stepbox">
+              <button class="stepbtn" type="button" aria-label={t('stash.org.minus')} disabled={orgPadBottom <= 0} onclick={() => { orgPadBottom = Math.max(0, orgPadBottom - 1); orgDry = null }}>−</button>
+              <span class="stepval">{orgPadBottom}</span>
+              <button class="stepbtn" type="button" aria-label={t('stash.org.plus')} disabled={orgPadBottom >= 3} onclick={() => { orgPadBottom = Math.min(3, orgPadBottom + 1); orgDry = null }}>＋</button>
+            </div>
+          </div>
+        </div>
+        <div class="org-st" style="margin-top:12px">{t('stash.org.keep')}</div>
+        <div class="stepbox">
+          <button class="stepbtn" type="button" aria-label={t('stash.org.minus')} disabled={orgKeepRows <= 0} onclick={() => { orgKeepRows = Math.max(0, orgKeepRows - 1); orgDry = null }}>−</button>
+          <span class="stepval">{orgKeepRows}</span>
+          <button class="stepbtn" type="button" aria-label={t('stash.org.plus')} disabled={orgKeepRows >= 5} onclick={() => { orgKeepRows = Math.min(5, orgKeepRows + 1); orgDry = null }}>＋</button>
+        </div>
+      </div>
+
+      <div class="org-sec">
+        <div class="org-head-row">
+          <span class="org-st">{t('stash.org.collect')}</span>
+          <PhxSwitch bind:checked={orgCollect} label={t('stash.org.collect')} />
+        </div>
+        {#if orgCollect}
+          <div class="org-pills">
+            {#each ORG_BOXES as k (k)}
+              <button class="org-pill" class:on={orgBoxSel.includes(k)} type="button" onclick={() => toggleBox(k)}>
+                {t(`stash.org.box.${k}` as MessageKey)}
+              </button>
+            {/each}
+          </div>
+          <div class="org-check">
+            <PhxSwitch bind:checked={orgMerge} label={t('stash.org.merge')} />
+            <span>{t('stash.org.merge')}</span>
+          </div>
+          <div class="org-check">
+            <PhxSwitch bind:checked={orgRepack} label={t('stash.org.repack')} />
+            <span>{t('stash.org.repack')}</span>
+          </div>
+        {:else}
+          <div class="org-next">{t('stash.org.collect.hint')}</div>
+        {/if}
+      </div>
+
+      <div class="org-sec">
+        <div class="org-head-row">
+          <span class="org-st">{t('stash.org.create')}</span>
+          <PhxSwitch bind:checked={orgCreate} label={t('stash.org.create')} />
+        </div>
+        <div class="org-next">{t('stash.org.create.hint')}</div>
+      </div>
+
+      <div class="org-sec">
+        <div class="org-head-row">
+          <span class="org-st">{t('stash.org.plan')}</span>
+          <div class="org-plan-btns">
+            <button class="btn ghost sm" type="button" onclick={orgSavePlan}>{t('stash.org.plan.save')}</button>
+            <button class="btn ghost sm" type="button" onclick={orgLoadPlan}>{t('stash.org.plan.load')}</button>
+          </div>
+        </div>
+        <div class="org-next">{t('stash.org.plan.hint')}</div>
+      </div>
+    </div>
+    <div class="org-foot">
+      {#if orgDry}
+        <div class="org-report">
+          {t('stash.org.report', {
+            n: orgDry.moved,
+            a: orgDry.rowsBefore,
+            b: orgDry.rowsAfter,
+            c: orgDry.largestFreeBefore,
+            d: orgDry.largestFreeAfter
+          })}
+        </div>
+        {#if orgDry.collected || orgDry.created || orgDry.merged}
+          <div class="org-report">
+            {t('stash.org.report.more', { a: orgDry.collected, b: orgDry.created, c: orgDry.merged })}
+          </div>
+        {/if}
+        {#if orgDry.overflow}
+          <div class="org-warn">{t('stash.org.overflow', { n: orgDry.overflow })}</div>
+        {/if}
+        {#each orgDry.warnings as w (w)}
+          <div class="org-warn">{w}</div>
+        {/each}
+      {/if}
+      {#if orgAsk}
+        <div class="org-confirm">
+          <span>{t('stash.org.confirm')}</span>
+          <div class="org-cbtns">
+            <button class="btn org-go" type="button" disabled={orgBusy} onclick={orgApply}>{t('stash.org.confirmYes')}</button>
+            <button class="btn ghost" type="button" onclick={() => { playSound('ui'); orgAsk = false }}>{t('stash.org.cancel')}</button>
+          </div>
+        </div>
+      {:else}
+        <div class="org-btns">
+          <button class="btn ghost" type="button" disabled={orgBusy} onclick={orgPreview}>{t('stash.org.preview')}</button>
+          <button
+            class="btn org-go"
+            type="button"
+            disabled={orgBusy || !orgDry || !(orgDry.moved || orgDry.collected || orgDry.created || orgDry.merged)}
+            onclick={() => { playSound('ui'); orgAsk = true }}
+          >
+            {t('stash.org.apply')}
+          </button>
+        </div>
+      {/if}
+    </div>
+  </aside>
+{/if}
 
 <PhxDialog
   bind:open={dlgOpen}
@@ -1892,4 +2207,147 @@
     font-size: 11.5px;
     color: var(--phx-text-3);
     padding: 6px 0;
-  }</style>
+  }
+
+  /* ———————— 一键整理抽屉（稿图 10 屏） ———————— */
+  /* 入口用紫色：批量操作与「添加物品 / 切换列表 / 清空仓库」的单件动作分档 */
+  .btn.org {
+    color: var(--phx-orange);
+    border-color: rgba(167, 139, 250, 0.36);
+    background: var(--phx-orange-dim);
+  }
+  .btn.org:not(:disabled):hover { background: rgba(167, 139, 250, 0.24); }
+  .btn.org-go {
+    background: var(--phx-accent);
+    border-color: transparent;
+    color: #001426;
+    font-weight: 600;
+  }
+  .btn.org-go:disabled { opacity: 0.45; }
+
+  .org-scrim {
+    position: fixed;
+    inset: 0;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.42);
+    cursor: default;
+    z-index: var(--phx-z-overlay);
+  }
+  .org-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 372px;
+    display: flex;
+    flex-direction: column;
+    background: var(--phx-surface-2);
+    border-left: 0.5px solid var(--phx-sep-strong);
+    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.55);
+    z-index: calc(var(--phx-z-overlay) + 1);
+  }
+  .org-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 0.5px solid var(--phx-sep);
+    font-size: 14px;
+  }
+  .org-x {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--phx-text-3);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .org-x:hover { background: var(--phx-fill-tertiary); color: var(--phx-text); }
+  .org-body { flex: 1; overflow: auto; padding: 4px 18px 18px; }
+  .org-sec { padding: 14px 0; border-bottom: 0.5px solid var(--phx-sep); }
+  .org-sec:last-child { border-bottom: 0; }
+  .org-st { font-size: 12px; color: var(--phx-text-2); margin-bottom: 8px; }
+  .org-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .org-pill {
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 0.5px solid var(--phx-sep-strong);
+    background: transparent;
+    color: var(--phx-text-2);
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background var(--phx-dur-fast) var(--phx-ease-out),
+      border-color var(--phx-dur-fast) var(--phx-ease-out),
+      color var(--phx-dur-fast) var(--phx-ease-out);
+  }
+  .org-pill.on {
+    background: var(--phx-accent-dim);
+    border-color: var(--phx-accent);
+    color: var(--phx-accent);
+  }
+  .org-steppers { display: flex; flex-direction: column; gap: 10px; }
+  .org-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .org-head-row .org-st { margin-bottom: 0; }
+  .org-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: var(--phx-text-2);
+  }
+  .org-plan-btns { display: flex; gap: 6px; }
+  .btn.sm { padding: 6px 10px; font-size: 11.5px; }
+  .org-step {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--phx-text-2);
+  }
+  .stepval {
+    min-width: 16px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--phx-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .org-next {
+    font-size: 11.5px;
+    color: var(--phx-text-3);
+    line-height: 1.7;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--phx-fill-tertiary);
+  }
+  .org-foot {
+    padding: 14px 18px;
+    border-top: 0.5px solid var(--phx-sep);
+    background: var(--phx-surface-2);
+  }
+  .org-report {
+    font-size: 11.5px;
+    color: var(--phx-text-2);
+    line-height: 1.7;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 8px;
+  }
+  .org-warn { font-size: 11.5px; color: var(--phx-warn); line-height: 1.6; margin-bottom: 8px; }
+  .org-btns { display: flex; gap: 8px; }
+  .org-btns .btn { flex: 1; }
+  .org-confirm { display: flex; flex-direction: column; gap: 10px; }
+  .org-confirm span { font-size: 11.5px; color: var(--phx-text); line-height: 1.6; }
+  .org-cbtns { display: flex; gap: 8px; }
+  .org-cbtns .btn { flex: 1; }
+</style>

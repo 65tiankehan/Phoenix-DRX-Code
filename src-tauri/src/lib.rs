@@ -25,6 +25,8 @@ mod presets;
 mod profile;
 mod quests;
 mod scav;
+mod boxes;
+mod organize;
 mod server;
 mod settings;
 mod skills;
@@ -267,6 +269,17 @@ async fn stash_load(app: AppHandle, id: String) -> Result<Option<StashData>, Str
 #[tauri::command]
 async fn stash_save(app: AppHandle, id: String, data: StashSaveData) -> Result<SaveResult, String> {
     stash::save_stash(&app, &id, &data)
+}
+
+/// 仓库一键整理（P1：顶层物品重排）。`dryRun` 只算不写，前端先用它出预览。
+#[tauri::command]
+async fn stash_organize(
+    app: AppHandle,
+    id: String,
+    opts: organize::OrganizeOpts,
+    dry_run: bool,
+) -> Result<organize::OrganizeReport, String> {
+    organize::organize(&app, &id, &opts, dry_run)
 }
 
 // —— Scav 装备 / 口袋页（11-scav，与仓库同构，数据源换 characters.scav）——
@@ -662,6 +675,7 @@ pub fn run() {
             health_load, health_save,
             hideout_load, hideout_save,
             stash_load, stash_save,
+            stash_organize,
             encyclopedia_catalog,
             scav_load, scav_save,
             inspect_weapon, builds_global, preset_add, preset_export, weapon_export,

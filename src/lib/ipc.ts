@@ -539,7 +539,7 @@ export type PhxStashOp =
   | { op: 'addMoney'; tpl: string; amount: number }
   | { op: 'setBonusRows'; count: number }
   | { op: 'removeItems'; ids: string[] }
-  | { op: 'addItem'; tpl: string; count?: number }
+  | { op: 'addItem'; tpl: string; count?: number; fillAmmo?: boolean }
   | { op: 'addBuild'; presetId: string }
   /** 仓库顶层物品拖动摆放：只改存档里的 location.x / y / r */
   | { op: 'moveItem'; id: string; x: number; y: number; rot: boolean }
@@ -552,11 +552,65 @@ export interface PhxStashSaveData {
   ops: PhxStashOp[]
 }
 
+/** 一键整理选项（Rust `organize::OrganizeOpts`，字段名按 serde camelCase） */
+export interface PhxOrganizeOpts {
+  strategy: 'category' | 'size' | 'keep' | 'name'
+  corner: 'tl' | 'bl' | 'tr' | 'br'
+  padTop: number
+  padBottom: number
+  /** 前 N 行保持原样（玩家手动摆放区） */
+  keepRows: number
+  /** 归箱：把散装物品按过滤器收进选定箱型 */
+  collect: boolean
+  /** 参与归箱 / 补建的箱型 key（ammo / money / grenade / meds / items / weapon / thicc / thiccWeapon） */
+  boxes: string[]
+  /** 缺箱时补建（只补选中的、且仓库一个都没有的箱型） */
+  createBoxes: boolean
+  /** 合并同类堆叠（同型号弹药 / 钱） */
+  mergeStacks: boolean
+  /** 已装箱的东西也重排（默认关：只填空位，不动玩家摆好的箱内布局） */
+  repack: boolean
+}
+
+export interface PhxOrganizeMove {
+  id: string
+  tpl: string
+  name: string
+  x: number
+  y: number
+  rot: boolean
+  fromX: number
+  fromY: number
+  fromRot: boolean
+}
+
+/** 整理报告：`moved`/`overflow` 是件数，`rows*` 是用到多少行，`largestFree*` 是最大连续空区 */
+export interface PhxOrganizeReport {
+  moved: number
+  items: number
+  occupied: number
+  freeCells: number
+  rowsBefore: number
+  rowsAfter: number
+  largestFreeBefore: number
+  largestFreeAfter: number
+  overflow: number
+  /** 归箱件数 / 补建箱数 / 合并掉的堆叠件数 */
+  collected: number
+  created: number
+  merged: number
+  warnings: string[]
+  plan: PhxOrganizeMove[]
+}
+
 /** 仓库页：读全量 / 写回（写回侧 Rust 先落备份，op 列表逐条执行；放置引擎在 Rust 侧） */
 export const phxStash = {
   load: (id: string): Promise<PhxStashData | null> => invoke('stash_load', { id }),
   save: (id: string, data: PhxStashSaveData): Promise<PhxSaveResult> =>
-    invoke('stash_save', { id, data })
+    invoke('stash_save', { id, data }),
+  /** 一键整理：`dryRun = true` 只算不写（预览），`false` 落盘（写前自动备份） */
+  organize: (id: string, opts: PhxOrganizeOpts, dryRun: boolean): Promise<PhxOrganizeReport> =>
+    invoke('stash_organize', { id, opts, dryRun })
 }
 
 /** 物品图鉴：分类树 + 全量物品行（只读，服务端数据库直读） */

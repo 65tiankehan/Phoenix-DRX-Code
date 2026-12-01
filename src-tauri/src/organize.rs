@@ -1,0 +1,861 @@
+//! 仓库一键整理 · P1「排」 + P2「归」 + P3「造」
+//!
+//! 口径（2026-12-02 与用户拍板）：
+//! - **只动顶层物品的 `location`**（x / y / r）与「归箱/造箱」这两类显式勾选的动作；
+//!   容器里已有的内容默认不动（`repack` 才重排箱内）。
+//! - 排不改「占用格数」（那是物品面积之和，天生不变）。真正会变的是 **用到多少行**
+//!   和 **最大连续空矩形** —— 这两个数才是「整理有没有用」的证据，报告里都给。
+//! - 先算后写：`dry_run = true` 只返回报告，不写盘、不备份；`false` 才落盘（写前自动备份）。
+//! - `keep_rows` 保护玩家自己摆的那几行：起始行号小于它的物品原样不动，并作为障碍参与排布。
+//! - 排不下的物品留在原位并计入 `overflow`，绝不静默丢弃（章程 §二 诚实原则）。
+//! - 顺序固定：合并堆叠 → 补建箱子 → 归箱 → 排剩余。每步都能单独关掉。
+//! - 归箱与造箱只认真实 `items.json` 里的模板（见 `boxes.rs`），缺模板宁可不做也不臆造。
+
+use crate::backup::backup_before_write;
+use crate::boxes::{self, TplMeta};
+use crate::character::database_dir;
+use crate::profile::{is_safe_id, profiles_dir};
+use crate::stash::{stash_grid_size, ItemsDb};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+use tauri::AppHandle;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OrganizeOpts {
+    /// category / size / keep / name
+    pub strategy: String,
+    /// tl / bl / tr / br
+    pub corner: String,
+    pub pad_top: i64,
+    pub pad_bottom: i64,
+    /// 前 N 行保持原样
+    pub keep_rows: i64,
+    /// 归箱：把散装物品按过滤器收进（已存在或刚补建的）选定箱型
+    pub collect: bool,
+    /// 参与归箱 / 补建的箱型 key（见 `boxes::BOX_TYPES`）
+    pub boxes: Vec<String>,
+    /// 缺箱时补建
+    pub create_boxes: bool,
+    /// 合并同类堆叠
+    pub merge_stacks: bool,
+    /// 已装箱的东西也重排（默认关：只填空位，不动玩家摆好的箱内布局）
+    pub repack: bool,
+}
+
+impl Default for OrganizeOpts {
+    fn default() -> Self {
+        Self {
+            strategy: "category".to_string(),
+            corner: "tl".to_string(),
+            pad_top: 0,
+            pad_bottom: 0,
+            keep_rows: 0,
+            collect: false,
+            boxes: Vec::new(),
+            create_boxes: false,
+            merge_stacks: false,
+            repack: false,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizeMove {
+    pub id: String,
+    pub tpl: String,
+    pub name: String,
+    pub x: i64,
+    pub y: i64,
+    pub rot: bool,
+    pub from_x: i64,
+    pub from_y: i64,
+    pub from_rot: bool,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizeReport {
+    /// 位置会变的件数
+    pub moved: i64,
+    /// 参与整理的件数（顶层、且不在保护行里）
+    pub items: i64,
+    /// 顶层物品占用格数（整理前后相同，列出来只为对账）
+    pub occupied: i64,
+    pub free_cells: i64,
+    /// 用到多少行（最大 y+h），整理前 / 后
+    pub rows_before: i64,
+    pub rows_after: i64,
+    /// 最大连续空矩形面积，整理前 / 后
+    pub largest_free_before: i64,
+    pub largest_free_after: i64,
+    /// 排不下、留在原位的件数
+    pub overflow: i64,
+    /// 归箱件数（进箱后不再算顶层物品）
+    pub collected: i64,
+    /// 补建的箱子件数
+    pub created: i64,
+    /// 合并掉的堆叠件数
+    pub merged: i64,
+    pub warnings: Vec<String>,
+    pub plan: Vec<OrganizeMove>,
+}
+
+struct Cell {
+    id: String,
+    tpl: String,
+    name: String,
+    w: i64,
+    h: i64,
+    rot: bool,
+    x: i64,
+    y: i64,
+    cat: (usize, usize),
+}
+
+impl Cell {
+    fn size(&self, rotated: bool) -> (i64, i64) {
+        if rotated {
+            (self.h, self.w)
+        } else {
+            (self.w, self.h)
+        }
+    }
+}
+
+/// 整理主入口：读档 → 排 → 可选落盘（写前备份）
+pub fn organize(
+    app: &AppHandle,
+    id: &str,
+    opts: &OrganizeOpts,
+    dry_run: bool,
+) -> Result<OrganizeReport, String> {
+    if !is_safe_id(id) {
+        return Err(format!("Invalid profile id: {}", id));
+    }
+    let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
+    let path = Path::new(&dir).join(format!("{}.json", id));
+    let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+
+    let stash_id = raw
+        .pointer("/characters/pmc/Inventory/stash")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if stash_id.is_empty() {
+        return Err("档案里没有仓库".into());
+    }
+    let stash_tpl = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(stash_id.as_str()))
+        })
+        .and_then(|it| it.get("_tpl"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
+    let lang = crate::server::data_language(app, Some(&raw));
+    let names = crate::stash::locales_table(app, &lang);
+    let db = ItemsDb::load(app, names.as_ref());
+    // stash_grid_size 返回 (rows, cols) = (cellsV, cellsH)：真实仓库是 10 宽 × 68 高，
+    // 顺序写反会让「用到行数」算成 6 行、最大空区算成 272 格（2026-12-02 真机撞到，已修）
+    let (rows, cols) = stash_grid_size(&db_dir, &stash_tpl)?;
+    if cols <= 0 || rows <= 0 {
+        return Err("仓库模板没有网格尺寸，无法整理".into());
+    }
+
+    let cats = category_orders(&db_dir);
+
+    // 模板元数据（归箱判定 / 堆叠上限 / 容器内格尺寸）
+    let meta = boxes::load_meta(&db_dir);
+
+    // P3-a 合并同类堆叠（先合并，后面归箱才能一次塞满一堆）
+    let mut merged = 0i64;
+    if opts.merge_stacks {
+        merged = boxes::merge_loose_stacks(&mut raw, &stash_id, &meta);
+    }
+
+    // P3-b 缺箱补建：只补「选中的箱型」里仓库一个都没有、而且**确实有东西装得进去**的那种。
+    // 只按「选中」补会造出一只空箱子白占格子（2026-12-02 真机撞到：手榴弹箱里 0 件）
+    let mut created = 0i64;
+    if opts.create_boxes && !opts.boxes.is_empty() {
+        let keys: Vec<String> = opts
+            .boxes
+            .iter()
+            .filter(|k| {
+                boxes::box_tpl(k)
+                    .map(|t| has_candidate(&raw, &stash_id, &meta, t))
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        let seq_start = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len() as u32 + 1000)
+            .unwrap_or(1000);
+        created = boxes::create_missing_boxes(&mut raw, &stash_id, &db, &keys, seq_start);
+    }
+
+    // 顶层物品（parentId == stash），位置取 location.x/y/r
+    // （补建之后再读，新箱子才进得了排布；否则它会跟别的物品叠在 (0,0)）
+    let (mut cells, names_missing) = read_cells(&raw, &stash_id, &db, &cats);
+
+    // 当前占用图（全部顶层物品），用于 before 指标
+    let mut before = vec![false; (cols * rows) as usize];
+    for c in &cells {
+        let (w, h) = c.size(c.rot);
+        mark(&mut before, cols, rows, c.x, c.y, w, h, true);
+    }
+    let occupied: i64 = cells
+        .iter()
+        .map(|c| {
+            let (w, h) = c.size(c.rot);
+            w * h
+        })
+        .sum();
+    let rows_before = cells
+        .iter()
+        .map(|c| {
+            let (_, h) = c.size(c.rot);
+            c.y + h
+        })
+        .max()
+        .unwrap_or(0);
+    // 「整理前」的三个指标要先拍下来：归箱之后这些顶层物品就不在仓库格子里了
+    let largest_free_before = largest_free_rect(&before, cols, rows);
+
+    // P2 归箱：把散装物品按过滤器塞进选中的箱型（已存在或上一步刚补建的）
+    let mut collected = 0i64;
+    if opts.collect && !opts.boxes.is_empty() {
+        collected = collect_into_boxes(&mut raw, &mut cells, &meta, &db, &opts.boxes, opts.repack)?;
+        // 归箱改的是「谁是谁的子件」，仓库格子占用要按新的顶层重算
+        before = vec![false; (cols * rows) as usize];
+        for c in &cells {
+            let (w, h) = c.size(c.rot);
+            mark(&mut before, cols, rows, c.x, c.y, w, h, true);
+        }
+        // 顶层变少了，后面排布只针对剩下的
+    }
+
+    // 保护行：起始行 < keep_rows 的物品原样不动，并占位
+    let keep_rows = opts.keep_rows.clamp(0, rows);
+    let pad_top = opts.pad_top.clamp(0, rows);
+    let pad_bottom = opts.pad_bottom.clamp(0, rows - pad_top);
+
+    let mut grid = before.clone();
+    let mut movable: Vec<usize> = Vec::new();
+    for (i, c) in cells.iter().enumerate() {
+        if c.y < keep_rows {
+            continue; // 保护行里的：原位保留
+        }
+        // 会被重排的物品：先把自己从占用图里清掉
+        let (w, h) = c.size(c.rot);
+        mark(&mut grid, cols, rows, c.x, c.y, w, h, false);
+        movable.push(i);
+    }
+
+    // 排序
+    movable.sort_by(|&a, &b| {
+        let ca = &cells[a];
+        let cb = &cells[b];
+        match opts.strategy.as_str() {
+            "keep" => (ca.y, ca.x).cmp(&(cb.y, cb.x)),
+            "size" => {
+                let (wa, ha) = ca.size(ca.rot);
+                let (wb, hb) = cb.size(cb.rot);
+                (wa * ha)
+                    .cmp(&(wb * hb))
+                    .reverse()
+                    .then(wa.max(ha).cmp(&wb.max(hb)).reverse())
+                    .then(ca.name.cmp(&cb.name))
+            }
+            "name" => ca.name.cmp(&cb.name),
+            // 默认品类分组：先按图鉴品类序，再大件优先，再名称
+            _ => ca
+                .cat
+                .cmp(&cb.cat)
+                .then((ca.w * ca.h).cmp(&(cb.w * cb.h)).reverse())
+                .then(ca.name.cmp(&cb.name)),
+        }
+    });
+
+    // 落位：按角起步，逐行逐列试；不行再试旋转
+    let top = pad_top;
+    let bottom = rows - pad_bottom;
+    let row_iter: Vec<i64> = if opts.corner.starts_with('b') {
+        (top..bottom).rev().collect()
+    } else {
+        (top..bottom).collect()
+    };
+    let right = opts.corner.ends_with('r');
+
+    let mut report = OrganizeReport {
+        items: movable.len() as i64,
+        occupied,
+        free_cells: cols * rows - occupied,
+        rows_before,
+        largest_free_before,
+        collected,
+        created,
+        merged,
+        ..Default::default()
+    };
+    // 归箱之后顶层占用的格数变了，空余格按剩下的顶层重算
+    if collected > 0 {
+        let rest: i64 = cells
+            .iter()
+            .map(|c| {
+                let (w, h) = c.size(c.rot);
+                w * h
+            })
+            .sum();
+        report.free_cells = cols * rows - rest;
+    }
+    if names_missing > 0 {
+        report.warnings.push(format!(
+            "{} 件物品不在物品库里（多为 mod 物品），尺寸未知，没参与整理",
+            names_missing
+        ));
+    }
+
+    let mut placed_any = false;
+    for &i in &movable {
+        let c = &cells[i];
+        let mut done = false;
+        for &y in &row_iter {
+            if done {
+                break;
+            }
+            for k in 0..cols {
+                let x = if right { cols - 1 - k } else { k };
+                for rot in [c.rot, !c.rot] {
+                    let (w, h) = c.size(rot);
+                    if fits(&grid, cols, rows, x, y, w, h) {
+                        mark(&mut grid, cols, rows, x, y, w, h, true);
+                        if x != c.x || y != c.y || rot != c.rot {
+                            report.moved += 1;
+                            report.plan.push(OrganizeMove {
+                                id: c.id.clone(),
+                                tpl: c.tpl.clone(),
+                                name: c.name.clone(),
+                                x,
+                                y,
+                                rot,
+                                from_x: c.x,
+                                from_y: c.y,
+                                from_rot: c.rot,
+                            });
+                            remember(&mut raw, &c.id, x, y, rot)?;
+                        }
+                        placed_any = true;
+                        done = true;
+                        break;
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+        }
+        if !done {
+            // 排不下：留原位并把原格重新占住（不能让它凭空消失）
+            let (w, h) = c.size(c.rot);
+            mark(&mut grid, cols, rows, c.x, c.y, w, h, true);
+            report.overflow += 1;
+        }
+    }
+
+    report.rows_after = cells
+        .iter()
+        .map(|c| {
+            let (_, h) = c.size(c.rot);
+            c.y + h
+        })
+        .max()
+        .unwrap_or(0);
+    // rows_after 用整理后的真实位置重算（plan 里的新坐标已写进 raw，这里读回来最准）
+    if placed_any {
+        report.rows_after = rows_used(&raw, &cells, &stash_id);
+    }
+    // after 占用图：从 raw 读回（含被保护行、含排不下的）
+    let mut after = vec![false; (cols * rows) as usize];
+    for c in &cells {
+        let (x, y, rot) = read_back(&raw, &c.id).unwrap_or((c.x, c.y, c.rot));
+        let (w, h) = c.size(rot);
+        mark(&mut after, cols, rows, x, y, w, h, true);
+    }
+    report.largest_free_after = largest_free_rect(&after, cols, rows);
+
+    if report.overflow > 0 {
+        report.warnings.push(format!(
+            "有 {} 件排不下，留在原位；可以关掉「前几行保持原样」或减少留空再试",
+            report.overflow
+        ));
+    }
+
+    // 只要有任何一种改动（重排 / 归箱 / 补建 / 合并）就要落盘。
+    // 只写 `moved > 0` 会让「只勾归箱、刚好没有别的要挪」变成假开关（2026-12-02 自查抓到）
+    if !dry_run && (report.moved > 0 || report.collected > 0 || report.created > 0 || report.merged > 0) {
+        let backup_path = backup_before_write(app, &path)?;
+        let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+        fs::write(&path, out).map_err(|e| e.to_string())?;
+        let _ = backup_path;
+    }
+    Ok(report)
+}
+
+/// P2 归箱：把散装顶层物品按容器过滤器塞进选中的箱型。
+/// - 只填「选中的箱型」（已存在的 + 上一步补建的），其它容器一概不碰。
+/// - 箱子自己不会被塞进箱子（避免套娃后算不清面积）。
+/// - `repack = false` 时箱内已有内容保持原位、只填空位；`true` 时先把这些箱子清空重排。
+/// 返回进箱件数。调用方负责重算顶层占用（本函数会把进箱的从 `cells` 里摘掉）。
+fn collect_into_boxes(
+    raw: &mut Value,
+    cells: &mut Vec<Cell>,
+    meta: &TplMeta,
+    db: &ItemsDb,
+    box_keys: &[String],
+    repack: bool,
+) -> Result<i64, String> {
+    let wanted: Vec<String> = box_keys
+        .iter()
+        .filter_map(|k| boxes::box_tpl(k))
+        .map(|s| s.to_string())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(0);
+    }
+    // 选中的容器（顶层、且模板有网格）
+    let containers: Vec<(String, String, i64, i64)> = cells
+        .iter()
+        .filter(|c| wanted.iter().any(|w| w == &c.tpl))
+        .filter_map(|c| meta.grid_of(&c.tpl).map(|(w, h)| (c.id.clone(), c.tpl.clone(), w, h)))
+        .collect();
+    if containers.is_empty() {
+        return Ok(0);
+    }
+    let cids: Vec<&str> = containers.iter().map(|(id, ..)| id.as_str()).collect();
+
+    // 现有子件（parentId == 容器 id）
+    let mut children_of: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    {
+        let arr = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .ok_or("Inventory.items 缺失")?;
+        for it in arr {
+            let Some(pid) = it.get("parentId").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !cids.contains(&pid) {
+                continue;
+            }
+            let (Some(idv), Some(tpl)) = (
+                it.get("_id").and_then(|v| v.as_str()),
+                it.get("_tpl").and_then(|v| v.as_str()),
+            ) else {
+                continue;
+            };
+            children_of
+                .entry(pid.to_string())
+                .or_default()
+                .push((idv.to_string(), tpl.to_string()));
+        }
+    }
+
+    // 每箱一张占用图；repack 时先清空
+    let mut grids: Vec<Vec<bool>> = Vec::new();
+    let mut dims: Vec<(i64, i64)> = Vec::new();
+    for (cid, _, cw, ch) in &containers {
+        let mut g = vec![false; (cw * ch) as usize];
+        if !repack {
+            if let Some(kids) = children_of.get(cid) {
+                for (kid, ktpl) in kids {
+                    let Some(props) = db.entries.get(ktpl) else { continue };
+                    let (w, h) = props.size();
+                    let (x, y, rot) = child_loc(raw, kid).unwrap_or((0, 0, false));
+                    let (w, h) = if rot { (h, w) } else { (w, h) };
+                    mark(&mut g, *cw, *ch, x, y, w, h, true);
+                }
+            }
+        }
+        grids.push(g);
+        dims.push((*cw, *ch));
+    }
+
+    // 候选：散装顶层物品；repack 时把选中箱子里的子件也算进来（它们会被重新摆）
+    let mut cands: Vec<(String, String, i64, i64)> = Vec::new();
+    for c in cells.iter() {
+        if wanted.iter().any(|w| w == &c.tpl) {
+            continue; // 箱子不进箱子
+        }
+        let (w, h) = c.size(c.rot);
+        cands.push((c.id.clone(), c.tpl.clone(), w, h));
+    }
+    if repack {
+        for (cid, _, _, _) in &containers {
+            if let Some(kids) = children_of.get(cid) {
+                for (kid, ktpl) in kids {
+                    let Some(props) = db.entries.get(ktpl) else { continue };
+                    let (w, h) = props.size();
+                    cands.push((kid.clone(), ktpl.clone(), w, h));
+                }
+            }
+        }
+    }
+    // 大件优先：小件后来填缝
+    cands.sort_by(|a, b| (b.2 * b.3).cmp(&(a.2 * a.3)).then(a.1.cmp(&b.1)));
+
+    let mut moved = 0i64;
+    let mut taken: Vec<String> = Vec::new();
+    for (iid, tpl, iw, ih) in cands {
+        let mut placed = false;
+        for (bi, (cid, ctpl, _, _)) in containers.iter().enumerate() {
+            if !meta.allows(ctpl, &tpl) {
+                continue;
+            }
+            let (cw, ch) = dims[bi];
+            let g = &mut grids[bi];
+            'scan: for y in 0..ch {
+                for x in 0..cw {
+                    for (w, h, rot) in [(iw, ih, false), (ih, iw, true)] {
+                        if fits(g, cw, ch, x, y, w, h) {
+                            mark(g, cw, ch, x, y, w, h, true);
+                            let _ = reparent(raw, &iid, cid, x, y, rot)?;
+                            moved += 1;
+                            taken.push(iid.clone());
+                            placed = true;
+                            break 'scan;
+                        }
+                    }
+                }
+            }
+            if placed {
+                break;
+            }
+        }
+    }
+    if !taken.is_empty() {
+        cells.retain(|c| !taken.iter().any(|t| t == &c.id));
+    }
+    Ok(moved)
+}
+
+/// 读仓库顶层物品（`parentId == stash`），位置取 `location.x/y/r`。
+/// 模板缺失的（多半是 mod 物品）跳过并计数：尺寸未知就排，等于拿猜的尺寸去排真仓库。
+fn read_cells(
+    raw: &Value,
+    stash_id: &str,
+    db: &ItemsDb,
+    cats: &HashMap<String, (usize, usize)>,
+) -> (Vec<Cell>, i64) {
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut missing = 0;
+    let Some(arr) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    else {
+        return (cells, missing);
+    };
+    for it in arr {
+        if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
+            continue;
+        }
+        let Some(idv) = it.get("_id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let tpl = it
+            .get("_tpl")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let Some(props) = db.entries.get(&tpl) else {
+            missing += 1;
+            continue;
+        };
+        let (w, h) = props.size();
+        let loc = it.get("location");
+        let x = loc.and_then(|l| l.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+        let y = loc.and_then(|l| l.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+        let rot = loc
+            .and_then(|l| l.get("r"))
+            .and_then(|v| v.as_str())
+            .map(|r| r.eq_ignore_ascii_case("Vertical"))
+            .unwrap_or(false);
+        cells.push(Cell {
+            id: idv.to_string(),
+            name: db.name(&tpl),
+            cat: cats.get(&tpl).copied().unwrap_or((usize::MAX, usize::MAX)),
+            tpl,
+            w,
+            h,
+            rot,
+            x,
+            y,
+        });
+    }
+    (cells, missing)
+}
+
+/// 这只箱型还有没有东西可装：散装顶层里至少有一件被它的过滤器接收。
+/// 判据用祖先链（`TplMeta::allows`），箱子自己不算候选，避免「为装箱子再装箱子」。
+fn has_candidate(raw: &Value, stash_id: &str, meta: &TplMeta, box_tpl: &str) -> bool {
+    let Some(arr) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    else {
+        return false;
+    };
+    arr.iter()
+        .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(stash_id))
+        .filter_map(|it| it.get("_tpl").and_then(|v| v.as_str()))
+        .filter(|tpl| meta.grid_of(tpl).is_none())
+        .any(|tpl| meta.allows(box_tpl, tpl))
+}
+
+fn child_loc(raw: &Value, id: &str) -> Option<(i64, i64, bool)> {
+    let arr = raw.pointer("/characters/pmc/Inventory/items")?.as_array()?;
+    let it = arr
+        .iter()
+        .find(|x| x.get("_id").and_then(|v| v.as_str()) == Some(id))?;
+    let loc = it.get("location")?;
+    Some((
+        loc.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+        loc.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+        loc.get("r")
+            .and_then(|v| v.as_str())
+            .map(|r| r.eq_ignore_ascii_case("Vertical"))
+            .unwrap_or(false),
+    ))
+}
+
+/// 把一件物品改挂到容器里：`parentId` / `slotId = "main"` / `location{x,y,r}`
+fn reparent(
+    raw: &mut Value,
+    id: &str,
+    parent: &str,
+    x: i64,
+    y: i64,
+    rot: bool,
+) -> Result<(), String> {
+    let items = raw
+        .pointer_mut("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array_mut())
+        .ok_or("Inventory.items 缺失")?;
+    for it in items.iter_mut() {
+        if it.get("_id").and_then(|v| v.as_str()) != Some(id) {
+            continue;
+        }
+        it["parentId"] = json!(parent);
+        it["slotId"] = json!("main");
+        it["location"] = json!({
+            "x": x,
+            "y": y,
+            "r": if rot { "Vertical" } else { "Horizontal" }
+        });
+        return Ok(());
+    }
+    Err(format!("找不到物品 {}", id))
+}
+
+fn mark(g: &mut [bool], cols: i64, rows: i64, x: i64, y: i64, w: i64, h: i64, on: bool) {
+    for yy in y..(y + h) {
+        for xx in x..(x + w) {
+            if xx >= 0 && yy >= 0 && xx < cols && yy < rows {
+                let idx = (yy * cols + xx) as usize;
+                g[idx] = on;
+            }
+        }
+    }
+}
+
+fn fits(g: &[bool], cols: i64, rows: i64, x: i64, y: i64, w: i64, h: i64) -> bool {
+    if x < 0 || y < 0 || x + w > cols || y + h > rows {
+        return false;
+    }
+    for yy in y..(y + h) {
+        for xx in x..(x + w) {
+            if g[(yy * cols + xx) as usize] {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn remember(raw: &mut Value, id: &str, x: i64, y: i64, rot: bool) -> Result<(), String> {
+    let items = raw
+        .pointer_mut("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array_mut())
+        .ok_or("Inventory.items 缺失")?;
+    for it in items.iter_mut() {
+        if it.get("_id").and_then(|v| v.as_str()) != Some(id) {
+            continue;
+        }
+        it["location"] = json!({
+            "x": x,
+            "y": y,
+            "r": if rot { "Vertical" } else { "Horizontal" }
+        });
+        return Ok(());
+    }
+    Err(format!("找不到物品 {}", id))
+}
+
+fn read_back(raw: &Value, id: &str) -> Option<(i64, i64, bool)> {
+    let arr = raw.pointer("/characters/pmc/Inventory/items")?.as_array()?;
+    let it = arr
+        .iter()
+        .find(|x| x.get("_id").and_then(|v| v.as_str()) == Some(id))?;
+    let loc = it.get("location");
+    Some((
+        loc.and_then(|l| l.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+        loc.and_then(|l| l.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+        loc.and_then(|l| l.get("r"))
+            .and_then(|v| v.as_str())
+            .map(|r| r.eq_ignore_ascii_case("Vertical"))
+            .unwrap_or(false),
+    ))
+}
+
+fn rows_used(raw: &Value, cells: &[Cell], _stash_id: &str) -> i64 {
+    cells
+        .iter()
+        .map(|c| {
+            let (_, y, rot) = read_back(raw, &c.id).unwrap_or((c.x, c.y, c.rot));
+            let (_, h) = c.size(rot);
+            y + h
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// 最大全空矩形面积（直方图 + 单调栈，行数 <100 时足够快）
+fn largest_free_rect(g: &[bool], cols: i64, rows: i64) -> i64 {
+    let mut heights = vec![0i64; cols as usize];
+    let mut best = 0i64;
+    for y in 0..rows {
+        for x in 0..cols {
+            let free = !g[(y * cols + x) as usize];
+            heights[x as usize] = if free { heights[x as usize] + 1 } else { 0 };
+        }
+        // 单调栈求每行直方图最大矩形
+        let mut stack: Vec<(i64, i64)> = Vec::new(); // (起始列, 高度)
+        for x in 0..=cols {
+            let h = if x == cols {
+                0
+            } else {
+                heights[x as usize]
+            };
+            let mut start = x;
+            while let Some(&(sx, sh)) = stack.last() {
+                if sh <= h {
+                    break;
+                }
+                stack.pop();
+                best = best.max(sh * (x - sx));
+                start = sx;
+            }
+            stack.push((start, h));
+        }
+    }
+    best
+}
+
+/// tpl → (品类根序号, 品类内序号)，供「品类分组」排序；读不到图鉴时返回空表
+fn category_orders(db_dir: &str) -> HashMap<String, (usize, usize)> {
+    let mut out = HashMap::new();
+    let Ok(txt) = fs::read_to_string(Path::new(db_dir).join("templates").join("handbook.json"))
+    else {
+        return out;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&txt) else {
+        return out;
+    };
+    let Some(cats) = v.get("Categories").and_then(|c| c.as_array()) else {
+        return out;
+    };
+    // 子表：parentId → 有序子节点 id
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    let mut roots: Vec<String> = Vec::new();
+    for c in cats {
+        let Some(id) = c.get("Id").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        match c.get("ParentId").and_then(|x| x.as_str()) {
+            Some(p) if !p.is_empty() => children.entry(p.to_string()).or_default().push(id.to_string()),
+            _ => roots.push(id.to_string()),
+        }
+    }
+    let mut order: HashMap<String, (usize, usize)> = HashMap::new();
+    for (ri, root) in roots.iter().enumerate() {
+        let mut seq = 0usize;
+        let mut stack: Vec<(String, usize)> = vec![(root.clone(), 0)];
+        while let Some((cid, depth)) = stack.pop() {
+            order.insert(cid.clone(), (ri, seq));
+            seq += 1;
+            if depth > 8 {
+                continue; // 防御：图鉴被 mod 写坏成环
+            }
+            if let Some(kids) = children.get(&cid) {
+                for k in kids.iter().rev() {
+                    stack.push((k.clone(), depth + 1));
+                }
+            }
+        }
+    }
+    let Some(items) = v.get("Items").and_then(|c| c.as_array()) else {
+        return out;
+    };
+    for it in items {
+        let Some(tpl) = it.get("Id").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        let Some(cat) = it.get("ParentId").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if let Some(o) = order.get(cat) {
+            out.insert(tpl.to_string(), *o);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn largest_free_rect_finds_open_area() {
+        let cols = 4;
+        let rows = 3;
+        let mut g = vec![false; (cols * rows) as usize];
+        // 第 0 行全占，第 1-2 行只在第 3 列占 → 空矩形应为 3×2 = 6
+        for x in 0..cols {
+            g[x as usize] = true;
+        }
+        g[(1 * cols + 3) as usize] = true;
+        g[(2 * cols + 3) as usize] = true;
+        assert_eq!(largest_free_rect(&g, cols, rows), 6);
+    }
+
+    #[test]
+    fn mark_and_fits_respect_bounds() {
+        let (cols, rows) = (3, 3);
+        let mut g = vec![false; 9];
+        mark(&mut g, cols, rows, 1, 1, 2, 2, true);
+        assert!(!fits(&g, cols, rows, 1, 1, 1, 1));
+        assert!(fits(&g, cols, rows, 0, 0, 1, 1));
+        assert!(!fits(&g, cols, rows, 2, 2, 2, 2)); // 越界
+    }
+}

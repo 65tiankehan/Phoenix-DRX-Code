@@ -14,6 +14,10 @@
 //!   简化，偏离参考的新建捆语义，注释留档）/ 附加行数 / 删除（含子孙物品递归清除，
 //!   参考 FinalRemoveItems）/ 添加物品（简化放置引擎：仓库网格 CellsV 行 × CellsH 列
 //!   + 附加行数，按现有物品 location 占位找空位，先横放后竖放 r=1，无空位则报错）。
+//! - 弹匣 / 弹药包装弹：装好的子弹是挂在容器下的独立子项（slotId = "cartridges"，
+//!   upd.StackObjectsCount = 发数），弹种取模板 `_props.Cartridges[0]._props.filters[0].Filter[0]`
+//!   （SPT 口径的第一种可用弹），容量取 `_max_count`。不写这条子件，进游戏就是 0/30、
+//!   0/120（2026-11-30 B 站反馈「加了子弹包里面没有子弹」）。
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -180,6 +184,10 @@ pub enum StashOp {
         /// 要加的数量；旧前端只传 tpl 时按 1 处理
         #[serde(default)]
         count: Option<i64>,
+        /// 弹匣 / 弹药包是否按模板默认弹种装满；省略按 true（玩家加弹匣就是为了用）。
+        /// 想加空壳（摆展示、挂交易）时前端传 false。
+        #[serde(default)]
+        fill_ammo: Option<bool>,
     },
     /// 把全局武器预设整树复制进仓库（根走放置引擎定位，零件挂根下原 slotId，
     /// 全部物品 id 重映射避免与档案冲突；图鉴「加入仓库」）
@@ -220,13 +228,14 @@ pub struct StashSaveData {
 // ———————— 读侧 helpers ————————
 
 /// 物品库：tpl → 条目引用索引（_props 关键字段 + _parent）
+#[derive(Default)]
 pub(crate) struct ItemsDb {
     /// tpl → (props, parent)
     pub(crate) entries: HashMap<String, ItemProps>,
     names: Option<Value>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct ItemProps {
     width: i64,
     height: i64,
@@ -235,6 +244,17 @@ pub(crate) struct ItemProps {
     recoil_force_up: f64,
     /// `_props.ShortName`（如 M4A1），供搜索按短名命中
     short_name: String,
+    /// `_props.Cartridges[0]` → (默认弹种 tpl, 容量)。只有弹匣 / 弹药包这类
+    /// 「能装子弹的容器」有值；添加它们时必须补 `slotId: "cartridges"` 子件，
+    /// 否则进游戏显示 0/30、0/120（2026-11-30 B 站反馈：加了子弹包里面没有子弹）
+    cartridge: Option<(String, i64)>,
+}
+
+impl ItemProps {
+    /// 模板基础格径（宽 × 高，未旋转）；整理引擎按它算占位
+    pub(crate) fn size(&self) -> (i64, i64) {
+        (self.width.max(1), self.height.max(1))
+    }
 }
 
 impl ItemsDb {
@@ -280,6 +300,21 @@ impl ItemsDb {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("")
                                 .to_string(),
+                            // 真实 items.json 里 Cartridges[0] 是「弹匣槽配置」：`_id` 是槽自己的
+                            // id（不是弹种），装什么弹要看 `_props.filters[0].Filter[]`——
+                            // 我们按 SPT 口径取第一项当默认弹种，`_max_count` 当容量
+                            cartridge: p
+                                .and_then(|x| x.get("Cartridges"))
+                                .and_then(|c| c.as_array())
+                                .and_then(|a| a.first())
+                                .and_then(|c| {
+                                    let ammo = c
+                                        .pointer("/_props/filters/0/Filter/0")
+                                        .and_then(|v| v.as_str())?;
+                                    let max = c.get("_max_count").and_then(|v| v.as_f64())? as i64;
+                                    Some((ammo.to_string(), max))
+                                })
+                                .filter(|(_, max)| *max > 0),
                         },
                     );
                 }
@@ -741,7 +776,11 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                         .unwrap_or(true)
                 });
             }
-            StashOp::AddItem { tpl, count } => {
+            StashOp::AddItem {
+                tpl,
+                count,
+                fill_ammo,
+            } => {
                 let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
                 add_item_to_stash(
                     &mut raw,
@@ -751,6 +790,7 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                     &db,
                     seq as u32,
                     count.unwrap_or(1),
+                    fill_ammo.unwrap_or(true),
                 )?;
             }
             StashOp::AddBuild { preset_id } => {
@@ -804,6 +844,7 @@ pub(crate) fn add_item_to_stash(
     db: &ItemsDb,
     seq: u32,
     want: i64,
+    fill_ammo: bool,
 ) -> Result<(), String> {
     let props = db
         .entries
@@ -875,7 +916,26 @@ pub(crate) fn add_item_to_stash(
         if stack_max > 1 {
             new_it["upd"] = json!({ "StackObjectsCount": count });
         }
+        let new_id = new_it
+            .get("_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
         items.push(new_it);
+        // 弹匣 / 弹药包：装好的子弹在存档里是挂在容器下的独立子项
+        // （slotId = "cartridges"，upd.StackObjectsCount = 发数）。不写这一条，
+        // 游戏里就是 0/30、0/120 —— 2026-11-30 B 站反馈的「子弹包没有子弹」。
+        if fill_ammo {
+            if let Some((ammo_tpl, ammo_max)) = &props.cartridge {
+                items.push(json!({
+                    "_id": new_item_id(seq.wrapping_add(items.len() as u32)),
+                    "_tpl": ammo_tpl,
+                    "parentId": new_id,
+                    "slotId": "cartridges",
+                    "upd": { "StackObjectsCount": *ammo_max }
+                }));
+            }
+        }
         left -= count;
     }
     Ok(())
@@ -1209,7 +1269,22 @@ pub(crate) fn add_item_to_pockets(
     if stack_max > 1 {
         new_it["upd"] = json!({ "StackObjectsCount": 1 });
     }
+    let new_id = new_it
+        .get("_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
     items.push(new_it);
+    // 1×1 的弹匣 / 弹药包同样要带弹（口袋目标没有开关，按装满处理）
+    if let Some((ammo_tpl, ammo_max)) = &props.cartridge {
+        items.push(json!({
+            "_id": new_item_id(seq.wrapping_add(items.len() as u32)),
+            "_tpl": ammo_tpl,
+            "parentId": new_id,
+            "slotId": "cartridges",
+            "upd": { "StackObjectsCount": *ammo_max }
+        }));
+    }
     Ok(())
 }
 
@@ -1702,6 +1777,7 @@ mod tests {
                     grids: 0,
                     recoil_force_up: 0.0,
                     short_name: String::new(),
+                    cartridge: None,
                 },
             );
         }
@@ -1910,8 +1986,122 @@ mod tests {
                 .unwrap_or(0)
         };
         let before = count_in(&raw);
-        add_item_to_stash(&mut raw, &stash_id, &tpl, db_dir, &db, 0, 12).expect("加物品失败");
+        add_item_to_stash(&mut raw, &stash_id, &tpl, db_dir, &db, 0, 12, true).expect("加物品失败");
         let after = count_in(&raw);
         assert_eq!(after - before, 12, "{} 加 12 件后差 {}", tpl, after - before);
+    }
+
+    /// 本机真实库自检（默认忽略）：真实 items.json 的 `Cartridges` 能解析出默认弹种，
+    /// 且加一个真弹匣会写出 `slotId = "cartridges"` 子件（AK 6L23 = 30 发）。
+    #[test]
+    #[ignore = "需要本机 SPT 安装 E:\\EFT"]
+    fn real_magazine_gets_cartridges() {
+        let db_dir = r"E:\EFT\SPT_Runtime\SPT_Data\database";
+        let db = ItemsDb::load_from(Path::new(db_dir), None);
+        // 55d480c0… = mag_ak74_izhmash_6L23_545x39_30
+        let mag_tpl = "55d480c04bdc2d1d4e8b456a";
+        let (ammo_tpl, cap) = db
+            .entries
+            .get(mag_tpl)
+            .and_then(|p| p.cartridge.clone())
+            .expect("6L23 模板应带 Cartridges");
+        assert_eq!(cap, 30, "6L23 容量应为 30，读到 {}", cap);
+        assert!(
+            db.entries.contains_key(&ammo_tpl),
+            "默认弹种 {} 应在物品库里",
+            ammo_tpl
+        );
+
+        let mut raw = stash_fixture();
+        add_item_to_stash(&mut raw, "STASH", mag_tpl, db_dir, &db, 0, 1, true).expect("加弹匣");
+        let items = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        let mag_id = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some(mag_tpl))
+            .and_then(|it| it.get("_id"))
+            .and_then(|v| v.as_str())
+            .expect("弹匣应写进仓库")
+            .to_string();
+        let child = items
+            .iter()
+            .find(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(mag_id.as_str()))
+            .expect("弹匣下应有弹药子件");
+        assert_eq!(child.get("slotId").and_then(|v| v.as_str()), Some("cartridges"));
+        assert_eq!(
+            child.get("_tpl").and_then(|v| v.as_str()),
+            Some(ammo_tpl.as_str())
+        );
+        assert_eq!(
+            child.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()),
+            Some(cap)
+        );
+    }
+
+    /// 弹匣 / 弹药包装弹：装好的子弹是挂在容器下的独立子件
+    /// （slotId = "cartridges"，upd.StackObjectsCount = 发数）。少了它，
+    /// 游戏里显示 0/30 —— 2026-11-30 B 站反馈「加了子弹包里面没有子弹」。
+    #[test]
+    fn add_item_fills_magazine_with_cartridges() {
+        let dir = std::env::temp_dir().join(format!("phx-mag-{}", new_item_id(1)));
+        fs::create_dir_all(dir.join("templates")).expect("建临时目录");
+        fs::write(
+            dir.join("templates").join("items.json"),
+            r#"{
+              "5811ce772459770e9e5f9532": { "_props": { "Width": 10, "Height": 10,
+                "Grids": [ { "_props": { "cellsH": 10, "cellsV": 10 } } ] } },
+              "MAG": { "_props": { "Width": 1, "Height": 2, "StackMaxSize": 1,
+                "Cartridges": [ { "_id": "MAGSLOT", "_max_count": 30,
+                  "_props": { "filters": [ { "Filter": ["AMMO"] } ] } } ] } },
+              "AMMO": { "_props": { "Width": 1, "Height": 1, "StackMaxSize": 60 } }
+            }"#,
+        )
+        .expect("写 items.json");
+        let db_dir = dir.to_string_lossy().to_string();
+        let db = ItemsDb::load_from(Path::new(&db_dir), None);
+
+        let mut raw = stash_fixture();
+        add_item_to_stash(&mut raw, "STASH", "MAG", &db_dir, &db, 0, 1, true).expect("加弹匣");
+        let items = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        let mag_id = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some("MAG"))
+            .and_then(|it| it.get("_id"))
+            .and_then(|v| v.as_str())
+            .expect("弹匣应写进仓库")
+            .to_string();
+        let child = items
+            .iter()
+            .find(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(mag_id.as_str()))
+            .expect("弹匣下应有弹药子件");
+        assert_eq!(child.get("slotId").and_then(|v| v.as_str()), Some("cartridges"));
+        assert_eq!(child.get("_tpl").and_then(|v| v.as_str()), Some("AMMO"));
+        assert_eq!(
+            child.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()),
+            Some(30)
+        );
+
+        // 关掉开关：只加空壳，不生成子件
+        let mut raw2 = stash_fixture();
+        add_item_to_stash(&mut raw2, "STASH", "MAG", &db_dir, &db, 0, 1, false).expect("加空弹匣");
+        let items2 = raw2
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        assert_eq!(
+            items2
+                .iter()
+                .filter(|it| it.get("slotId").and_then(|v| v.as_str()) == Some("cartridges"))
+                .count(),
+            0,
+            "关掉装满弹药后不应有 cartridges 子件"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
