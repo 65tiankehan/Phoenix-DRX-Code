@@ -10,7 +10,7 @@
 
 | 步骤 | 做什么 | 要点 |
 |---|---|---|
-| 1 | 下载 `Phoenix-DRX_0.3.2_x64-installer.exe` 并安装 | 从[发版页](https://github.com/65tiankehan/Phoenix-DRX-releases/releases/latest)或[官网](https://65tiankehan.github.io/Phoenix-DRX/)拿最新的 |
+| 1 | 下载 `Phoenix-DRX_0.3.3_x64-installer.exe` 并安装 | 从[发版页](https://github.com/65tiankehan/Phoenix-DRX-releases/releases/latest)或[官网](https://65tiankehan.github.io/Phoenix-DRX/)拿最新的 |
 | 2 | 打开后，服务器栏选**游戏根目录** | 含 `SPT.Server.exe` 的那一层，通常就是 `E:\EFT`；不是 `SPT_Runtime` 里面 |
 | 3 | 选存档 | PMC 与 Scav 是两个档，Scav 的装备在「Scav 屏」 |
 | 4 | 开始改 | 每次写盘前自动备份，改坏了在「备份」页一键回滚 |
