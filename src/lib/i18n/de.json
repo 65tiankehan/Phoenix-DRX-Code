@@ -416,6 +416,8 @@
   "quests.detail.hint": "Links eine Aufgabe wählen, um Bedingungen und Belohnungen zu sehen",
   "quests.empty.none": "Keine Aufgabe passt zum aktuellen Filter",
   "quests.empty.noprofile": "Noch kein Profil — auf der Serverauswahl eines wählen",
+  "quests.load.failed": "Aufträge konnten nicht geladen werden",
+  "quests.load.nodata": "In diesem Profil sind keine Auftragsdaten lesbar",
   "skills.title": "Fähigkeiten / Beherrschung",
   "skills.meta.loaded": "SPT 4.1.x · Profil geladen",
   "skills.meta.none": "Kein Profil geladen",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Aufräumen",
   "stash.org.nothing": "Nichts zu verschieben – bereits aufgeräumt.",
   "stash.org.done": "{n} Gegenstände aufgeräumt",
+  "stash.org.tagBox": "Box",
+  "stash.org.undo": "Sortiert. Dieses Profil lässt sich auf den Stand davor zurücksetzen.",
+  "stash.org.undoDo": "Sortierung rückgängig machen",
+  "stash.org.undoDone": "Auf den Stand vor dem Sortieren zurückgesetzt",
   "stash.pocket.takeout": "Ins Lager legen",
   "stash.pocket.empty": "Leere Tasche",
   "stash.g.equip": "Ausrüstungsplätze",
@@ -952,5 +958,9 @@
   "stash.money.title": "Geld",
   "stash.money.note": "inkl. Bargeld in Koffern",
   "stash.money.m1": "1 Mio.",
-  "stash.money.m10": "10 Mio."
+  "stash.money.m10": "10 Mio.",
+  "stash.money.pick": "Welche Währung",
+  "stash.money.pickAs": "Große Beträge in {sym} hinzufügen",
+  "stash.money.custom": "Eigener Betrag",
+  "stash.money.customAdd": "Hinzufügen"
 }

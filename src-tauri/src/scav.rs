@@ -56,7 +56,12 @@ pub fn load_scav(app: &AppHandle, id: &str) -> Option<ScavData> {
             .ok()?;
     let scav = raw.pointer("/characters/scav")?;
     let inv = scav.get("Inventory");
-    let items = inv.and_then(|i| i.get("items")).and_then(|i| i.as_array())?;
+    let items_raw = inv
+        .and_then(|i| i.get("items"))
+        .and_then(|i| i.as_array())?;
+    // 口袋列表用物品 id 做 `{#each}` 的 key，重复会整页崩（同任务页事故），读侧先收敛
+    let items_owned = crate::stash::dedupe_items(items_raw);
+    let items = &items_owned;
     let equip_id = inv
         .and_then(|i| i.get("equipment"))
         .and_then(|v| v.as_str())

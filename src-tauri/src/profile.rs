@@ -235,6 +235,27 @@ pub fn get_current_profile_id(app: &AppHandle) -> Option<String> {
     load_state(app).current.get(&server_key(app)).cloned()
 }
 
+/// 按 id 去重、同 id 保留**最后一条**。
+///
+/// 为什么需要：前端列表拿实体 id 当 Svelte `{#each}` 的 key，重复 key 会让整页渲染
+/// 直接失败（2026-12-03 真实档 `6b02910d…` 的任务列表撞过一次 `each_key_duplicate`，
+/// 页面永远停在空态）。存档被 mod 追加或人工编辑过就可能留下重复条目，所以读侧统一收敛。
+pub(crate) fn keep_last_by_id<T>(items: Vec<T>, key: impl Fn(&T) -> String) -> Vec<T> {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut keep = vec![true; items.len()];
+    for i in (0..items.len()).rev() {
+        if !seen.insert(key(&items[i])) {
+            keep[i] = false;
+        }
+    }
+    items
+        .into_iter()
+        .zip(keep)
+        .filter(|(_, k)| *k)
+        .map(|(v, _)| v)
+        .collect()
+}
+
 /// 设置当前服务器的选中存档（只记 id，不校验存在性）
 pub fn set_current_profile(app: &AppHandle, id: &str) -> Result<(), String> {
     let mut state = load_state(app);

@@ -80,6 +80,8 @@
   let rows = $state<PhxQuestRow[]>([])
   let missing = $state<PhxQuestRow[]>([])
   let loaded = $state(false)
+  /** 加载失败时的真错误（失败态不许被骨架屏掩盖，见感官层基线 §二） */
+  let errMsg = $state('')
   /** 首次加载中：骨架屏缓冲（感官层基线 §二）；数据到位或确认无档案后关闭 */
   let booting = $state(true)
   let saving = $state(false)
@@ -260,8 +262,16 @@
 
   /** 全量刷新：当前档案 → 任务页数据 */
   async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    currentId = id ?? ''
+    errMsg = ''
+    let id = ''
+    try {
+      id = (await phxProfile.current()) ?? ''
+    } catch (e) {
+      errMsg = `${t('quests.load.failed')}: ${String(e)}`
+      booting = false
+      return
+    }
+    currentId = id
     loaded = false
     booting = true
     if (saveTimer) clearTimeout(saveTimer)
@@ -276,16 +286,26 @@
       booting = false
       return
     }
-    const data = await phxQuests.load(currentId)
-    if (!data) {
+    try {
+      const data = await Promise.race([
+        phxQuests.load(currentId),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000))
+      ])
+      if (!data) {
+        rows = []
+        missing = []
+        errMsg = t('quests.load.nodata')
+        booting = false
+        return
+      }
+      rows = data.rows
+      missing = data.missing
+      loaded = true
+    } catch (e) {
       rows = []
       missing = []
-      booting = false
-      return
+      errMsg = `${t('quests.load.failed')}: ${String(e)}`
     }
-    rows = data.rows
-    missing = data.missing
-    loaded = true
     booting = false
   }
 
@@ -519,7 +539,10 @@
       </div>
     </div>
   {:else}
-    <div class="empty">{t('quests.empty.noprofile')}</div>
+    <div class="empty">
+      {t('quests.empty.noprofile')}
+      {#if errMsg}<div class="empty-err">{errMsg}</div>{/if}
+    </div>
   {/if}
   </div>
 </div>
@@ -623,6 +646,13 @@
     text-align: center;
     font-size: 13px;
     color: var(--phx-text-3);
+  }
+  .empty-err {
+    margin-top: 8px;
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: var(--phx-danger);
+    word-break: break-all;
   }
 
   /* ---- 加载骨架屏缓冲 ---- */

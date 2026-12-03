@@ -416,6 +416,8 @@
   "quests.detail.hint": "Elige una misión a la izquierda para ver sus condiciones y recompensas",
   "quests.empty.none": "Ninguna misión coincide con el filtro actual",
   "quests.empty.noprofile": "Todavía no hay perfil — elige uno en la pantalla de selección",
+  "quests.load.failed": "No se pudieron cargar las misiones",
+  "quests.load.nodata": "No se pudieron leer las misiones de este perfil",
   "skills.title": "Habilidades / dominio",
   "skills.meta.loaded": "SPT 4.1.x · perfil cargado",
   "skills.meta.none": "Ningún perfil cargado",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Ordenar",
   "stash.org.nothing": "No hay nada que mover: ya está ordenado.",
   "stash.org.done": "{n} objetos ordenados",
+  "stash.org.tagBox": "Caja",
+  "stash.org.undo": "Organizado. Este perfil puede volver al estado anterior a la organización.",
+  "stash.org.undoDo": "Deshacer esta organización",
+  "stash.org.undoDone": "Perfil devuelto al estado anterior",
   "stash.pocket.takeout": "Sacar al almacén",
   "stash.pocket.empty": "Bolsillo vacío",
   "stash.g.equip": "Ranuras de equipamiento",
@@ -952,5 +958,9 @@
   "stash.money.title": "Dinero",
   "stash.money.note": "incl. efectivo en cajas",
   "stash.money.m1": "1 M",
-  "stash.money.m10": "10 M"
+  "stash.money.m10": "10 M",
+  "stash.money.pick": "Qué moneda",
+  "stash.money.pickAs": "Usar {sym} en los botones grandes",
+  "stash.money.custom": "Cantidad libre",
+  "stash.money.customAdd": "Añadir"
 }

@@ -189,7 +189,8 @@ pub(crate) fn build_view(
         recoil_up: recoil_up as i64,
         recoil_back: recoil_back as i64,
         has_modded,
-        parts,
+        // 检视页拿 part id 当 `{#each}` 的 key；预设里同一 _id 重复会整页崩，读侧先收敛
+        parts: crate::profile::keep_last_by_id(parts, |p| p.id.clone()),
     })
 }
 

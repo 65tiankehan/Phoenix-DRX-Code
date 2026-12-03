@@ -584,6 +584,23 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         }
     }
 
+    // 档案里同一 qid 可能有多条（mod 追加任务时会留下重复条目，实测 6b02910d 档就有）。
+    // 前端 `{#each … (qid)}` 的 key 唯一性靠这里保证：同 qid 只留**最后一条**（后写的状态更新）。
+    let mut deduped: Vec<QuestRow> = Vec::with_capacity(rows.len());
+    {
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        for row in rows.drain(..) {
+            match seen.get(&row.qid).copied() {
+                Some(idx) => deduped[idx] = row,
+                None => {
+                    seen.insert(row.qid.clone(), deduped.len());
+                    deduped.push(row);
+                }
+            }
+        }
+    }
+    let rows = deduped;
+
     // 缺失清单：templates − 档案 − 事件任务；带判型与显示名，供前端以锁定状态补入
     let present: HashSet<&str> = rows.iter().map(|r| r.qid.as_str()).collect();
     let missing_ids: Vec<String> = ctx
@@ -817,8 +834,6 @@ mod tests {
         assert_eq!(timer_key("Success"), "4");
     }
 
-    /// 旧档可能存枚举名字符串，读取路径仍要认
-    #[test]
     /// 本机真实库自检（默认忽略）：模板里的条件 id 集与奖励摘要必须能取到 ——
     /// 任务页右栏的「完成条件 3 项 · 已完成 3 项」「+7,200 经验 / +0.06 好感」全靠这两条。
     #[test]
@@ -848,6 +863,8 @@ mod tests {
         assert!(with_exp > 10, "前 60 个任务只有 {} 个带经验奖励", with_exp);
     }
 
+    /// 旧档可能存枚举名字符串，读取路径仍要认
+    #[test]
     fn legacy_string_status_still_reads() {
         assert_eq!(status_of(&json!({ "status": "Started" })), "Started");
     }

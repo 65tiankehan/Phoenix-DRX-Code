@@ -416,6 +416,8 @@
   "quests.detail.hint": "Choisissez une quête à gauche pour voir ses conditions et récompenses",
   "quests.empty.none": "Aucune quête ne correspond au filtre",
   "quests.empty.noprofile": "Aucun profil — choisissez-en un sur la page de sélection du serveur",
+  "quests.load.failed": "Échec du chargement des quêtes",
+  "quests.load.nodata": "Aucune donnée de quête lisible dans ce profil",
   "skills.title": "Compétences / Maîtrise",
   "skills.meta.loaded": "SPT 4.1.x · profil chargé",
   "skills.meta.none": "Aucun profil chargé",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Ranger",
   "stash.org.nothing": "Rien à déplacer — déjà rangé.",
   "stash.org.done": "{n} objets rangés",
+  "stash.org.tagBox": "Boîte",
+  "stash.org.undo": "Rangé. Ce profil peut être remis dans son état d’avant le rangement.",
+  "stash.org.undoDo": "Annuler ce rangement",
+  "stash.org.undoDone": "Profil remis dans son état d’avant le rangement",
   "stash.pocket.takeout": "Sortir vers la réserve",
   "stash.pocket.empty": "Poche vide",
   "stash.g.equip": "Emplacements d'équipement",
@@ -952,5 +958,9 @@
   "stash.money.title": "Argent",
   "stash.money.note": "y compris l'argent dans les mallettes",
   "stash.money.m1": "1M",
-  "stash.money.m10": "10M"
+  "stash.money.m10": "10M",
+  "stash.money.pick": "Quelle devise",
+  "stash.money.pickAs": "Ajouter les gros montants en {sym}",
+  "stash.money.custom": "Montant libre",
+  "stash.money.customAdd": "Ajouter"
 }

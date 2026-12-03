@@ -416,6 +416,8 @@
   "quests.detail.hint": "Выберите задание слева — здесь появятся его условия и награды",
   "quests.empty.none": "Нет заданий под текущий фильтр",
   "quests.empty.noprofile": "Профиль не выбран — выберите его на экране выбора сервера",
+  "quests.load.failed": "Не удалось загрузить задания",
+  "quests.load.nodata": "В этом профиле нет данных о заданиях",
   "skills.title": "Навыки / владение оружием",
   "skills.meta.loaded": "SPT 4.1.x · профиль загружен",
   "skills.meta.none": "Профиль не выбран",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Разложить",
   "stash.org.nothing": "Перемещать нечего — уже разложено.",
   "stash.org.done": "Разложено предметов: {n}",
+  "stash.org.tagBox": "Ящ",
+  "stash.org.undo": "Разложено. Профиль можно вернуть к состоянию до разбора.",
+  "stash.org.undoDo": "Отменить разбор",
+  "stash.org.undoDone": "Профиль возвращён к состоянию до разбора",
   "stash.pocket.takeout": "Достать в схрон",
   "stash.pocket.empty": "Пустой карман",
   "stash.g.equip": "Слоты снаряжения",
@@ -952,5 +958,9 @@
   "stash.money.title": "Деньги",
   "stash.money.note": "Учитывая наличные в кейсах",
   "stash.money.m1": "1 млн",
-  "stash.money.m10": "10 млн"
+  "stash.money.m10": "10 млн",
+  "stash.money.pick": "Какая валюта",
+  "stash.money.pickAs": "Добавлять в {sym}",
+  "stash.money.custom": "Своя сумма",
+  "stash.money.customAdd": "Добавить"
 }

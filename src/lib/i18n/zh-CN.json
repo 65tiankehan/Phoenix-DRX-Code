@@ -416,6 +416,8 @@
   "quests.detail.hint": "点左边任一任务，这里显示它的完成条件与奖励",
   "quests.empty.none": "没有符合当前筛选的任务",
   "quests.empty.noprofile": "暂无档案，请先在服务器选择页挑选一个档案",
+  "quests.load.failed": "任务加载失败",
+  "quests.load.nodata": "这个档案里读不到任务数据",
   "skills.title": "技能 / 武器熟练",
   "skills.meta.loaded": "SPT 4.1.x · 档案已加载",
   "skills.meta.none": "未加载档案",
@@ -578,6 +580,10 @@
   "stash.org.apply": "整理",
   "stash.org.nothing": "没有需要移动的物品，已经是排好的状态。",
   "stash.org.done": "已整理 {n} 件",
+  "stash.org.tagBox": "箱",
+  "stash.org.undo": "已整理，这一版存档可以原样退回整理前。",
+  "stash.org.undoDo": "撤回这次整理",
+  "stash.org.undoDone": "已退回到整理前",
   "stash.pocket.takeout": "取出到仓库",
   "stash.pocket.empty": "空口袋",
   "stash.g.equip": "装备槽",
@@ -952,5 +958,9 @@
   "stash.money.title": "货币",
   "stash.money.note": "含钱箱内现金",
   "stash.money.m1": "100 万",
-  "stash.money.m10": "1000 万"
+  "stash.money.m10": "1000 万",
+  "stash.money.pick": "加哪种货币",
+  "stash.money.pickAs": "把 {sym} 设为加钱币种",
+  "stash.money.custom": "自定义金额",
+  "stash.money.customAdd": "加"
 }

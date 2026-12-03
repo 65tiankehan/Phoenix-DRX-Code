@@ -599,6 +599,10 @@ export interface PhxOrganizeReport {
   collected: number
   created: number
   merged: number
+  /** 被收进箱子的物品 id（格子上标「箱」用） */
+  collectedIds: string[]
+  /** 写盘前的自动备份绝对路径；`null` 表示这次没写盘 */
+  backup: string | null
   warnings: string[]
   plan: PhxOrganizeMove[]
 }

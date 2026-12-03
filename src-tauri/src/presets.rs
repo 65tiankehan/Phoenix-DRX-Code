@@ -201,6 +201,8 @@ pub fn load_presets(app: &AppHandle, id: &str) -> Option<PresetsData> {
                 .collect()
         })
         .unwrap_or_default();
+    // 同一 build id 在存档里可能有多条（mod / 人工编辑），前端拿 id 做 key，重复会整页崩
+    let weapons = crate::profile::keep_last_by_id(weapons, |b| b.id.clone());
 
     // 装备预设：逐个 13 槽视图（读侧不按 BuildType 过滤，导入时才校验）
     let equipment: Vec<EquipmentPresetView> = raw
@@ -208,6 +210,7 @@ pub fn load_presets(app: &AppHandle, id: &str) -> Option<PresetsData> {
         .and_then(|v| v.as_array())
         .map(|arr| arr.iter().filter_map(|b| equipment_view(b, &sdb)).collect())
         .unwrap_or_default();
+    let equipment = crate::profile::keep_last_by_id(equipment, |b| b.id.clone());
 
     Some(PresetsData { weapons, equipment })
 }
@@ -511,16 +514,39 @@ pub fn builds_export_all(
 mod tests {
     use super::*;
 
+    /// 在真实 profiles 目录里挑一个带武器预设的档：旧自检写死 `6ae7b434…`，
+    /// 玩家一删档就 panic（2026-12-03 之前一直红着）
+    fn real_profile_with_builds() -> Value {
+        let dir = Path::new(r"E:\EFT\SPT_Runtime\user\profiles");
+        for e in std::fs::read_dir(dir).expect("读 profiles 目录失败").flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            let has = v
+                .pointer("/userbuilds/weaponBuilds")
+                .and_then(|b| b.as_array())
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if has {
+                return v;
+            }
+        }
+        panic!("profiles 目录里没有带武器预设的存档（请先在游戏内存一个预设）");
+    }
+
     /// 本机真实档自检（默认忽略）：客户端写入的预设是 PascalCase（Root/Items），
     /// 且 root 必须是 Items 里某一项的 _id，否则「加入仓库」必然失败。
     #[test]
     #[ignore = "需要本机 SPT 存档 E:\\EFT"]
     fn real_weapon_builds_expose_items_and_root() {
-        let text = std::fs::read_to_string(
-            r"E:\EFT\SPT_Runtime\user\profiles\6ae7b434451bc24b48942228.json",
-        )
-        .expect("读真实存档失败");
-        let root: Value = serde_json::from_str(&text).expect("解析真实存档失败");
+        let root = real_profile_with_builds();
         let arr = root
             .pointer("/userbuilds/weaponBuilds")
             .and_then(|v| v.as_array())

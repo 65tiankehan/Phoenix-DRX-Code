@@ -13,6 +13,7 @@
   import { toast } from '$lib/toast.svelte'
   import {
     phxProfile,
+    phxBackup,
     phxStash,
     type PhxStashItemRow,
     type PhxStashOp,
@@ -60,6 +61,23 @@
   ]
 
   type Seg = 'stash' | 'add' | 'equip'
+
+  /** 两个大额加钱按钮作用于哪种货币（记住上次的选择；写死卢布是旧实现，
+   *  玩家要加欧元得先加卢布再加去买，2026-12-03 反馈） */
+  const MONEY_PICK_KEY = 'phx.money.pick'
+  let moneyPick = $state('5449016a4bdc2d6f028b456f')
+  const moneySym = $derived(MONEY.find((m) => m.tpl === moneyPick)?.sym ?? '₽')
+  let moneyCustom = $state('')
+
+  function pickMoney(tpl: string): void {
+    playSound('ui')
+    moneyPick = tpl
+    try {
+      localStorage.setItem(MONEY_PICK_KEY, tpl)
+    } catch {
+      /* 本地存不进去就当不记住，不影响加钱 */
+    }
+  }
 
   let currentId = $state('')
   let items = $state<PhxStashItemRow[]>([])
@@ -320,8 +338,13 @@
   let orgAsk = $state(false)
   const ORG_STRATEGIES = ['category', 'size', 'keep', 'name'] as const
   const ORG_CORNERS = ['tl', 'bl', 'tr', 'br'] as const
-  /** 可补建的箱型（key 与 Rust `boxes::BOX_TYPES` 一致，未知 key 后端直接忽略） */
-  const ORG_BOXES = ['ammo', 'money', 'grenade', 'meds', 'items', 'weapon', 'thicc', 'thiccWeapon'] as const
+  /**
+   * 可补建的箱型（key 与 Rust `boxes::BOX_TYPES` 一致，未知 key 后端直接忽略）。
+   * 不含 `weapon` / `thiccWeapon`：枪的实际占地随配件变化，客户端会判定越界、
+   * 把整把枪丢进「整理台」（2026-12-03 真机事故），所以武器一律不进箱，
+   * 对应箱型也就不出现在选项里。
+   */
+  const ORG_BOXES = ['ammo', 'money', 'grenade', 'meds', 'items', 'thicc'] as const
   let orgStrategy = $state<(typeof ORG_STRATEGIES)[number]>('category')
   let orgCorner = $state<(typeof ORG_CORNERS)[number]>('tl')
   let orgPadTop = $state(0)
@@ -332,6 +355,15 @@
   let orgMerge = $state(false)
   let orgRepack = $state(false)
   let orgBoxSel = $state<string[]>(['ammo', 'money', 'grenade', 'meds'])
+
+  /** 预览态：只在「算过但没写盘」时把计划叠到格子上；改任何选项都会清掉 */
+  const previewing = $derived(!!orgDry)
+  /** 会挪位置的物品 id（蓝框） */
+  const orgMoveIds = $derived(new Set(orgDry?.plan.map((p) => p.id) ?? []))
+  /** 会被收进箱子的物品 id（绿框 + 「箱」角标） */
+  const orgTakeIds = $derived(new Set(orgDry?.collectedIds ?? []))
+  /** 上一次整理留下的备份路径；有值才在抽屉底部给「撤回」 */
+  let lastBackup = $state<string | null>(null)
 
   const ORG_PLAN_KEY = 'phx.organize.plan'
 
@@ -428,9 +460,36 @@
       const rep = await phxStash.organize(currentId, orgOpts(), false)
       playSound('success')
       toast.success(t('stash.org.done', { n: rep.moved }))
-      orgOpen = false
+      // 抽屉留着别关：底部要露出「撤回这次整理」，否则玩家改错了只能去备份页翻
+      lastBackup = rep.backup
       orgDry = null
       orgAsk = false
+      await loadAll(currentId)
+    } catch (e) {
+      toast.error(t('stash.toast.failed'))
+      if (typeof e === 'string' && e) toast.error(e)
+    } finally {
+      orgBusy = false
+    }
+  }
+
+  /** 撤回上次整理：拿 Rust 写前备份回档（回档本身也会先把当前态留一份，互相可退） */
+  async function orgUndo(): Promise<void> {
+    if (!currentId || orgBusy || !lastBackup) return
+    // backup_restore 要的是文件名主名（时间戳），不是整条路径
+    const file = lastBackup.split(/[\\/]/).pop() ?? ''
+    const backupId = file.replace(/\.json$/i, '')
+    if (!backupId) {
+      toast.error(t('stash.toast.failed'))
+      return
+    }
+    orgBusy = true
+    try {
+      await phxBackup.restore(currentId, backupId)
+      playSound('success')
+      toast.success(t('stash.org.undoDone'))
+      lastBackup = null
+      orgDry = null
       await loadAll(currentId)
     } catch (e) {
       toast.error(t('stash.toast.failed'))
@@ -447,6 +506,15 @@
     else if (tpl === '569668774bdc2da2298b4568') euros += amount
     else dollars += amount
     void runOps([{ op: 'addMoney', tpl, amount }], false)
+  }
+
+  /// 自定义金额：只扫数字（千分位逗号、空格、全角都吃掉），夹到 1..1 亿；
+  /// 认出来的值写回输入框做归一化，让玩家看清「我到底加了多少」
+  function addCustomMoney(): void {
+    const n = Math.min(100_000_000, Math.max(0, Number(moneyCustom.replace(/\D/g, '')) || 0))
+    if (!n) return
+    moneyCustom = String(n)
+    addMoney(moneyPick, n)
   }
 
   function stepBonus(delta: number): void {
@@ -575,6 +643,13 @@
   }
 
   onMount(() => {
+    // 上次选的加钱币种
+    try {
+      const saved = localStorage.getItem(MONEY_PICK_KEY)
+      if (saved && MONEY.some((m) => m.tpl === saved)) moneyPick = saved
+    } catch {
+      /* 读不到就用默认卢布 */
+    }
     // 首页「口袋管理」直达装备栏：refresh() 内部会把 seg 重置回「仓库」，所以等它落地后再切
     const wantEquip = navIntent.stashTab === 'equip'
     if (wantEquip) navIntent.stashTab = ''
@@ -746,7 +821,12 @@
                   <!-- 单层 CSS Grid：底格与物品共用同一套网格线。格子边长由 aspect-ratio 撑出，
                        物品用 grid-column / grid-row 占位，尺寸自动跟随容器，不再手算像素。 -->
                   {#each gridCells as c (`${c.x}:${c.y}`)}
-                    <span class="gcell" style="grid-column:{c.x + 1};grid-row:{c.y + 1}"></span>
+                    <!-- 保护行斜纹：预览时先让玩家看见「这几行不会被碰」 -->
+                    <span
+                      class="gcell"
+                      class:org-keep={previewing && c.y < orgKeepRows}
+                      style="grid-column:{c.x + 1};grid-row:{c.y + 1}"
+                    ></span>
                   {/each}
                   {#each placed as it (it.id)}
                     <button
@@ -754,6 +834,8 @@
                       class:on={selId === it.id}
                       class:dragging={dragId === it.id}
                       class:pulse={justMoved === it.id}
+                      class:org-move={previewing && orgMoveIds.has(it.id)}
+                      class:org-take={previewing && orgTakeIds.has(it.id)}
                       type="button"
                       style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
                       onpointerdown={(ev) => startDrag(ev, it)}
@@ -766,6 +848,9 @@
                       </span>
                       {#if it.count > 1}<span class="gnum">×{it.count}</span>{/if}
                       {#if it.modded}<span class="gmod"><PhxIcon markup={ICON.warn} /></span>{/if}
+                      {#if previewing && orgTakeIds.has(it.id)}
+                        <span class="org-tag">{t('stash.org.tagBox')}</span>
+                      {/if}
                     </button>
                   {/each}
                 </div>
@@ -832,9 +917,47 @@
                   </PhxTooltip>
                 </div>
               {/each}
+              <div class="mcur" role="group" aria-label={t('stash.money.pick')}>
+                {#each MONEY as m (m.tpl)}
+                  <button
+                    class="mcur-b"
+                    class:on={moneyPick === m.tpl}
+                    type="button"
+                    aria-pressed={moneyPick === m.tpl}
+                    aria-label={t('stash.money.pickAs', { sym: m.sym })}
+                    disabled={hasModded || saving}
+                    onclick={() => pickMoney(m.tpl)}
+                  >
+                    {m.sym}
+                  </button>
+                {/each}
+              </div>
               <div class="macts">
-                <button class="chip" type="button" disabled={hasModded || saving} onclick={() => addMoney(MONEY[0].tpl, 1000000)}>+ {t('stash.money.m1')}</button>
-                <button class="chip" type="button" disabled={hasModded || saving} onclick={() => addMoney(MONEY[0].tpl, 10000000)}>+ {t('stash.money.m10')}</button>
+                <button class="chip" type="button" disabled={hasModded || saving} onclick={() => addMoney(moneyPick, 1000000)}>+ {t('stash.money.m1')} {moneySym}</button>
+                <button class="chip" type="button" disabled={hasModded || saving} onclick={() => addMoney(moneyPick, 10000000)}>+ {t('stash.money.m10')} {moneySym}</button>
+              </div>
+              <div class="mcust">
+                <input
+                  class="minput"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label={t('stash.money.custom')}
+                  placeholder={t('stash.money.custom')}
+                  bind:value={moneyCustom}
+                  oninput={() => (moneyCustom = moneyCustom.replace(/\D/g, '').slice(0, 9))}
+                  onkeydown={(e) => {
+                    if (e.key === 'Enter') addCustomMoney()
+                  }}
+                  disabled={hasModded || saving}
+                />
+                <button
+                  class="chip cust-add"
+                  type="button"
+                  disabled={hasModded || saving || !moneyCustom}
+                  onclick={addCustomMoney}
+                >{t('stash.money.customAdd')} {moneySym}</button>
               </div>
             </div>
 
@@ -1192,6 +1315,14 @@
           <div class="org-warn">{w}</div>
         {/each}
       {/if}
+      {#if lastBackup}
+        <div class="org-undo">
+          <div class="org-report">{t('stash.org.undo')}</div>
+          <button class="chip undo-btn" type="button" disabled={orgBusy} onclick={orgUndo}>
+            {t('stash.org.undoDo')}
+          </button>
+        </div>
+      {/if}
       {#if orgAsk}
         <div class="org-confirm">
           <span>{t('stash.org.confirm')}</span>
@@ -1438,10 +1569,71 @@
     font-size: 12px;
     color: var(--phx-text);
   }
+  .mcur {
+    display: flex;
+    gap: 6px;
+    margin: 10px 0 4px;
+  }
+  .mcur-b {
+    flex: 1;
+    height: 24px;
+    border: 1px solid var(--phx-sep);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--phx-text-3);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .mcur-b.on {
+    border-color: var(--phx-accent);
+    background: var(--phx-accent-soft);
+    color: var(--phx-text);
+  }
+  .mcur-b:not(:disabled):not(.on):hover {
+    color: var(--phx-text-2);
+    border-color: var(--phx-sep-strong);
+  }
+  .mcur-b:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
   .macts {
     display: flex;
     gap: 6px;
     margin-top: 8px;
+  }
+  .mcust {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .minput {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--phx-sep-strong);
+    border-radius: 7px;
+    background: var(--phx-surface);
+    color: var(--phx-text);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .minput::placeholder {
+    color: var(--phx-text-3);
+  }
+  .minput:focus-visible {
+    outline: none;
+    border-color: var(--phx-accent);
+  }
+  .minput:disabled {
+    opacity: 0.45;
+  }
+  .cust-add {
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
   }
   .chip {
     flex: 1;
@@ -1979,6 +2171,14 @@
     background: var(--phx-surface-3);
     border: 1px solid var(--phx-sep);
   }
+  /* 预览：保护行（斜纹 = 这几行不会被碰）。只叠纹理不动底色，暗背景上不刺眼 */
+  .gcell.org-keep {
+    background-image: repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.05) 0 6px,
+      transparent 6px 12px
+    );
+  }
   /* 物品块：稿图的做法 —— 居中显示，单格给缩写、多格给全名 */
   .gitem {
     position: relative;
@@ -2022,6 +2222,42 @@
     pointer-events: none;
   }
   /* 单格只给两三个字（稿图那样 AK / 甲 / 弹），多格才铺全名 */
+  /* 预览叠色：蓝框 = 这件的坐标会变；绿框 + 「箱」角标 = 这件的坐标会变 */
+  .gitem.org-move {
+    box-shadow: inset 0 0 0 1.5px var(--phx-accent);
+    border-color: var(--phx-accent);
+  }
+  .gitem.org-take {
+    box-shadow: inset 0 0 0 1.5px var(--phx-green);
+    border-color: var(--phx-green);
+    background: color-mix(in srgb, var(--phx-green) 12%, var(--phx-surface-3));
+  }
+  .org-tag {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: var(--phx-green);
+    color: var(--phx-win-bg);
+    font-size: 9px;
+    line-height: 1.2;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .org-undo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--phx-sep-strong);
+  }
+  .undo-btn {
+    flex: none;
+    height: 24px;
+  }
   .gitem {
     cursor: grab;
     transition: none;
@@ -2251,7 +2487,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 18px;
+    padding: 16px;
     border-bottom: 0.5px solid var(--phx-sep);
     font-size: 14px;
   }
@@ -2268,13 +2504,14 @@
     font-family: inherit;
   }
   .org-x:hover { background: var(--phx-fill-tertiary); color: var(--phx-text); }
-  .org-body { flex: 1; overflow: auto; padding: 4px 18px 18px; }
-  .org-sec { padding: 14px 0; border-bottom: 0.5px solid var(--phx-sep); }
+  .org-body { flex: 1; overflow: auto; padding: 4px 16px 16px; }
+  .org-sec { padding: 12px 0; border-bottom: 0.5px solid var(--phx-sep); }
+  .org-sec:first-child { padding-top: 2px; }
   .org-sec:last-child { border-bottom: 0; }
   .org-st { font-size: 12px; color: var(--phx-text-2); margin-bottom: 8px; }
-  .org-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .org-pills { display: flex; flex-wrap: wrap; gap: 8px; }
   .org-pill {
-    padding: 6px 11px;
+    padding: 6px 12px;
     border-radius: 8px;
     border: 0.5px solid var(--phx-sep-strong);
     background: transparent;
@@ -2291,24 +2528,26 @@
     border-color: var(--phx-accent);
     color: var(--phx-accent);
   }
-  .org-steppers { display: flex; flex-direction: column; gap: 10px; }
+  .org-steppers { display: flex; flex-direction: column; gap: 8px; }
   .org-head-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    min-height: 26px;
+    margin-bottom: 8px;
   }
   .org-head-row .org-st { margin-bottom: 0; }
   .org-check {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 8px;
     font-size: 11.5px;
     color: var(--phx-text-2);
   }
-  .org-plan-btns { display: flex; gap: 6px; }
-  .btn.sm { padding: 6px 10px; font-size: 11.5px; }
+  .org-plan-btns { display: flex; gap: 8px; }
+  .btn.sm { padding: 6px 12px; font-size: 11.5px; }
   .org-step {
     display: flex;
     align-items: center;
@@ -2327,12 +2566,12 @@
     font-size: 11.5px;
     color: var(--phx-text-3);
     line-height: 1.7;
-    padding: 8px 10px;
+    padding: 8px 12px;
     border-radius: 8px;
     background: var(--phx-fill-tertiary);
   }
   .org-foot {
-    padding: 14px 18px;
+    padding: 16px;
     border-top: 0.5px solid var(--phx-sep);
     background: var(--phx-surface-2);
   }

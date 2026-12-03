@@ -416,6 +416,8 @@
   "quests.detail.hint": "Escolha uma missão à esquerda para ver condições e recompensas",
   "quests.empty.none": "Nenhuma missão combina com o filtro atual",
   "quests.empty.noprofile": "Ainda não há perfil — escolha um na tela de seleção",
+  "quests.load.failed": "Falha ao carregar as missões",
+  "quests.load.nodata": "Não foi possível ler as missões deste perfil",
   "skills.title": "Habilidades / Domínio",
   "skills.meta.loaded": "SPT 4.1.x · perfil carregado",
   "skills.meta.none": "Nenhum perfil carregado",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Organizar",
   "stash.org.nothing": "Nada para mover — já está organizado.",
   "stash.org.done": "{n} itens organizados",
+  "stash.org.tagBox": "Caixa",
+  "stash.org.undo": "Organizado. Este perfil pode voltar ao estado anterior à organização.",
+  "stash.org.undoDo": "Desfazer esta organização",
+  "stash.org.undoDone": "Perfil restaurado ao estado anterior",
   "stash.pocket.takeout": "Tirar para o esconderijo",
   "stash.pocket.empty": "Bolso vazio",
   "stash.g.equip": "Espaços de equipamento",
@@ -952,5 +958,9 @@
   "stash.money.title": "Dinheiro",
   "stash.money.note": "inclui dinheiro em maletas",
   "stash.money.m1": "1 mi",
-  "stash.money.m10": "10 mi"
+  "stash.money.m10": "10 mi",
+  "stash.money.pick": "Qual moeda",
+  "stash.money.pickAs": "Usar {sym} nos botões grandes",
+  "stash.money.custom": "Valor livre",
+  "stash.money.customAdd": "Adicionar"
 }

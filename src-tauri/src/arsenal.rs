@@ -364,23 +364,30 @@ fn add_gear(
         .and_then(|e| e.pointer("/_props/MaxDurability"))
         .and_then(|v| v.as_f64());
     let mut upd = json!({});
-    if let Some(d) = max_dur {
+    // 只有本身带耐久的东西才写 Repairable：旧实现连 MaxDurability=0 的根件也写
+    // {Durability:0, MaxDurability:0}，读档器要处理 0/0，属于自找麻烦（2026-12-03 复核）
+    if let Some(d) = max_dur.filter(|d| *d > 0.0) {
         upd["Repairable"] = json!({ "Durability": d, "MaxDurability": d });
     }
     if stack_max > 1 {
         upd["StackObjectsCount"] = json!(1);
     }
+    let new_id = crate::stash::new_item_id(seq);
     let mut it = json!({
-        "_id": crate::stash::new_item_id(seq),
+        "_id": new_id.clone(),
         "_tpl": tpl,
         "parentId": stash_id,
         "slotId": "hideout",
-        "location": { "x": x, "y": y, "r": if rotated { 1 } else { 0 } }
+        // 朝向用字符串：真实存档 105 处写 "Horizontal"、3 处 "Vertical"，
+        // 数字写法只有 11 处且不规范，不跟着学（2026-12-03 复核）
+        "location": { "x": x, "y": y, "r": if rotated { "Vertical" } else { "Horizontal" } }
     });
     if upd.as_object().map(|o| !o.is_empty()).unwrap_or(false) {
         it["upd"] = upd;
     }
     items.push(it);
+    // 防弹衣 / 头盔 / 带板胸挂：插板与内衬是挂槽子件，不补就全空、locked 内衬补不回去
+    crate::stash::push_slot_children(items, &new_id, tpl, db, seq, 3);
     Ok(())
 }
 

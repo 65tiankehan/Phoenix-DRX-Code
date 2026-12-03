@@ -416,6 +416,8 @@
   "quests.detail.hint": "Pick a quest on the left to see its conditions and rewards",
   "quests.empty.none": "No quests match the current filter",
   "quests.empty.noprofile": "No profile yet — pick one on the server select page",
+  "quests.load.failed": "Failed to load quests",
+  "quests.load.nodata": "No quest data could be read from this profile",
   "skills.title": "Skills / Mastery",
   "skills.meta.loaded": "SPT 4.1.x · profile loaded",
   "skills.meta.none": "No profile loaded",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Tidy",
   "stash.org.nothing": "Nothing needs moving — already tidy.",
   "stash.org.done": "Tidied {n} items",
+  "stash.org.tagBox": "Box",
+  "stash.org.undo": "Organized. This profile can be rolled back to the pre-organize state.",
+  "stash.org.undoDo": "Undo this organize",
+  "stash.org.undoDone": "Rolled back to before the organize",
   "stash.pocket.takeout": "Take out",
   "stash.pocket.empty": "Empty pocket",
   "stash.g.equip": "Equipment slots",
@@ -952,5 +958,9 @@
   "stash.money.title": "Money",
   "stash.money.note": "incl. cash in cases",
   "stash.money.m1": "1M",
-  "stash.money.m10": "10M"
+  "stash.money.m10": "10M",
+  "stash.money.pick": "Which currency",
+  "stash.money.pickAs": "Use {sym} for the large add buttons",
+  "stash.money.custom": "Custom amount",
+  "stash.money.customAdd": "Add"
 }

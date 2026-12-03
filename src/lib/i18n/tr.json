@@ -416,6 +416,8 @@
   "quests.detail.hint": "Koşulları ve ödülleri görmek için soldan bir görev seçin",
   "quests.empty.none": "Geçerli süzgece uyan görev yok",
   "quests.empty.noprofile": "Henüz profil yok — sunucu seçim ekranından birini seçin",
+  "quests.load.failed": "Görevler yüklenemedi",
+  "quests.load.nodata": "Bu profilde görev verisi okunamadı",
   "skills.title": "Beceriler / ustalık",
   "skills.meta.loaded": "SPT 4.1.x · profil yüklendi",
   "skills.meta.none": "Profil yüklenmedi",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Düzenle",
   "stash.org.nothing": "Taşınacak bir şey yok — zaten düzenli.",
   "stash.org.done": "{n} eşya düzenlendi",
+  "stash.org.tagBox": "Kutu",
+  "stash.org.undo": "Düzenlendi. Bu profil düzenlemeden önceki hâline geri alınabilir.",
+  "stash.org.undoDo": "Bu düzenlemeyi geri al",
+  "stash.org.undoDone": "Düzenlemeden önceki hâle dönüldü",
   "stash.pocket.takeout": "Depoya al",
   "stash.pocket.empty": "Boş cep",
   "stash.g.equip": "Ekipman yuvaları",
@@ -952,5 +958,9 @@
   "stash.money.title": "Para",
   "stash.money.note": "kasalardaki nakit dahil",
   "stash.money.m1": "1 M",
-  "stash.money.m10": "10 M"
+  "stash.money.m10": "10 M",
+  "stash.money.pick": "Hangi para birimi",
+  "stash.money.pickAs": "Büyük tutarlar {sym} olarak eklensin",
+  "stash.money.custom": "Özel tutar",
+  "stash.money.customAdd": "Ekle"
 }

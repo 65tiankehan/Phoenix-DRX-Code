@@ -416,6 +416,8 @@
   "quests.detail.hint": "Wybierz zadanie po lewej, aby zobaczyć warunki i nagrody",
   "quests.empty.none": "Żadne zadanie nie pasuje do filtra",
   "quests.empty.noprofile": "Nie ma jeszcze profilu — wybierz go na ekranie wyboru serwera",
+  "quests.load.failed": "Nie udało się wczytać zadań",
+  "quests.load.nodata": "Nie można odczytać danych zadań z tego profilu",
   "skills.title": "Umiejętności / opanowanie",
   "skills.meta.loaded": "SPT 4.1.x · profil wczytany",
   "skills.meta.none": "Nie wczytano profilu",
@@ -578,6 +580,10 @@
   "stash.org.apply": "Uporządkuj",
   "stash.org.nothing": "Nie ma czego przenosić — już uporządkowane.",
   "stash.org.done": "Uporządkowano {n} przedmiotów",
+  "stash.org.tagBox": "Skrz",
+  "stash.org.undo": "Uporządkowano. Profil można przywrócić do stanu sprzed porządkowania.",
+  "stash.org.undoDo": "Cofnij to porządkowanie",
+  "stash.org.undoDone": "Przywrócono stan sprzed porządkowania",
   "stash.pocket.takeout": "Wyjmij do schowka",
   "stash.pocket.empty": "Pusta kieszeń",
   "stash.g.equip": "Sloty wyposażenia",
@@ -952,6 +958,10 @@
   "stash.money.title": "Pieniądze",
   "stash.money.note": "w tym gotówka w skrzynkach",
   "stash.money.m1": "1 mln",
-  "stash.money.m10": "10 mln"
+  "stash.money.m10": "10 mln",
+  "stash.money.pick": "Jaka waluta",
+  "stash.money.pickAs": "Duże kwoty dodawaj w {sym}",
+  "stash.money.custom": "Własna kwota",
+  "stash.money.customAdd": "Dodaj"
 }
 

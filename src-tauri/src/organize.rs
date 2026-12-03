@@ -101,6 +101,10 @@ pub struct OrganizeReport {
     pub created: i64,
     /// 合并掉的堆叠件数
     pub merged: i64,
+    /// 被收进箱子的物品 id（前端必须在格子上标出来，否则玩家看不到「哪些会被收走」）
+    pub collected_ids: Vec<String>,
+    /// 写盘前自动备份的绝对路径；前端「撤回这次整理」直接拿它回档
+    pub backup: Option<String>,
     pub warnings: Vec<String>,
     pub plan: Vec<OrganizeMove>,
 }
@@ -236,8 +240,12 @@ pub fn organize(
 
     // P2 归箱：把散装物品按过滤器塞进选中的箱型（已存在或上一步刚补建的）
     let mut collected = 0i64;
+    let mut collected_ids: Vec<String> = Vec::new();
     if opts.collect && !opts.boxes.is_empty() {
-        collected = collect_into_boxes(&mut raw, &mut cells, &meta, &db, &opts.boxes, opts.repack)?;
+        let (n, ids) =
+            collect_into_boxes(&mut raw, &mut cells, &meta, &db, &opts.boxes, opts.repack)?;
+        collected = n;
+        collected_ids = ids;
         // 归箱改的是「谁是谁的子件」，仓库格子占用要按新的顶层重算
         before = vec![false; (cols * rows) as usize];
         for c in &cells {
@@ -308,6 +316,7 @@ pub fn organize(
         collected,
         created,
         merged,
+        collected_ids,
         ..Default::default()
     };
     // 归箱之后顶层占用的格数变了，空余格按剩下的顶层重算
@@ -409,7 +418,8 @@ pub fn organize(
         let backup_path = backup_before_write(app, &path)?;
         let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
         fs::write(&path, out).map_err(|e| e.to_string())?;
-        let _ = backup_path;
+        // 交给前端做「撤回这次整理」：路径里最后一段（去 .json）就是 backup_restore 要的 id
+        report.backup = backup_path.map(|p| p.to_string_lossy().to_string());
     }
     Ok(report)
 }
@@ -426,14 +436,14 @@ fn collect_into_boxes(
     db: &ItemsDb,
     box_keys: &[String],
     repack: bool,
-) -> Result<i64, String> {
+) -> Result<(i64, Vec<String>), String> {
     let wanted: Vec<String> = box_keys
         .iter()
         .filter_map(|k| boxes::box_tpl(k))
         .map(|s| s.to_string())
         .collect();
     if wanted.is_empty() {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
     // 选中的容器（顶层、且模板有网格）
     let containers: Vec<(String, String, i64, i64)> = cells
@@ -442,7 +452,7 @@ fn collect_into_boxes(
         .filter_map(|c| meta.grid_of(&c.tpl).map(|(w, h)| (c.id.clone(), c.tpl.clone(), w, h)))
         .collect();
     if containers.is_empty() {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
     let cids: Vec<&str> = containers.iter().map(|(id, ..)| id.as_str()).collect();
 
@@ -516,12 +526,20 @@ fn collect_into_boxes(
     // 大件优先：小件后来填缝
     cands.sort_by(|a, b| (b.2 * b.3).cmp(&(a.2 * a.3)).then(a.1.cmp(&b.1)));
 
+    // 每箱一次最多塞这么多件（2026-12-03 事故：一箱被判死时整箱内容都被倒进整理台，
+    // 分次塞能保住大部分）。40 是「7×7 / 8×8 装得下、又不至于一口气塞满整箱」的折中。
+    const MAX_PER_BOX: usize = 40;
+    let mut per_box: Vec<usize> = vec![0; containers.len()];
+
     let mut moved = 0i64;
     let mut taken: Vec<String> = Vec::new();
     for (iid, tpl, iw, ih) in cands {
         let mut placed = false;
         for (bi, (cid, ctpl, _, _)) in containers.iter().enumerate() {
             if !meta.allows(ctpl, &tpl) {
+                continue;
+            }
+            if per_box[bi] >= MAX_PER_BOX {
                 continue;
             }
             let (cw, ch) = dims[bi];
@@ -534,6 +552,7 @@ fn collect_into_boxes(
                             let _ = reparent(raw, &iid, cid, x, y, rot)?;
                             moved += 1;
                             taken.push(iid.clone());
+                            per_box[bi] += 1;
                             placed = true;
                             break 'scan;
                         }
@@ -548,7 +567,7 @@ fn collect_into_boxes(
     if !taken.is_empty() {
         cells.retain(|c| !taken.iter().any(|t| t == &c.id));
     }
-    Ok(moved)
+    Ok((moved, taken))
 }
 
 /// 读仓库顶层物品（`parentId == stash`），位置取 `location.x/y/r`。

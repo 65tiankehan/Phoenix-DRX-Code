@@ -248,6 +248,15 @@ pub(crate) struct ItemProps {
     /// 「能装子弹的容器」有值；添加它们时必须补 `slotId: "cartridges"` 子件，
     /// 否则进游戏显示 0/30、0/120（2026-11-30 B 站反馈：加了子弹包里面没有子弹）
     cartridge: Option<(String, i64)>,
+    /// `_props.Slots[]` → [(槽 `_name`, 板材 tpl)]，只收 `filters[0].Plate` 非空的槽。
+    /// 防弹衣 / 头盔 / 带板胸挂在存档里，插板与内衬是挂在根件下的独立子件（`slotId` = 槽名，
+    /// **照抄 `_name`——`Soft_armor_front` 大写、`soft_armor_right` 小写，不一**）。
+    /// 不补这些子件，进游戏所有槽位全空，而 `locked` 的芳纶内衬玩家补不回去，装备该部位永久零防护
+    /// （2026-12-03 反馈）。
+    plate_slots: Vec<(String, String)>,
+    /// `_props.MaxDurability`：写子件 `upd.Repairable` 用；0 表示这件不带耐久
+    /// （全部 134 个带板模板的根件都是 0，耐久挂在插板 / 内衬自己身上）
+    max_durability: f64,
 }
 
 impl ItemProps {
@@ -302,9 +311,13 @@ impl ItemsDb {
                                 .to_string(),
                             // 真实 items.json 里 Cartridges[0] 是「弹匣槽配置」：`_id` 是槽自己的
                             // id（不是弹种），装什么弹要看 `_props.filters[0].Filter[]`——
-                            // 我们按 SPT 口径取第一项当默认弹种，`_max_count` 当容量
+                            // 我们按 SPT 口径取第一项当默认弹种，`_max_count` 当容量。
+                            // **弹药包（213 个模板）不用 Cartridges，装弹槽在同构的 StackSlots[0]**，
+                            // 两者互斥（全库 0 个模板同时带），所以先 Cartridges 后 StackSlots 是安全的。
                             cartridge: p
-                                .and_then(|x| x.get("Cartridges"))
+                                .and_then(|x| {
+                                    x.get("Cartridges").or_else(|| x.get("StackSlots"))
+                                })
                                 .and_then(|c| c.as_array())
                                 .and_then(|a| a.first())
                                 .and_then(|c| {
@@ -315,10 +328,23 @@ impl ItemsDb {
                                     Some((ammo.to_string(), max))
                                 })
                                 .filter(|(_, max)| *max > 0),
+                            plate_slots: parse_plate_slots(
+                                p.and_then(|x| x.get("Slots")).and_then(|v| v.as_array()),
+                            ),
+                            max_durability: p
+                                .and_then(|x| x.get("MaxDurability"))
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0),
                         },
                     );
                 }
             }
+        }
+        // 第二轮：板材 tpl 不在物品库里（脏库 / 缺前置包）就从槽表里摘掉，
+        // 免得凭空造出「模组物品」——那样的子件进游戏只会变成红字
+        let known: std::collections::HashSet<String> = entries.keys().cloned().collect();
+        for props in entries.values_mut() {
+            props.plate_slots.retain(|(_, plate)| known.contains(plate));
         }
         ItemsDb {
             entries,
@@ -361,6 +387,129 @@ pub(crate) fn new_item_id(seq: u32) -> String {
     let mut hasher = Sha1::new();
     hasher.update(format!("{}:{}", nanos, seq).as_bytes());
     format!("{:x}", hasher.finalize())[..24].to_string()
+}
+
+/// `_props.Slots[]` → [(槽 `_name`, 板材 tpl)]，只收 `filters[0].Plate` 非空的槽。
+/// 真实库里 134 个防弹衣 / 头盔 / 带板胸挂命中；板材本身不再带槽（全库 0 个），
+/// 所以补一层就够，递归只是防御。
+fn parse_plate_slots(slots: Option<&Vec<Value>>) -> Vec<(String, String)> {
+    let Some(list) = slots else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|s| {
+            let name = s.get("_name").and_then(|v| v.as_str())?;
+            let plate = s.pointer("/_props/filters/0/Plate").and_then(|v| v.as_str())?;
+            if plate.is_empty() {
+                return None;
+            }
+            Some((name.to_string(), plate.to_string()))
+        })
+        .collect()
+}
+
+/// 子件 `upd`：只有本身带耐久的东西才写 `Repairable`。
+/// 旧实现给 0 耐久的根件也写 `{Durability:0}`，读档器要按 0/0 处理，等于自找麻烦。
+fn plate_child_upd(db: &ItemsDb, tpl: &str) -> Option<Value> {
+    let d = db.entries.get(tpl).map(|p| p.max_durability).unwrap_or(0.0);
+    if d > 0.0 {
+        Some(json!({ "Repairable": { "Durability": d, "MaxDurability": d } }))
+    } else {
+        None
+    }
+}
+
+/// 挂槽子件递归上限：板材不再带槽，2 层足够，留余量防脏库成环
+const SLOT_DEPTH: u8 = 3;
+
+/// 给刚插入的物品补「插板 / 芳纶内衬」等挂槽子件（`slotId` 照抄槽 `_name`）。
+/// 少写这些子件，进游戏所有槽位是空的；`locked` 的内衬玩家补不回去，那个部位永久零防护。
+pub(crate) fn push_slot_children(
+    items: &mut Vec<Value>,
+    parent_id: &str,
+    tpl: &str,
+    db: &ItemsDb,
+    seq: u32,
+    depth: u8,
+) {
+    if depth == 0 {
+        return;
+    }
+    let Some(props) = db.entries.get(tpl) else {
+        return;
+    };
+    let slots = props.plate_slots.clone();
+    for (slot_id, plate_tpl) in slots {
+        let child_id = new_item_id(seq.wrapping_add(items.len() as u32));
+        let mut child = json!({
+            "_id": child_id,
+            "_tpl": plate_tpl,
+            "parentId": parent_id,
+            "slotId": slot_id
+        });
+        if let Some(upd) = plate_child_upd(db, &plate_tpl) {
+            child["upd"] = upd;
+        }
+        let cid = child
+            .get("_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        items.push(child);
+        push_slot_children(items, &cid, &plate_tpl, db, seq, depth - 1);
+    }
+}
+
+/// 给弹匣 / 弹药包补弹：`slotId: "cartridges"` 子件。
+/// **满弹数超过子弹单叠上限时必须拆成多叠**——一叠写 120 发会被读档器
+/// 静默塞成 60（2026-12-03 复核：224 个弹匣模板里 25 个容量超上限，
+/// 213 个弹药包里 55 个超上限）。
+pub(crate) fn push_cartridges(
+    items: &mut Vec<Value>,
+    parent_id: &str,
+    ammo_tpl: &str,
+    full: i64,
+    db: &ItemsDb,
+    seq: u32,
+) {
+    let cap = db
+        .entries
+        .get(ammo_tpl)
+        .map(|p| p.stack_max.max(1))
+        .unwrap_or(1);
+    let mut left = full.max(1);
+    while left > 0 {
+        let n = left.min(cap);
+        items.push(json!({
+            "_id": new_item_id(seq.wrapping_add(items.len() as u32)),
+            "_tpl": ammo_tpl,
+            "parentId": parent_id,
+            "slotId": "cartridges",
+            "upd": { "StackObjectsCount": n }
+        }));
+        left -= n;
+    }
+}
+
+/// 档案里的 `Inventory.items` 理论上 `_id` 唯一；mod 追加或人工编辑会留下重复条目。
+/// 前端拿 `_id` 当 `{#each}` 的 key，重复就会整页渲染失败（2026-12-03 任务页
+/// `each_key_duplicate` 事故同源），所以读取侧统一收敛：同 `_id` 保留**最后一条**。
+pub(crate) fn dedupe_items(items: &[Value]) -> Vec<Value> {
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut out: Vec<Value> = Vec::with_capacity(items.len());
+    for it in items {
+        match it.get("_id").and_then(|v| v.as_str()) {
+            Some(id) => match seen.get(id).copied() {
+                Some(idx) => out[idx] = it.clone(),
+                None => {
+                    seen.insert(id, out.len());
+                    out.push(it.clone());
+                }
+            },
+            None => out.push(it.clone()),
+        }
+    }
+    out
 }
 
 /// 单物品行构造（name/modded/weapon/container 口径见模块头注释）
@@ -433,7 +582,11 @@ pub fn load_stash(app: &AppHandle, id: &str) -> Option<StashData> {
             .ok()?;
     let pmc = raw.pointer("/characters/pmc")?;
     let inv = pmc.get("Inventory");
-    let items = inv.and_then(|i| i.get("items")).and_then(|i| i.as_array())?;
+    let raw_items = inv.and_then(|i| i.get("items")).and_then(|i| i.as_array())?;
+    // 前端格子 / 列表都用 `_id` 做 `{#each}` 的 key，档案里一旦出现重复 `_id`
+    // 整页渲染会失败（2026-12-03 任务页 `each_key_duplicate` 事故同源）。读侧先收敛。
+    let items_owned = dedupe_items(raw_items);
+    let items = &items_owned;
     let stash_id = inv.and_then(|i| i.get("stash")).and_then(|v| v.as_str()).unwrap_or("");
     let equip_id = inv
         .and_then(|i| i.get("equipment"))
@@ -698,23 +851,30 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                         left -= add;
                     }
                 }
-                if left > 0 {
+                // 一捆装不下就开多捆：欧元单捆上限 50,000、美元 50,000，
+                // 远小于「+100 万 / +1000 万」按钮；旧实现只 `left.min(cap)` 建一捆，
+                // 余下的钱静默丢掉（2026-12-03 真机复现：€ 10,100 点「+100 万」只到 100,000）
+                while left > 0 {
                     let count = left.min(cap);
                     let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
-                    let (place_x, place_y, rotated) =
-                        find_free_slot(&raw, &stash_id, tpl, &db_dir, &db)?;
+                    let free = find_free_slot(&raw, &stash_id, tpl, &db_dir, &db);
+                    // 仓库满了就别硬塞，能加多少算多少
+                    let Ok((place_x, place_y, rotated)) = free else {
+                        break;
+                    };
                     let items = raw
                         .pointer_mut("/characters/pmc/Inventory/items")
                         .and_then(Value::as_array_mut)
                         .ok_or("Inventory.items 缺失")?;
                     items.push(json!({
-                        "_id": new_item_id(seq as u32),
+                        "_id": new_item_id(seq as u32 + items.len() as u32),
                         "_tpl": tpl,
                         "parentId": stash_id,
                         "slotId": "hideout",
                         "location": { "x": place_x, "y": place_y, "r": if rotated { "Vertical" } else { "Horizontal" } },
                         "upd": { "StackObjectsCount": count }
                     }));
+                    left -= count;
                 }
             }
             StashOp::SetBonusRows { count } => {
@@ -922,18 +1082,13 @@ pub(crate) fn add_item_to_stash(
             .unwrap_or_default()
             .to_string();
         items.push(new_it);
-        // 弹匣 / 弹药包：装好的子弹在存档里是挂在容器下的独立子项
-        // （slotId = "cartridges"，upd.StackObjectsCount = 发数）。不写这一条，
-        // 游戏里就是 0/30、0/120 —— 2026-11-30 B 站反馈的「子弹包没有子弹」。
+        // 防弹衣 / 头盔 / 带板胸挂：插板与芳纶内衬是挂在根件下的独立子件（slotId = 槽名）。
+        // 只加本体，进游戏所有槽位全空，locked 的内衬玩家补不回去（2026-12-03 反馈）
+        push_slot_children(items, &new_id, tpl, db, seq, SLOT_DEPTH);
+        // 弹匣 / 弹药包：装好的子弹同样是独立子件；满弹数超过子弹单叠上限要拆多叠
         if fill_ammo {
             if let Some((ammo_tpl, ammo_max)) = &props.cartridge {
-                items.push(json!({
-                    "_id": new_item_id(seq.wrapping_add(items.len() as u32)),
-                    "_tpl": ammo_tpl,
-                    "parentId": new_id,
-                    "slotId": "cartridges",
-                    "upd": { "StackObjectsCount": *ammo_max }
-                }));
+                push_cartridges(items, &new_id, ammo_tpl, *ammo_max, db, seq);
             }
         }
         left -= count;
@@ -1275,15 +1430,10 @@ pub(crate) fn add_item_to_pockets(
         .unwrap_or_default()
         .to_string();
     items.push(new_it);
-    // 1×1 的弹匣 / 弹药包同样要带弹（口袋目标没有开关，按装满处理）
+    // 1×1 的防弹插板 / 弹匣 / 弹药包同样要补子件（口袋目标没有开关，按装满处理）
+    push_slot_children(items, &new_id, tpl, db, seq, SLOT_DEPTH);
     if let Some((ammo_tpl, ammo_max)) = &props.cartridge {
-        items.push(json!({
-            "_id": new_item_id(seq.wrapping_add(items.len() as u32)),
-            "_tpl": ammo_tpl,
-            "parentId": new_id,
-            "slotId": "cartridges",
-            "upd": { "StackObjectsCount": *ammo_max }
-        }));
+        push_cartridges(items, &new_id, ammo_tpl, *ammo_max, db, seq);
     }
     Ok(())
 }
@@ -1537,17 +1687,45 @@ mod tests {
         assert_eq!((rows, cols), (68, 10), "读到 {}x{}", rows, cols);
     }
 
+    /// 在真实 profiles 目录里挑一个能用的档：优先带武器预设的，其次任意能解析的。
+    /// 旧自检写死了 `6ae7b434451bc24b48942228.json`，玩家一删档整条自检就 panic
+    /// （2026-12-03 之前一直红着），改成按内容挑档后就不会再跟着存档生死。
+    fn real_profile() -> Value {
+        let dir = Path::new(r"E:\EFT\SPT_Runtime\user\profiles");
+        let mut fallback: Option<Value> = None;
+        for e in std::fs::read_dir(dir).expect("读 profiles 目录失败").flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            let has_builds = v
+                .pointer("/userbuilds/weaponBuilds")
+                .and_then(|b| b.as_array())
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if has_builds {
+                return v;
+            }
+            if fallback.is_none() {
+                fallback = Some(v);
+            }
+        }
+        fallback.expect("profiles 目录里没有可解析的存档")
+    }
+
     /// 端到端自检（默认忽略）：把真实档第一个武器预设落到 stash，只在内存里做、不写盘。
     /// 覆盖「加入仓库」整条链路：取 Root/Items → 找空位 → 重编 id → 挂树。
     #[test]
     #[ignore = "需要本机 SPT 存档 E:\\EFT"]
     fn real_weapon_build_lands_in_stash() {
         let db_dir = r"E:\EFT\SPT_Runtime\SPT_Data\database";
-        let text = std::fs::read_to_string(
-            r"E:\EFT\SPT_Runtime\user\profiles\6ae7b434451bc24b48942228.json",
-        )
-        .expect("读真实存档失败");
-        let mut raw: Value = serde_json::from_str(&text).expect("解析真实存档失败");
+        let mut raw = real_profile();
 
         let build = raw
             .pointer("/userbuilds/weaponBuilds")
@@ -1623,11 +1801,7 @@ mod tests {
     #[ignore = "需要本机 SPT 存档 E:\\EFT"]
     fn real_global_preset_lands_in_stash() {
         let db_dir = r"E:\EFT\SPT_Runtime\SPT_Data\database";
-        let text = std::fs::read_to_string(
-            r"E:\EFT\SPT_Runtime\user\profiles\6ae7b434451bc24b48942228.json",
-        )
-        .expect("读真实存档失败");
-        let mut raw: Value = serde_json::from_str(&text).expect("解析真实存档失败");
+        let mut raw = real_profile();
 
         let gtxt = std::fs::read_to_string(Path::new(db_dir).join("globals.json")).unwrap();
         let g: Value = serde_json::from_str(&gtxt).unwrap();
@@ -1778,6 +1952,8 @@ mod tests {
                     recoil_force_up: 0.0,
                     short_name: String::new(),
                     cartridge: None,
+                    plate_slots: Vec::new(),
+                    max_durability: 0.0,
                 },
             );
         }
@@ -1907,6 +2083,22 @@ mod tests {
             return;
         }
         panic!("没找到可测试的仓库物品");
+    }
+
+    #[test]
+    fn dedupe_items_keeps_last_entry_per_id() {
+        // 重复 `_id` 会让前端 `{#each (id)}` 直接抛 each_key_duplicate，整页渲染失败
+        let raw = vec![
+            json!({ "_id": "a", "_tpl": "t1", "upd": { "StackObjectsCount": 1 } }),
+            json!({ "_id": "b", "_tpl": "t2" }),
+            json!({ "_id": "a", "_tpl": "t3", "upd": { "StackObjectsCount": 9 } }),
+            json!({ "_tpl": "no-id" }),
+        ];
+        let out = dedupe_items(&raw);
+        assert_eq!(out.len(), 3, "重复 id 应被收敛、无 id 的条目保留");
+        let first = out.iter().find(|x| x["_id"] == "a").unwrap();
+        assert_eq!(first["_tpl"], "t3", "同 id 保留最后一条");
+        assert_eq!(first["upd"]["StackObjectsCount"], 9);
     }
 
     #[test]
@@ -2040,6 +2232,90 @@ mod tests {
         );
     }
 
+    /// 本机真实库自检（默认忽略）：6B43 防弹衣应补出 12 个挂槽子件（槽名照抄模板），
+    /// 弹药包里「满弹数 > 子弹单叠上限」的模板要拆多叠且每叠不超上限。
+    #[test]
+    #[ignore = "需要本机 SPT 安装 E:\\EFT"]
+    fn real_armor_and_ammo_bag_fill_children() {
+        let db_dir = r"E:\EFT\SPT_Runtime\SPT_Data\database";
+        let db = ItemsDb::load_from(Path::new(db_dir), None);
+
+        // 545cdb794bdc2d3a198b456a = 6B43 防弹衣（12 个 Plate 槽）
+        let armor_tpl = "545cdb794bdc2d3a198b456a";
+        let slots = db
+            .entries
+            .get(armor_tpl)
+            .map(|p| p.plate_slots.clone())
+            .expect("6B43 模板存在");
+        assert_eq!(slots.len(), 12, "6B43 应有 12 个带板槽，读到 {}", slots.len());
+        assert!(
+            slots.iter().any(|(n, _)| n == "Soft_armor_front"),
+            "槽名要照抄模板（Soft_armor_front 大写），实际 {:?}",
+            slots
+        );
+
+        let mut raw = stash_fixture();
+        add_item_to_stash(&mut raw, "STASH", armor_tpl, db_dir, &db, 0, 1, true).expect("加防弹衣");
+        let items = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        let armor_id = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some(armor_tpl))
+            .and_then(|it| it.get("_id"))
+            .and_then(|v| v.as_str())
+            .expect("防弹衣应写进仓库")
+            .to_string();
+        let kids = items
+            .iter()
+            .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(armor_id.as_str()))
+            .count();
+        assert_eq!(kids, 12, "挂槽子件数 {}", kids);
+
+        // 找一个「满弹数超过子弹单叠上限」的容器（弹匣或弹药包都算）：
+        // 拆完每叠必须 ≤ 上限。弹药包不一定带 Grids，所以这里只看装弹槽。
+        let bag = db
+            .entries
+            .iter()
+            .find(|(_, p)| {
+                p.cartridge.as_ref().map(|(ammo, cap)| {
+                    *cap > db.entries.get(ammo).map(|a| a.stack_max.max(1)).unwrap_or(1)
+                }).unwrap_or(false)
+            })
+            .map(|(tpl, _)| tpl.clone())
+            .expect("真实库里应有超叠容器");
+        let (ammo_tpl, cap) = db.entries.get(&bag).and_then(|p| p.cartridge.clone()).unwrap();
+        let ammo_max = db.entries.get(&ammo_tpl).map(|a| a.stack_max.max(1)).unwrap_or(1);
+        assert!(cap > ammo_max, "{} 满弹 {} > 单叠 {}", bag, cap, ammo_max);
+
+        let mut raw = stash_fixture();
+        add_item_to_stash(&mut raw, "STASH", &bag, db_dir, &db, 0, 1, true).expect("加弹药包");
+        let items = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        let bag_id = items
+            .iter()
+            .filter(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some(bag.as_str()))
+            .find_map(|it| it.get("_id").and_then(|v| v.as_str()))
+            .expect("弹药包应写进仓库")
+            .to_string();
+        let stacks: Vec<i64> = items
+            .iter()
+            .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(bag_id.as_str()))
+            .filter_map(|it| it.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()))
+            .collect();
+        assert!(!stacks.is_empty(), "弹药包应有弹药子件");
+        assert!(
+            stacks.iter().all(|n| *n <= ammo_max),
+            "每叠不能超上限 {}，实际 {:?}",
+            ammo_max,
+            stacks
+        );
+        assert_eq!(stacks.iter().sum::<i64>(), cap, "总发数应等于容量 {}", cap);
+    }
+
     /// 弹匣 / 弹药包装弹：装好的子弹是挂在容器下的独立子件
     /// （slotId = "cartridges"，upd.StackObjectsCount = 发数）。少了它，
     /// 游戏里显示 0/30 —— 2026-11-30 B 站反馈「加了子弹包里面没有子弹」。
@@ -2101,6 +2377,125 @@ mod tests {
             0,
             "关掉装满弹药后不应有 cartridges 子件"
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 满弹数超过子弹单叠上限必须拆多叠：一叠写 130 发会被读档器静默截成 60。
+    /// 真实库命中面：224 个弹匣模板里 25 个、213 个弹药包里 55 个会踩到。
+    #[test]
+    fn cartridges_split_over_stack_limit() {
+        let dir = std::env::temp_dir().join(format!("phx-magbig-{}", new_item_id(3)));
+        fs::create_dir_all(dir.join("templates")).expect("建临时目录");
+        fs::write(
+            dir.join("templates").join("items.json"),
+            r#"{
+              "5811ce772459770e9e5f9532": { "_props": { "Width": 10, "Height": 10,
+                "Grids": [ { "_props": { "cellsH": 10, "cellsV": 10 } } ] } },
+              "BAG": { "_props": { "Width": 1, "Height": 1, "StackMaxSize": 1,
+                "StackSlots": [ { "_id": "BAGSLOT", "_max_count": 130,
+                  "_props": { "filters": [ { "Filter": ["AMMO"] } ] } } ] } },
+              "AMMO": { "_props": { "Width": 1, "Height": 1, "StackMaxSize": 60 } }
+            }"#,
+        )
+        .expect("写 items.json");
+        let db_dir = dir.to_string_lossy().to_string();
+        let db = ItemsDb::load_from(Path::new(&db_dir), None);
+
+        let mut raw = stash_fixture();
+        add_item_to_stash(&mut raw, "STASH", "BAG", &db_dir, &db, 0, 1, true).expect("加弹药包");
+        let items = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        let bag_id = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some("BAG"))
+            .and_then(|it| it.get("_id"))
+            .and_then(|v| v.as_str())
+            .expect("弹药包应写进仓库")
+            .to_string();
+        let mut stacks: Vec<i64> = items
+            .iter()
+            .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(bag_id.as_str()))
+            .filter(|it| it.get("slotId").and_then(|v| v.as_str()) == Some("cartridges"))
+            .filter_map(|it| it.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()))
+            .collect();
+        stacks.sort_unstable();
+        assert_eq!(stacks, vec![10, 60, 60], "130 发要拆成 60+60+10");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 防弹衣 / 头盔：插板与芳纶内衬是挂槽子件，不补就全空。
+    /// 只有本身带耐久的东西写 `Repairable`；槽名照抄模板（大小写不一致也不许改）。
+    #[test]
+    fn add_item_fills_armor_plates() {
+        let dir = std::env::temp_dir().join(format!("phx-armor-{}", new_item_id(4)));
+        fs::create_dir_all(dir.join("templates")).expect("建临时目录");
+        fs::write(
+            dir.join("templates").join("items.json"),
+            r#"{
+              "5811ce772459770e9e5f9532": { "_props": { "Width": 10, "Height": 10,
+                "Grids": [ { "_props": { "cellsH": 10, "cellsV": 10 } } ] } },
+              "VEST": { "_props": { "Width": 3, "Height": 3, "StackMaxSize": 1,
+                "Slots": [
+                  { "_name": "Front_plate", "_props": { "filters": [ { "Plate": "PLATE" } ] } },
+                  { "_name": "Soft_armor_front", "_props": { "filters": [ { "Plate": "SOFT" } ] } },
+                  { "_name": "Pockets", "_props": { "filters": [ { } ] } }
+                ] } },
+              "PLATE": { "_props": { "Width": 1, "Height": 1, "StackMaxSize": 1, "MaxDurability": 50 } },
+              "SOFT": { "_props": { "Width": 1, "Height": 1, "StackMaxSize": 1 } }
+            }"#,
+        )
+        .expect("写 items.json");
+        let db_dir = dir.to_string_lossy().to_string();
+        let db = ItemsDb::load_from(Path::new(&db_dir), None);
+
+        let mut raw = stash_fixture();
+        add_item_to_stash(&mut raw, "STASH", "VEST", &db_dir, &db, 0, 1, true).expect("加防弹衣");
+        let items = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .expect("items");
+        let vest_id = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some("VEST"))
+            .and_then(|it| it.get("_id"))
+            .and_then(|v| v.as_str())
+            .expect("防弹衣应写进仓库")
+            .to_string();
+        let kids: Vec<(String, String)> = items
+            .iter()
+            .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(vest_id.as_str()))
+            .filter_map(|it| {
+                Some((
+                    it.get("slotId").and_then(|v| v.as_str())?.to_string(),
+                    it.get("_tpl").and_then(|v| v.as_str())?.to_string(),
+                ))
+            })
+            .collect();
+        assert_eq!(
+            kids,
+            vec![
+                ("Front_plate".to_string(), "PLATE".to_string()),
+                ("Soft_armor_front".to_string(), "SOFT".to_string())
+            ],
+            "只补带 Plate 的槽，`Pockets` 这种装箱槽不能当板子补"
+        );
+        let plate = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some("PLATE"))
+            .expect("插板子件");
+        assert_eq!(
+            plate.pointer("/upd/Repairable/MaxDurability").and_then(|v| v.as_f64()),
+            Some(50.0)
+        );
+        let soft = items
+            .iter()
+            .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some("SOFT"))
+            .expect("内衬子件");
+        assert!(soft.get("upd").is_none(), "不带耐久的子件不该写 upd");
 
         let _ = fs::remove_dir_all(&dir);
     }

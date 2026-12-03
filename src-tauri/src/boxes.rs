@@ -22,28 +22,59 @@ pub struct TplMeta {
     stack_max: HashMap<String, i64>,
     grids: HashMap<String, (i64, i64)>,
     filters: HashMap<String, Vec<String>>,
+    /// 网格的 `ExcludedFilter`：命中即必须拒收（2026-12-03 事故后新增）
+    excluded: HashMap<String, Vec<String>>,
 }
 
+/// 武器的公共祖类（真实模板实测：AK 链 `5ac4cd10 → 5447b5f1 Item → 5422acb9 …`）
+const WEAPON_CLASS: &str = "5422acb9af1c889c16000029";
+
 impl TplMeta {
-    /// 沿 `_parent` 往上找（最多 12 层防御成环），任一层命中过滤器即视为能收
+    /// 模板自身的祖先链（含自己，最多 12 层防御成环）
+    fn chain(&self, tpl: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = tpl.to_string();
+        for _ in 0..12 {
+            out.push(cur.clone());
+            match self.parents.get(&cur) {
+                Some(p) if p != &cur => cur = p.clone(),
+                _ => break,
+            }
+        }
+        out
+    }
+
+    /// 容器能不能收这件物品。
+    ///
+    /// 三道判定（按顺序）：
+    /// 1. `ExcludedFilter` 命中 → 拒收（模板里全是空数组，但规则要在）；
+    /// 2. **武器一律不进任何箱子** —— 2026-12-03 真机事故后加的硬规则。
+    ///    枪的实际占地随配件变化（长消音器会把 2×5 撑成 3×5），模板里的
+    ///    `Width/Height` 是裸枪尺寸，我们按它摆放，客户端一算成越界就把整把枪
+    ///    丢进「整理台」。算得准需要配件偏移数据（运行时才有一半），所以宁可不放；
+    /// 3. 沿 `_parent` 上溯命中过滤器即视为能收。
     pub fn allows(&self, container_tpl: &str, item_tpl: &str) -> bool {
+        if self.is_weapon(item_tpl) {
+            return false;
+        }
+        let ch = self.chain(item_tpl);
+        if let Some(ex) = self.excluded.get(container_tpl) {
+            if ch.iter().any(|t| ex.iter().any(|x| x == t)) {
+                return false;
+            }
+        }
         let Some(f) = self.filters.get(container_tpl) else {
             return false;
         };
         if f.is_empty() {
             return false;
         }
-        let mut cur = item_tpl.to_string();
-        for _ in 0..12 {
-            if f.iter().any(|x| x == &cur) {
-                return true;
-            }
-            match self.parents.get(&cur) {
-                Some(p) if p != &cur => cur = p.clone(),
-                _ => break,
-            }
-        }
-        false
+        ch.iter().any(|t| f.iter().any(|x| x == t))
+    }
+
+    /// 是不是武器（祖先链命中武器公共祖类）
+    pub fn is_weapon(&self, tpl: &str) -> bool {
+        self.chain(tpl).iter().any(|t| t == WEAPON_CLASS)
     }
 
     /// 容器的内格尺寸（宽, 高）；没有网格返回 None
@@ -62,6 +93,7 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
         stack_max: HashMap::new(),
         grids: HashMap::new(),
         filters: HashMap::new(),
+        excluded: HashMap::new(),
     };
     let path = Path::new(db_dir).join("templates").join("items.json");
     let Ok(txt) = fs::read_to_string(path) else {
@@ -92,6 +124,7 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
             meta.grids.insert(tpl.clone(), (cw, ch));
         }
         let mut fl: Vec<String> = Vec::new();
+        let mut ex: Vec<String> = Vec::new();
         if let Some(arr) = g0.get("filters").and_then(|x| x.as_array()) {
             for f in arr {
                 if let Some(inner) = f.get("Filter").and_then(|x| x.as_array()) {
@@ -101,9 +134,17 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
                         }
                     }
                 }
+                if let Some(inner) = f.get("ExcludedFilter").and_then(|x| x.as_array()) {
+                    for id in inner {
+                        if let Some(s) = id.as_str() {
+                            ex.push(s.to_string());
+                        }
+                    }
+                }
             }
         }
         meta.filters.insert(tpl.clone(), fl);
+        meta.excluded.insert(tpl.clone(), ex);
     }
     meta
 }
@@ -265,6 +306,19 @@ mod tests {
         assert!(meta.allows("5c0a840b86f7742ffa4f2482", ammo), "THICC 物品箱应接收子弹");
         assert!(meta.grid_of("5aafbde786f774389d0cbc0f").is_some(), "弹药箱应该有网格");
         assert!(meta.stack_max(ammo) > 1, "子弹应该可堆叠");
+
+        // 2026-12-03 事故后的硬规则：武器一律不进箱子。
+        // 枪的实际占地随配件变化（裸枪模板是 2×5，装长消音器会撑大），我们按模板
+        // 尺寸摆进去，客户端一算成越界就把整把枪丢进「整理台」——真机复现两次。
+        assert!(!meta.allows("59fb042886f7746c5005a7b2", rifle), "物品箱不该接收步枪");
+        assert!(!meta.allows("59fb023c86f7746d0d4b423c", rifle), "武器箱也不该接收步枪");
+        assert!(
+            !meta.allows("5b6d9ce188a4501afc1b2b25", rifle),
+            "THICC 武器箱也不该接收步枪"
+        );
+        assert!(!meta.allows("5aafbcd986f7745e590fff23", rifle), "医疗箱不该接收步枪");
+        assert!(meta.is_weapon(rifle), "M4A1 应被判成武器");
+        assert!(!meta.is_weapon(ammo), "子弹不是武器");
     }
 
     fn sample_raw() -> Value {
