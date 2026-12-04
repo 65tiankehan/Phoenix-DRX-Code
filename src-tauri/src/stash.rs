@@ -77,7 +77,56 @@ pub(crate) fn sum_money(items: &[Value], tpl: &str) -> i64 {
 /// 仓库附加行数：真值在角色 `Bonuses[]`（type="StashRows"）的 value。
 /// 参考 4.1.1 CharacterBonus.cs / Character.cs——`StashRowsBonusCount` 只是计算属性，
 /// 存档 JSON 里没有这个键（此前读幻键恒 0，已修）
-fn stash_rows_bonus(pmc: &Value) -> i64 {
+/// 写仓库附加行数（`characters.pmc.Bonuses[]` 里 `type="StashRows"` 的 value）。
+/// 口径与 4.1.1 `Character.cs` setter 一致：0 删项、奇数进位偶数、没有就建项。
+/// 整理「收掉多余行」也走这里，避免两处各写一套把值写歪。
+pub(crate) fn set_stash_rows_bonus(raw: &mut Value, count: i64) -> Result<(), String> {
+    let count = {
+        let c = count.max(0);
+        if c % 2 > 0 {
+            c + 1
+        } else {
+            c
+        }
+    };
+    let Some(pmc) = raw.pointer_mut("/characters/pmc") else {
+        return Err("characters/pmc 缺失".into());
+    };
+    if !pmc.get("Bonuses").map(Value::is_array).unwrap_or(false) {
+        if count == 0 {
+            return Ok(());
+        }
+        pmc["Bonuses"] = json!([]);
+    }
+    let Some(bonuses) = pmc.get_mut("Bonuses").and_then(Value::as_array_mut) else {
+        return Err("Bonuses 非数组".into());
+    };
+    match bonuses
+        .iter()
+        .position(|b| b.get("type").and_then(Value::as_str) == Some("StashRows"))
+    {
+        Some(i) if count == 0 => {
+            bonuses.remove(i);
+        }
+        Some(i) => {
+            bonuses[i]["value"] = json!(count);
+        }
+        None if count > 0 => {
+            bonuses.push(json!({
+                "id": "fac7b58e9883cd4945a8d5b0",
+                "value": count,
+                "type": "StashRows",
+                "passive": true,
+                "visible": true,
+                "production": false
+            }));
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn stash_rows_bonus(pmc: &Value) -> i64 {
     pmc.get("Bonuses")
         .and_then(|v| v.as_array())
         .and_then(|arr| {
@@ -881,44 +930,7 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                 // 真值在 Bonuses[]（type="StashRows"）：0 → 删项、奇数 → 进位偶数、无项 → 建项
                 //（对照 4.1.1 Character.cs setter + ProfileSaver.WriteStashBonus；
                 //  此前写幻键 StashRowsBonusCount，游戏不认）
-                let count = {
-                    let c = (*count).max(0);
-                    if c % 2 > 0 { c + 1 } else { c }
-                };
-                let Some(pmc) = raw.pointer_mut("/characters/pmc") else {
-                    return Err("characters/pmc 缺失".into());
-                };
-                if !pmc.get("Bonuses").map(Value::is_array).unwrap_or(false) {
-                    if count == 0 {
-                        continue;
-                    }
-                    pmc["Bonuses"] = json!([]);
-                }
-                let Some(bonuses) = pmc.get_mut("Bonuses").and_then(Value::as_array_mut) else {
-                    return Err("Bonuses 非数组".into());
-                };
-                match bonuses
-                    .iter()
-                    .position(|b| b.get("type").and_then(Value::as_str) == Some("StashRows"))
-                {
-                    Some(i) if count == 0 => {
-                        bonuses.remove(i);
-                    }
-                    Some(i) => {
-                        bonuses[i]["value"] = json!(count);
-                    }
-                    None if count > 0 => {
-                        bonuses.push(json!({
-                            "id": "fac7b58e9883cd4945a8d5b0",
-                            "value": count,
-                            "type": "StashRows",
-                            "passive": true,
-                            "visible": true,
-                            "production": false
-                        }));
-                    }
-                    None => {}
-                }
+                set_stash_rows_bonus(&mut raw, *count)?
             }
             StashOp::RemoveItems { ids } => {
                 let items = raw

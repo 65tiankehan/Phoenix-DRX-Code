@@ -576,6 +576,8 @@ export interface PhxOrganizeOpts {
   scopePockets?: boolean
   /** 整理范围：胸挂（只填空位，不动已摆好的） */
   scopeRig?: boolean
+  /** 收掉多余行（默认关；只减附加行数，模板行数不动） */
+  shrinkRows?: boolean
 }
 
 export interface PhxOrganizeMove {
@@ -614,6 +616,8 @@ export interface PhxOrganizeReport {
   /** 塞进胸挂空位的件数 */
   rigFilled: number
   evicted: number
+  /** 收掉的附加行数（0 = 没动；只在勾了「收掉多余行」且确实有空行时非 0） */
+  rowsFreed: number
   /** 写盘前的自动备份绝对路径；`null` 表示这次没写盘 */
   backup: string | null
   warnings: string[]

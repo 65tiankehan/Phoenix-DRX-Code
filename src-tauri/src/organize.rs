@@ -50,6 +50,9 @@ pub struct OrganizeOpts {
     pub scope_pockets: bool,
     /// 整理范围：胸挂（只填空位，玩家摆好的格子一格不动）
     pub scope_rig: bool,
+    /// 收掉多余行：把附加行数（Bonuses 里 `StashRows`）压到实际用得上的行数。
+    /// 只减不加、奇数按游戏口径进位偶数、模板本身的 68 行不动。
+    pub shrink_rows: bool,
 }
 
 impl Default for OrganizeOpts {
@@ -68,6 +71,7 @@ impl Default for OrganizeOpts {
             scope_secure: false,
             scope_pockets: false,
             scope_rig: false,
+            shrink_rows: false,
         }
     }
 }
@@ -120,6 +124,8 @@ pub struct OrganizeReport {
     pub rig_filled: i64,
     /// 从箱子里请回仓库的枪件数（枪的占地随配件变，留在箱子里会被游戏丢进整理档位）
     pub evicted: i64,
+    /// 收掉的附加行数（0 表示没动；只在勾了「收掉多余行」且确实有空行时才非 0）
+    pub rows_freed: i64,
     /// 写盘前自动备份的绝对路径；前端「撤回这次整理」直接拿它回档
     pub backup: Option<String>,
     pub warnings: Vec<String>,
@@ -208,10 +214,17 @@ pub fn organize(
     let db = ItemsDb::load(app, names.as_ref());
     // stash_grid_size 返回 (rows, cols) = (cellsV, cellsH)：真实仓库是 10 宽 × 68 高，
     // 顺序写反会让「用到行数」算成 6 行、最大空区算成 272 格（2026-12-02 真机撞到，已修）
-    let (rows, cols) = stash_grid_size(&db_dir, &stash_tpl)?;
-    if cols <= 0 || rows <= 0 {
+    let (base_rows, cols) = stash_grid_size(&db_dir, &stash_tpl)?;
+    if cols <= 0 || base_rows <= 0 {
         return Err("仓库模板没有网格尺寸，无法整理".into());
     }
+    // 附加行数（Bonuses 里 type="StashRows"）是叠在模板基础上的：真实仓库 68 行 + 附加。
+    // 排布必须按「模板 + 附加」的总行数算，不然买过行的玩家会觉得下半截用不了。
+    let bonus_before = raw
+        .pointer("/characters/pmc")
+        .map(|pmc| crate::stash::stash_rows_bonus(pmc))
+        .unwrap_or(0);
+    let rows = base_rows + bonus_before;
 
     let cats = category_orders(&db_dir);
 
@@ -504,6 +517,22 @@ pub fn organize(
         }
     }
 
+    // 「收掉多余行」：只减不加。把附加行数压到「实际用到行数 - 模板行数」，
+    // 用不到的行它才会收；奇数按游戏口径进位成偶数，从不动模板本身的 68 行。
+    if opts.shrink_rows && bonus_before > 0 {
+        let need = report.rows_after;
+        let mut bonus_after = if need > base_rows { need - base_rows } else { 0 };
+        if bonus_after % 2 > 0 {
+            bonus_after += 1;
+        }
+        if bonus_after < bonus_before {
+            report.rows_freed = bonus_before - bonus_after;
+            if !dry_run {
+                crate::stash::set_stash_rows_bonus(&mut raw, bonus_after)?;
+            }
+        }
+    }
+
     // 只要有任何一种改动（重排 / 归箱 / 补建 / 合并 / 安全箱 / 口袋 / 胸挂）就要落盘。
     // 只写 `moved > 0` 会让「只勾归箱、刚好没有别的要挪」变成假开关（2026-12-02 自查抓到）
     if !dry_run
@@ -513,7 +542,8 @@ pub fn organize(
             || report.merged > 0
             || report.secure_moved > 0
             || report.rig_filled > 0
-            || report.pocket_filled > 0)
+            || report.pocket_filled > 0
+            || report.rows_freed > 0)
     {
         let backup_path = backup_before_write(app, &path)?;
         let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;

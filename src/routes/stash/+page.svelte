@@ -365,7 +365,8 @@
   let orgSecure = $state(false)
   let orgPockets = $state(false)
   let orgRig = $state(false)
-  let orgBoxSel = $state<string[]>(['ammo', 'money', 'grenade', 'meds'])
+  let orgShrink = $state(false)
+  let orgBoxSel = $state<string[]>([])
 
   /** 预览态：只在「算过但没写盘」时把计划叠到格子上；改任何选项都会清掉 */
   const previewing = $derived(!!orgDry)
@@ -423,7 +424,8 @@
     repack: orgRepack,
     scopeSecure: orgSecure,
     scopePockets: orgPockets,
-    scopeRig: orgRig
+    scopeRig: orgRig,
+    shrinkRows: orgShrink
   })
 
   function toggleBox(key: string): void {
@@ -446,6 +448,7 @@
     if (typeof p.scopeSecure === 'boolean') orgSecure = p.scopeSecure
     if (typeof p.scopePockets === 'boolean') orgPockets = p.scopePockets
     if (typeof p.scopeRig === 'boolean') orgRig = p.scopeRig
+    if (typeof p.shrinkRows === 'boolean') orgShrink = p.shrinkRows
     if (Array.isArray(p.boxes)) orgBoxSel = p.boxes.filter((k) => ORG_BOXES.includes(k as (typeof ORG_BOXES)[number]))
   }
 
@@ -1329,6 +1332,10 @@
           <span class="org-lbl">{t('stash.org.scope.pockets')}</span>
           <PhxSwitch bind:checked={orgPockets} label={t('stash.org.scope.pockets')} />
         </div>
+        <div class="swrow">
+          <span class="org-lbl">{t('stash.org.scope.shrink')}</span>
+          <PhxSwitch bind:checked={orgShrink} label={t('stash.org.scope.shrink')} />
+        </div>
         <div class="org-next">{t('stash.org.scope.hint')}</div>
       </div>
 
@@ -1437,6 +1444,9 @@
         {/if}
         {#if orgDry.evicted}
           <div class="org-report">{t('stash.org.report.evicted', { n: orgDry.evicted })}</div>
+        {/if}
+        {#if orgDry.rowsFreed}
+          <div class="org-report">{t('stash.org.report.shrink', { n: orgDry.rowsFreed })}</div>
         {/if}
         {#if orgDry.overflow}
           <div class="org-warn">{t('stash.org.overflow', { n: orgDry.overflow })}</div>
