@@ -7,6 +7,7 @@
   import {
     phxProfile,
     phxPresets,
+    phxInspect,
     type PhxBuildView,
     type PhxEquipmentPresetView,
     type PhxProfileHero,
@@ -29,7 +30,8 @@
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.8-3.8"/>',
     warn: '<path d="M12 3.5 22 20H2L12 3.5Z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r=".4" fill="currentColor"/>',
     caret: '<path d="m9 5 7 7-7 7"/>',
-    eye: '<path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/>'
+    eye: '<path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/>',
+    x: '<path d="m6 6 12 12M18 6 6 18"/>'
   }
 
   let currentId = $state('')
@@ -245,9 +247,21 @@
     openIds = openIds.includes(id) ? openIds.filter((x) => x !== id) : [...openIds, id]
   }
 
-  /** 预设内物品检视（待办：暂以轻提示占位） */
-  function inspectSlot(): void {
-    toast.warning(t('presets.toast.inspectPending'))
+  /** 预设内物品检视：预设 items 是独立数组，走后端 `inspect_preset` 拿同一套聚合指标 */
+  let pv = $state<PhxBuildView | null>(null)
+  let pvBusy = $state(false)
+  async function inspectSlot(presetId: string, itemId: string): Promise<void> {
+    if (!currentId) return
+    playSound('ui')
+    pvBusy = true
+    pv = null
+    try {
+      const v = await phxInspect.inspectPreset(currentId, presetId, itemId)
+      pv = v
+      if (!v) toast.warning(t('inspect.toast.notfound'))
+    } finally {
+      pvBusy = false
+    }
   }
 
   // —— 套装军械库（稿图 32，0.2.0 第 3 段；导航裁决=预设页 tab）——
@@ -531,7 +545,17 @@
               <div class="wparts">
                 <div class="ptitle">{t('presets.w.parts')}</div>
                 {#each b.parts as p (p.id)}
-                  <div class="part"><span class="dot">{p.name.slice(0, 1)}</span>{p.name}</div>
+                  <div class="part">
+                    <span class="dot">{p.name.slice(0, 1)}</span>
+                    <span class="pname">{p.name}</span>
+                    <button
+                      class="abtn"
+                      aria-label={t('stash.aria.inspect')}
+                      onclick={() => void inspectSlot(b.id, p.id)}
+                    >
+                      <PhxIcon markup={ICON.eye} />
+                    </button>
+                  </div>
                 {/each}
               </div>
             </div>
@@ -597,7 +621,7 @@
                           <button
                             class="abtn"
                             aria-label={row.item.isWeapon ? t('stash.aria.inspect') : t('presets.aria.openContainer')}
-                            onclick={() => inspectSlot()}
+                            onclick={() => row.item && void inspectSlot(e.id, row.item.id)}
                           >
                             <PhxIcon markup={ICON.eye} />
                           </button>
@@ -634,6 +658,41 @@
     confirmText={t('stash.dlg.ok')}
     onconfirm={confirmDlg}
   />
+
+  {#if pv || pvBusy}
+    <button class="pv-mask" aria-label={t('inspect.sheet.close')} onclick={() => (pv = null)}></button>
+    <div class="pv-card" role="dialog" aria-modal="true" aria-label={t('inspect.title')}>
+      <div class="pv-head">
+        <span class="pv-name">{pv?.rootName ?? ''}</span>
+        <button class="pv-x" aria-label={t('inspect.sheet.close')} onclick={() => (pv = null)}>
+          <PhxIcon markup={ICON.x} />
+        </button>
+      </div>
+      {#if pvBusy}
+        <div class="pv-empty">{t('presets.pocket.empty')}</div>
+      {:else if pv}
+        <div class="pv-stats">
+          <span>{t('inspect.stats.ergo')} <b>{pv.ergonomics}</b></span>
+          <span>{t('inspect.stats.recoilV')} <b>{pv.recoilUp}</b></span>
+          <span>{t('inspect.stats.recoilH')} <b>{pv.recoilBack}</b></span>
+          <span>{t('inspect.parts')} <b>{pv.parts.length}</b></span>
+        </div>
+        {#if pv.parts.length}
+          <div class="pv-list">
+            {#each pv.parts as p (p.id)}
+              <div class="pv-row">
+                <span class="pv-slot">{slotName(p.slotId)}</span>
+                <span class="pv-pname">{p.name}</span>
+                {#if p.modded}<span class="pv-bad">{t('inspect.gsub.modded')}</span>{/if}
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <div class="pv-empty">{t('inspect.empty.view')}</div>
+        {/if}
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -1107,6 +1166,15 @@
     border-top: 0.5px solid var(--phx-sep);
   }
 
+  /* 部件名吃掉剩余宽度，检视按钮贴右，不挤压名字 */
+  .part .pname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .dot {
     width: 20px;
     height: 20px;
@@ -1325,4 +1393,75 @@
   .ar-cap { font-size: 11px; color: var(--phx-text-3); }
   .ar-btns { display: flex; gap: 10px; }
   .ar-safe { margin-top: 10px; font-size: 11px; color: var(--phx-text-3); }
+
+  /* 预设内物品检视（浮动卡）：实心 token 底，不用玻璃 */
+  .pv-mask {
+    position: fixed;
+    inset: 0;
+    z-index: var(--phx-z-overlay);
+    background: color-mix(in srgb, var(--phx-win-bg) 68%, transparent);
+    border: 0;
+    padding: 0;
+    cursor: default;
+  }
+  .pv-card {
+    position: fixed;
+    z-index: calc(var(--phx-z-overlay) + 1);
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, 86vw);
+    max-height: 74vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--phx-surface-2);
+    border: 0.5px solid var(--phx-sep-strong);
+    border-radius: var(--phx-r-card);
+    box-shadow: var(--phx-shadow-win);
+    overflow: hidden;
+  }
+  .pv-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 16px;
+    border-bottom: 0.5px solid var(--phx-sep);
+  }
+  .pv-name { font-size: 14px; font-weight: 600; color: var(--phx-text); }
+  .pv-x {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--phx-r-sm);
+    color: var(--phx-text-3);
+    cursor: pointer;
+  }
+  .pv-x:hover { color: var(--phx-text); background: var(--phx-surface); }
+  .pv-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 12px 16px;
+    font-size: 12px;
+    color: var(--phx-text-2);
+  }
+  .pv-stats b { color: var(--phx-text); font-family: var(--phx-font-mono); }
+  .pv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; }
+  .pv-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 32px;
+    border-top: 0.5px solid var(--phx-sep);
+    font-size: 12px;
+  }
+  .pv-slot { flex: none; width: 96px; color: var(--phx-text-3); font-size: 11px; }
+  .pv-pname { flex: 1; color: var(--phx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-bad { flex: none; font-size: 10px; color: var(--phx-warn); }
+  .pv-empty { padding: 24px 16px; text-align: center; font-size: 12px; color: var(--phx-text-3); }
 </style>

@@ -224,6 +224,46 @@ fn load_profile(app: &AppHandle, id: &str) -> Option<Value> {
     Some(raw)
 }
 
+/// 检视「预设里的一件东西」：预设自己的 items 树是独立数组，档案 Inventory 里没有这些 id，
+/// 所以不能走 `inspect_weapon`，只能拿预设的 items 当数据源喂同一个 `build_view`。
+/// 武器预设与装备预设都可能被点到，两条路径依次找。
+pub fn inspect_preset(
+    app: &AppHandle,
+    profile_id: &str,
+    preset_id: &str,
+    item_id: &str,
+) -> Option<BuildView> {
+    if !is_safe_id(profile_id) || !is_safe_id(item_id) {
+        return None;
+    }
+    let raw = load_profile(app, profile_id)?;
+    let lang = crate::server::data_language(app, Some(&raw));
+    let names = locales_table(app, &lang);
+    let db = InspectDb::load(app);
+    let pick = |b: &Value, camel: &str, pascal: &str| -> Option<Value> {
+        b.get(camel).or_else(|| b.get(pascal)).cloned()
+    };
+    for path in ["/userbuilds/weaponBuilds", "/userbuilds/equipmentBuilds"] {
+        let Some(arr) = raw.pointer(path).and_then(Value::as_array) else {
+            continue;
+        };
+        let Some(b) = arr.iter().find(|b| {
+            pick(b, "Id", "id").and_then(|v| v.as_str().map(str::to_string)) == Some(preset_id.to_string())
+                || pick(b, "id", "Id").and_then(|v| v.as_str().map(str::to_string)) == Some(preset_id.to_string())
+        }) else {
+            continue;
+        };
+        let Some(items) = pick(b, "Items", "items").and_then(|v| v.as_array().cloned()) else {
+            continue;
+        };
+        let name = pick(b, "Name", "name")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_else(|| preset_id.to_string());
+        return build_view(preset_id, &name, item_id, &items, &db, names.as_ref());
+    }
+    None
+}
+
 // ———————— 命令实现 ————————
 
 /// 检视档案内武器：收集子树并聚合指标；查无或无物品库根时为 None

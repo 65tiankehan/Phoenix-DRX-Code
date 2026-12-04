@@ -316,6 +316,17 @@ async fn inspect_weapon(
     Ok(inspect::inspect_weapon(&app, &id, &item_id))
 }
 
+/// 检视「预设里的一件东西」：预设 items 是独立数组，拿它当数据源走同一套聚合
+#[tauri::command]
+async fn inspect_preset(
+    app: AppHandle,
+    id: String,
+    preset_id: String,
+    item_id: String,
+) -> Result<Option<inspect::BuildView>, String> {
+    Ok(inspect::inspect_preset(&app, &id, &preset_id, &item_id))
+}
+
 /// 图鉴：服务器 globals ItemPresets 全局武器预设视图（只读）
 #[tauri::command]
 async fn builds_global(app: AppHandle) -> Result<Vec<inspect::BuildView>, String> {
@@ -687,7 +698,7 @@ pub fn run() {
             stash_checkup,
             encyclopedia_catalog,
             scav_load, scav_save,
-            inspect_weapon, builds_global, preset_add, preset_export, weapon_export,
+            inspect_weapon, inspect_preset, builds_global, preset_add, preset_export, weapon_export,
             presets_load, build_remove, builds_remove_all, build_to_stash,
             build_import, build_export, builds_export_all,
             issues_scan, issues_fix,

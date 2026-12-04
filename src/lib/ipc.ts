@@ -785,6 +785,9 @@ export interface PhxBuildView {
 export const phxInspect = {
   inspect: (id: string, itemId: string): Promise<PhxBuildView | null> =>
     invoke('inspect_weapon', { id, itemId }),
+  /** 预设内物品：预设 items 是独立数组，传预设 id + 该物品 id */
+  inspectPreset: (id: string, presetId: string, itemId: string): Promise<PhxBuildView | null> =>
+    invoke('inspect_preset', { id, presetId, itemId }),
   loadGlobalBuilds: (): Promise<PhxBuildView[]> => invoke('builds_global'),
   presetAdd: (id: string, itemId: string): Promise<void> => invoke('preset_add', { id, itemId }),
   exportPreset: (path: string, presetId: string): Promise<void> =>
