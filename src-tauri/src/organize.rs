@@ -470,13 +470,15 @@ pub fn organize(
     // 范围：安全箱内部。单网格容器，语义等同「换个 parent 跑同一套排布器」，
     // 所以直接复用 Cell / 排序 / fits / mark / remember，不另立一套规则。
     if opts.scope_secure {
-        let (sm, so) = organize_secure(&mut raw, &meta, &db, &cats, opts)?;
-        report.secure_moved = sm;
-        report.overflow += so;
-        if so > 0 {
-            report
-                .warnings
-                .push(format!("安全箱里有 {} 件排不下，留在原位", so));
+        if let Some((cid, ctpl)) = secure_container(&raw) {
+            let (sm, so) = tidy_one(&mut raw, &cid, &ctpl, &meta, &db, &cats, opts)?;
+            report.secure_moved = sm;
+            report.overflow += so;
+            if so > 0 {
+                report
+                    .warnings
+                    .push(format!("安全箱里有 {} 件排不下，留在原位", so));
+            }
         }
     }
 
@@ -726,23 +728,21 @@ fn secure_container(raw: &Value) -> Option<(String, String)> {
 ///
 /// 安全箱是**单网格**容器，语义与箱子一致，所以不另立规则：读子件 → 排序 → 按角落位，
 /// 只是坐标系换成它自己的 `cellsH × cellsV`。返回（移动件数，排不下件数）。
-fn organize_secure(
+fn tidy_one(
     raw: &mut Value,
+    cid: &str,
+    ctpl: &str,
     meta: &TplMeta,
     db: &ItemsDb,
     cats: &HashMap<String, (usize, usize)>,
     opts: &OrganizeOpts,
 ) -> Result<(i64, i64), String> {
-    // 先只读地把「容器 id / 模板」取成独立 String，避免后面写 raw 时撞借用
-    let Some((cid, ctpl)) = secure_container(raw) else {
-        return Ok((0, 0));
-    };
-    // 没有网格（模板缺失或不是常规安全箱）就不碰
-    let Some((cols, rows)) = meta.grid_of(&ctpl) else {
+    // 没有网格（模板缺失或不是常规容器）就不碰
+    let Some((cols, rows)) = meta.grid_of(ctpl) else {
         return Ok((0, 0));
     };
 
-    let (cells, _missing) = read_cells(raw, &cid, db, cats);
+    let (cells, _missing) = read_cells(raw, cid, db, cats);
     if cells.is_empty() {
         return Ok((0, 0));
     }
@@ -1420,6 +1420,74 @@ fn rows_used(raw: &Value, cells: &[Cell], _stash_id: &str) -> i64 {
 }
 
 /// 最大全空矩形面积（直方图 + 单调栈，行数 <100 时足够快）
+/// 单容器整理的结果（容器卡片里那一行提示用）
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TidyResult {
+    pub moved: i64,
+    pub overflow: i64,
+}
+
+/// 只整理**一个容器内部**（容器卡片里那个「整理」）。不碰仓库、不碰别的容器。
+/// 与主流程共用 `tidy_one`，所以策略 / 起始角 / 留白 / 旋转试探完全一致。
+pub fn tidy_box(
+    app: &AppHandle,
+    id: &str,
+    container_id: &str,
+    strategy: &str,
+) -> Result<TidyResult, String> {
+    if !is_safe_id(id) {
+        return Err(format!("Invalid profile id: {}", id));
+    }
+    if !is_safe_id(container_id) {
+        return Err(format!("Invalid container id: {}", container_id));
+    }
+    let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
+    let path = Path::new(&dir).join(format!("{}.json", id));
+    let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+
+    // 先只读地把容器模板取出来，避免后面写 raw 时撞借用
+    let ctpl = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(container_id))
+        })
+        .and_then(|it| it.get("_tpl"))
+        .and_then(|v| v.as_str())
+        .ok_or("找不到这个容器")?
+        .to_string();
+
+    let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
+    let lang = crate::server::data_language(app, Some(&raw));
+    let names = crate::stash::locales_table(app, &lang);
+    let db = ItemsDb::load(app, names.as_ref());
+    let cats = category_orders(&db_dir);
+    let meta = boxes::load_meta(&db_dir);
+
+    let opts = OrganizeOpts {
+        strategy: if strategy.is_empty() {
+            "size".into()
+        } else {
+            strategy.to_string()
+        },
+        corner: "tl".into(),
+        pad_top: 0,
+        pad_bottom: 0,
+        keep_rows: 0,
+        ..Default::default()
+    };
+    let (moved, overflow) = tidy_one(&mut raw, container_id, &ctpl, &meta, &db, &cats, &opts)?;
+    if moved > 0 {
+        crate::backup::backup_before_write(app, &path)?;
+        let out = serde_json::to_string_pretty(&raw).map_err(|e| e.to_string())?;
+        fs::write(&path, out).map_err(|e| e.to_string())?;
+    }
+    Ok(TidyResult { moved, overflow })
+}
+
 fn largest_free_rect(g: &[bool], cols: i64, rows: i64) -> i64 {
     let mut heights = vec![0i64; cols as usize];
     let mut best = 0i64;

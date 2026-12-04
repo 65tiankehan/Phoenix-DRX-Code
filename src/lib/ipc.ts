@@ -660,7 +660,16 @@ export const phxStash = {
   checkup: (id: string): Promise<PhxCheckupReport> => invoke('stash_checkup', { id }),
   /** 打开一个容器：返回格子尺寸与子件（容器内移动的第一步） */
   box: (id: string, containerId: string, slot?: string): Promise<PhxBoxView> =>
-    invoke('stash_box', { id, containerId, slot: slot ?? null })
+    invoke('stash_box', { id, containerId, slot: slot ?? null }),
+  /** 只整理一个容器内部（写前自动备份；策略同抽屉里的四选一） */
+  tidyBox: (id: string, containerId: string, strategy?: string): Promise<PhxTidyResult> =>
+    invoke('stash_tidy_box', { id, containerId, strategy: strategy ?? null })
+}
+
+/** 单容器整理的结果 */
+export interface PhxTidyResult {
+  moved: number
+  overflow: number
 }
 
 /** 容器视图：格子尺寸 + 子件（子件的 x/y/rot 是它在该容器网格里的位置） */

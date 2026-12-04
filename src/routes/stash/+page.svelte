@@ -112,6 +112,9 @@
 /** 容器格子的下标数组。用真实下标，不能用 Array(n) 的元素（那是 empty，取出来会变 NaN） */
 const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys()] : [])
   let boxErr = $state('')
+  /** 容器内整理：正在算 / 上一次整理的结果提示 */
+  let boxTidy = $state(false)
+  let boxNote = $state('')
   let rubles = $state(0)
   let dollars = $state(0)
   let euros = $state(0)
@@ -363,6 +366,30 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     boxView = null
     boxSel = ''
     boxErr = ''
+    boxNote = ''
+  }
+
+  /** 只整理这一个容器内部：按尺寸优先重排它的子件（写前自动备份） */
+  async function tidyBoxNow(): Promise<void> {
+    const v = boxView
+    if (!v || boxTidy) return
+    boxTidy = true
+    boxErr = ''
+    boxNote = ''
+    try {
+      const r = await phxStash.tidyBox(currentId, v.id, 'size')
+      if (r.moved > 0 || r.overflow > 0) await loadAll(currentId)
+      boxView = await phxStash.box(currentId, v.id)
+      boxSel = ''
+      boxNote = t('stash.box.tidied', { n: r.moved })
+      if (r.overflow > 0) boxErr = t('stash.box.tidyOverflow', { n: r.overflow })
+      playSound(r.moved > 0 ? 'pop' : 'ui')
+    } catch (e) {
+      boxErr = typeof e === 'string' && e ? e : t('stash.toast.failed')
+      playSound('alert')
+    } finally {
+      boxTidy = false
+    }
   }
 
   /** 点了容器里的某件：选中它，再点空格就是挪过去 */
@@ -1328,6 +1355,12 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     <div class="box-head">
       <span class="box-name">{boxView.name}</span>
       <span class="box-dim">{boxView.cols} × {boxView.rows}</span>
+      <button
+        class="box-tidy"
+        type="button"
+        disabled={boxTidy || boxView.items.length === 0}
+        onclick={() => void tidyBoxNow()}
+      >{boxTidy ? t('stash.box.tidying') : t('stash.box.tidy')}</button>
       <button class="box-x" type="button" aria-label={t('stash.box.close')} onclick={closeBox}>×</button>
     </div>
     {#if boxView.grids > 1}
@@ -1363,6 +1396,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     </div>
     <div class="box-foot">
       <span class="box-hint">{boxSel ? t('stash.box.hintPick') : t('stash.box.hintIdle')}</span>
+      {#if boxNote}<span class="box-note">{boxNote}</span>{/if}
       {#if boxErr}<span class="box-err">{boxErr}</span>{/if}
     </div>
   </div>
@@ -2954,6 +2988,20 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
   .box-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--phx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .box-dim { font-family: var(--phx-font-mono); font-size: 11px; color: var(--phx-text-3); }
+  .box-tidy {
+    flex: none;
+    height: 24px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 0.5px solid var(--phx-sep-strong);
+    background: var(--phx-surface);
+    color: var(--phx-text-2);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .box-tidy:hover:not(:disabled) { color: var(--phx-text); border-color: var(--phx-accent); }
+  .box-tidy:disabled { opacity: 0.45; cursor: default; }
+  .box-note { font-size: 11.5px; color: var(--phx-green); }
   .box-x {
     flex: none;
     width: 24px;

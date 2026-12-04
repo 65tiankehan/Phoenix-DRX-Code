@@ -301,6 +301,22 @@ async fn stash_box(
     stash::load_box(&app, &id, &container_id, slot.as_deref())
 }
 
+/// 只整理一个容器内部（容器卡片里的「整理」，2026-12-04）
+#[tauri::command]
+async fn stash_tidy_box(
+    app: AppHandle,
+    id: String,
+    container_id: String,
+    strategy: Option<String>,
+) -> Result<organize::TidyResult, String> {
+    organize::tidy_box(
+        &app,
+        &id,
+        &container_id,
+        strategy.as_deref().unwrap_or("size"),
+    )
+}
+
 // —— Scav 装备 / 口袋页（11-scav，与仓库同构，数据源换 characters.scav）——
 
 /// Scav 页全量数据（装备槽 / 口袋 / 口袋容器名）
@@ -704,7 +720,7 @@ pub fn run() {
             skills_load, skills_save,
             health_load, health_save,
             hideout_load, hideout_save,
-    stash_load, stash_save, stash_box,
+    stash_load, stash_save, stash_box, stash_tidy_box,
     stash_organize,
             stash_checkup,
             encyclopedia_catalog,
