@@ -51,8 +51,13 @@
 
   const metaText = $derived(loaded ? t('scav.meta.loaded') : t('stash.meta.none'))
 
-  /** 装备槽名 i18n：stash.slot.{slotId}，意外槽位原样显示 slotId（与 PMC 装备同款映射） */
-  const slotName = (slot: string): string => t(`stash.slot.${slot}` as MessageKey)
+  /** 装备槽名 i18n：stash.slot.{slotId}；没有专门词条的槽位留空（与 PMC 装备同款映射） */
+  const slotName = (slot: string): string => {
+    if (!slot) return ''
+    const key = `stash.slot.${slot}` as MessageKey
+    const hit = t(key)
+    return hit === key ? '' : hit
+  }
 
   /** 即时保存：op 列表交 Rust 逐条执行；reload = 成功后重读对账 */
   async function runOps(ops: PhxScavOp[], reload: boolean): Promise<void> {

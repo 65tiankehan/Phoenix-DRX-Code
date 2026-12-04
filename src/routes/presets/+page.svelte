@@ -67,7 +67,14 @@
 
   /** 过滤时显示「n / m」，否则纯数字 */
   const gcText = (rows: number, total: number): string => (rows !== total ? `${rows} / ${total}` : `${rows}`)
-  const slotName = (slot: string): string => t(`stash.slot.${slot}` as MessageKey)
+  // 槽位名：装备槽走 stash.slot.{slotId}；枪械配件槽（mod_muzzle / mod_stock …）没有逐条词条，
+  // 直接留空——整列都写「配件」只会变成噪音（2026-12-05 真机英文界面撞见 stash.slot.mod_muzzle）。
+  const slotName = (slot: string): string => {
+    if (!slot) return ''
+    const key = `stash.slot.${slot}` as MessageKey
+    const hit = t(key)
+    return hit === key ? '' : hit
+  }
   /** 文件名净化：替换非法字符 */
   const safeName = (name: string): string => `${name.replace(/[\\/:*?"<>|]/g, '_')}.json`
 
@@ -680,8 +687,9 @@
         {#if pv.parts.length}
           <div class="pv-list">
             {#each pv.parts as p (p.id)}
-              <div class="pv-row">
-                <span class="pv-slot">{slotName(p.slotId)}</span>
+              {@const slot = slotName(p.slotId)}
+              <div class="pv-row" class:no-slot={!slot}>
+                {#if slot}<span class="pv-slot">{slot}</span>{/if}
                 <span class="pv-pname">{p.name}</span>
                 {#if p.modded}<span class="pv-bad">{t('inspect.gsub.modded')}</span>{/if}
               </div>
@@ -1453,14 +1461,27 @@
   .pv-stats b { color: var(--phx-text); font-family: var(--phx-font-mono); }
   .pv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; }
   .pv-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
     min-height: 32px;
     border-top: 0.5px solid var(--phx-sep);
     font-size: 12px;
   }
-  .pv-slot { flex: none; width: 96px; color: var(--phx-text-3); font-size: 11px; }
+  /* 没有专门槽位名的行（枪械配件）不占左列，名字直接贴左 */
+  .pv-row.no-slot {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pv-slot {
+    flex: none;
+    width: 96px;
+    color: var(--phx-text-3);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .pv-pname { flex: 1; color: var(--phx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pv-bad { flex: none; font-size: 10px; color: var(--phx-warn); }
   .pv-empty { padding: 24px 16px; text-align: center; font-size: 12px; color: var(--phx-text-3); }

@@ -7,7 +7,7 @@
   import { page } from '$app/state'
   import { listen } from '@tauri-apps/api/event'
   import { save } from '@tauri-apps/plugin-dialog'
-  import { t } from '$lib/i18n/i18n.svelte'
+  import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
   import {
     phxProfile,
@@ -25,6 +25,14 @@
 
   /** 骨架屏行序号生成 */
   const skRows = (n: number) => [...Array(n).keys()]
+
+  /** 零件槽位名：stash.slot.{slotId}；枪械配件槽没有逐条词条时留空，界面上不出现 mod_muzzle 这类键名 */
+  const slotName = (slot: string): string => {
+    if (!slot) return ''
+    const key = `stash.slot.${slot}` as MessageKey
+    const hit = t(key)
+    return hit === key ? '' : hit
+  }
 
   const ICON = {
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.8-3.8"/>',
@@ -406,10 +414,11 @@
               <span class="gcount">{view.parts.length}</span>
             </div>
             {#each view.parts as p (p.id)}
+              {@const slot = slotName(p.slotId)}
               <div class="prow">
                 <div class="icon-b small">{p.name.charAt(0)}</div>
                 <div class="pname">{p.name}</div>
-                <div class="pslot">{p.slotId}</div>
+                {#if slot}<div class="pslot">{slot}</div>{/if}
               </div>
             {/each}
             <div class="pnote">{t('inspect.pnote')}</div>

@@ -311,8 +311,13 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
 
   const fmtMoney = (n: number): string => n.toLocaleString('en-US')
 
-  /** 装备槽名 i18n：stash.slot.{slotId}，意外槽位原样显示 slotId */
-  const slotName = (slot: string): string => t(`stash.slot.${slot}` as MessageKey)
+  /** 装备槽名 i18n：stash.slot.{slotId}；没有专门词条的槽位留空，不把键名甩到界面上 */
+  const slotName = (slot: string): string => {
+    if (!slot) return ''
+    const key = `stash.slot.${slot}` as MessageKey
+    const hit = t(key)
+    return hit === key ? '' : hit
+  }
 
   /** 清除检索：名称与模板编号一起清空 */
   function clearFilters(): void {
@@ -407,7 +412,10 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   function boxPointerDown(e: PointerEvent, id: string): void {
     if (e.button !== 0) return
     boxDrag = id
-    boxSel = id
+    // 这里不能顺手写 boxSel：按下之后若原地松手会再触发 click → boxPick 看到
+    // 已经选中就把它反选掉，点选-再点空格的整条路直接失效（2026-12-05 真机抓到：
+    // 点物品再点空格，存档不动、底栏还停在“先点物品”的提示）。
+    // 于是按下只记拖拽源；真正落点由 pointerup 用 boxDrag 补选。
     boxOver = -1
   }
 
@@ -417,9 +425,12 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
 
   async function boxPointerUp(): Promise<void> {
     const cell = boxOver
+    const from = boxDrag
     boxDrag = ''
     boxOver = -1
-    if (cell < 0 || !boxView) return
+    if (cell < 0 || !boxView || !from) return
+    // 拖拽落点：按下时没写 boxSel（见上），这里补上，boxDrop 才有东西可挪。
+    boxSel = from
     await boxDrop(cell % boxView.cols, Math.floor(cell / boxView.cols))
   }
 
@@ -1730,8 +1741,24 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   </aside>
 {/if}
 
+<svelte:window
+  onkeydown={(e) => {
+    // 两层浮层都按 Esc 收：先收右键菜单，再收容器卡片（与 PhxDialog 的规矩一致）
+    if (e.key !== 'Escape') return
+    if (ctxMenu) {
+      e.preventDefault()
+      closeItemMenu()
+      return
+    }
+    if (boxView) {
+      e.preventDefault()
+      closeBox()
+    }
+  }}
+/>
+
 {#if ctxMenu}
-  <!-- 自绘右键菜单：遮罩吃掉外部点击，Esc 由 svelte:window 处理 -->
+  <!-- 自绘右键菜单：遮罩吃掉外部点击，Esc 由上面的 svelte:window 处理 -->
   <button
     class="ctxm-mask"
     type="button"
