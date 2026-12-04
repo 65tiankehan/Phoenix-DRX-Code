@@ -1127,26 +1127,36 @@ pub(crate) fn move_item_in_stash(
     if x < 0 || y < 0 {
         return Err("落点超出仓库范围".into());
     }
-    // 第一步只读：确认目标在仓库顶层，并收集其他顶层物品的占位矩形
-    let (stash_tpl, w, h, others) = {
+    // 第一步只读：找到目标，判断它属于「仓库顶层」还是「某个容器里的子件」，
+    // 并按同一个父级 + 同一个槽位收集其他物品的占位矩形。
+    // 子件也走同一条落位逻辑（2026-12-04）：玩家在编辑器里打开箱子换格子，
+    // 比「先在游戏里拿出来、摆好、再塞回去」安全得多。
+    let (rows, cols, w, h, others) = {
         let items = raw
             .pointer("/characters/pmc/Inventory/items")
             .and_then(|v| v.as_array())
             .ok_or("Inventory.items 缺失")?;
+        let id_of = |it: &Value| -> Option<String> { it.get("_id").and_then(|v| v.as_str()).map(str::to_string) };
         let stash_tpl = items
             .iter()
-            .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(stash_id))
+            .find(|it| id_of(it).as_deref() == Some(stash_id))
             .and_then(|it| it.get("_tpl"))
             .and_then(|v| v.as_str())
             .ok_or("仓库容器缺失")?
             .to_string();
         let target = items
             .iter()
-            .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(id))
+            .find(|it| id_of(it).as_deref() == Some(id))
             .ok_or("找不到要移动的物品")?;
-        if target.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
-            return Err("只能移动仓库里直接摆放的物品，容器内的东西请先在游戏里取出".into());
-        }
+        let parent = target
+            .get("parentId")
+            .and_then(|v| v.as_str())
+            .ok_or("这件物品没有父级")?
+            .to_string();
+        let slot = target
+            .get("slotId")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
         let tpl = target
             .get("_tpl")
             .and_then(|v| v.as_str())
@@ -1156,12 +1166,33 @@ pub(crate) fn move_item_in_stash(
             .get(tpl)
             .ok_or_else(|| format!("未知物品模板: {}", tpl))?;
         let (bw, bh) = (props.width.max(1), props.height.max(1));
+        // 网格：仓库顶层用「模板行数 + 附加行数」；容器子件用父级模板里对应那一块
+        let (grid_rows, grid_cols) = if parent == stash_id {
+            let (r, c) = stash_grid_size(db_dir, &stash_tpl)?;
+            let bonus = raw
+                .pointer("/characters/pmc")
+                .map(stash_rows_bonus)
+                .unwrap_or(0);
+            (r + bonus, c)
+        } else {
+            let parent_tpl = items
+                .iter()
+                .find(|it| id_of(it).as_deref() == Some(parent.as_str()))
+                .and_then(|it| it.get("_tpl"))
+                .and_then(|v| v.as_str())
+                .ok_or("容器的模板缺失")?;
+            let idx = slot_grid_index(db_dir, parent_tpl, slot.as_deref())?;
+            grid_at(db_dir, parent_tpl, idx)?
+        };
         let mut occ: Vec<(i64, i64, i64, i64)> = Vec::new();
         for it in items.iter() {
-            if it.get("_id").and_then(|v| v.as_str()) == Some(id) {
+            if id_of(it).as_deref() == Some(id) {
                 continue;
             }
-            if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
+            if it.get("parentId").and_then(|v| v.as_str()) != Some(parent.as_str()) {
+                continue;
+            }
+            if it.get("slotId").and_then(|v| v.as_str()) != slot.as_deref() {
                 continue;
             }
             let (Some(loc), Some(t)) = (
@@ -1184,17 +1215,7 @@ pub(crate) fn move_item_in_stash(
             let r = is_vertical(loc);
             occ.push(if r { (ox, oy, oh, ow) } else { (ox, oy, ow, oh) });
         }
-        (stash_tpl, bw, bh, occ)
-    };
-
-    // 第二步：网格尺寸（读不到就拒绝，不猜）
-    let (rows, cols) = {
-        let (r, c) = stash_grid_size(db_dir, &stash_tpl)?;
-        let bonus = raw
-            .pointer("/characters/pmc")
-            .map(stash_rows_bonus)
-            .unwrap_or(0);
-        (r + bonus, c)
+        (grid_rows, grid_cols, bw, bh, occ)
     };
 
     let (w, h) = if rot { (h, w) } else { (w, h) };
@@ -1656,9 +1677,179 @@ pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64
     Ok((dim("cellsV", "CellsV"), dim("cellsH", "CellsH")))
 }
 
+/// 读某个容器模板第 `idx` 块网格的 (行, 列)。
+/// 胸挂这类多网格容器一格一块，仓库/箱子通常只有一块（idx=0）。
+fn grid_at(db_dir: &str, tpl: &str, idx: usize) -> Result<(i64, i64), String> {
+    let txt = fs::read_to_string(Path::new(db_dir).join("templates").join("items.json"))
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    let grids = v
+        .get(tpl)
+        .and_then(|it| it.pointer("/_props/Grids"))
+        .and_then(|g| g.as_array())
+        .ok_or("这个容器没有格子")?;
+    let g = grids
+        .get(idx)
+        .and_then(|g| g.get("_props"))
+        .ok_or("这个槽位没有格子")?;
+    let dim = |lower: &str, upper: &str| -> i64 {
+        g.get(lower)
+            .or_else(|| g.get(upper))
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0) as i64
+    };
+    let (rows, cols) = (dim("cellsV", "CellsV"), dim("cellsH", "CellsH"));
+    if rows <= 0 || cols <= 0 {
+        return Err("这个槽位的格子读不出来".into());
+    }
+    Ok((rows, cols))
+}
+
+/// 把存档里的 `slotId` 映射成网格序号：
+/// - 箱子/安全箱：`main`（或空）→ 第 0 块
+/// - 胸挂：`"1".."12"` → 第 N-1 块
+/// - 口袋容器：`pocket1..pocket4` → 第 N-1 块
+/// 只有一块网格的容器，任何槽位都退回首块（真实档里 slotId 写法不统一）。
+pub(crate) fn slot_grid_index(
+    db_dir: &str,
+    tpl: &str,
+    slot: Option<&str>,
+) -> Result<usize, String> {
+    let txt = fs::read_to_string(Path::new(db_dir).join("templates").join("items.json"))
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    let n = v
+        .get(tpl)
+        .and_then(|it| it.pointer("/_props/Grids"))
+        .and_then(|g| g.as_array())
+        .map(|g| g.len())
+        .unwrap_or(0);
+    if n == 0 {
+        return Err("这个容器没有格子".into());
+    }
+    if n == 1 {
+        return Ok(0);
+    }
+    let slot = slot.unwrap_or("");
+    // 仓库里的容器自己挂的是 "hideout"，它肚子里的东西挂 "main"；两者都指第一块格子
+    if slot.is_empty() || slot.eq_ignore_ascii_case("main") || slot.eq_ignore_ascii_case("hideout") {
+        return Ok(0);
+    }
+    let digits: String = slot
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    let idx = digits
+        .parse::<usize>()
+        .ok()
+        .and_then(|k| k.checked_sub(1))
+        .filter(|k| *k < n)
+        .ok_or_else(|| format!("这个槽位（{}）在编辑器里不支持移动", slot))?;
+    Ok(idx)
+}
+
+/// 打开一个容器：返回它的格子尺寸与里面所有子件（含坐标/旋转/发数）。
+/// `slot` 为空时按「第一块网格」返回；多网格容器（胸挂、口袋）必须指定槽位。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxView {
+    pub id: String,
+    pub name: String,
+    pub tpl: String,
+    pub slot: String,
+    pub cols: i64,
+    pub rows: i64,
+    /// 这个容器一共有几块网格（>1 时前端提示只能看指定槽位）
+    pub grids: i64,
+    pub items: Vec<StashItemRow>,
+}
+
+pub(crate) fn load_box(
+    app: &AppHandle,
+    id: &str,
+    container_id: &str,
+    slot: Option<&str>,
+) -> Result<BoxView, String> {
+    let dir = profiles_dir(app).ok_or("找不到存档目录")?;
+    if !is_safe_id(id) {
+        return Err("档案名不合法".into());
+    }
+    let path = Path::new(&dir).join(format!("{}.json", id));
+    let raw: Value = serde_json::from_str(&fs::read_to_string(&path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    let lang = crate::server::data_language(app, Some(&raw));
+    let names = locales_table(app, &lang);
+    let db = ItemsDb::load(app, names.as_ref());
+    let db_dir = database_dir(app).ok_or("找不到数据目录")?;
+    let items = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+        .ok_or("Inventory.items 缺失")?;
+    let box_item = items
+        .iter()
+        .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(container_id))
+        .ok_or("找不到这个容器")?;
+    let tpl = box_item
+        .get("_tpl")
+        .and_then(|v| v.as_str())
+        .ok_or("容器缺模板")?
+        .to_string();
+    // 容器**自己**的 slotId（仓库里是 "hideout"）说的是它挂在哪，
+    // 不是它肚子里的东西挂在哪（那些恒为 "main"）。所以缺省必须给 "main"，
+    // 否则拿 "hideout" 去过滤子件会一件都查不到（2026-12-04 真机踩到）。
+    let slot = slot.map(str::to_string).unwrap_or_else(|| "main".to_string());
+    let grids = {
+        let txt = fs::read_to_string(Path::new(&db_dir).join("templates").join("items.json"))
+            .map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+        v.get(&tpl)
+            .and_then(|it| it.pointer("/_props/Grids"))
+            .and_then(|g| g.as_array())
+            .map(|g| g.len() as i64)
+            .unwrap_or(0)
+    };
+    let idx = slot_grid_index(&db_dir, &tpl, Some(&slot))?;
+    let (rows, cols) = grid_at(&db_dir, &tpl, idx)?;
+    let mut out: Vec<StashItemRow> = items
+        .iter()
+        .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(container_id))
+        .filter(|it| {
+            it.get("slotId")
+                .and_then(|v| v.as_str())
+                .map(|s| s == slot.as_str())
+                .unwrap_or(true)
+        })
+        .filter_map(|it| {
+            Some(item_row(
+                it.get("_id")?.as_str()?,
+                it.get("_tpl")?.as_str()?,
+                Some(it),
+                &db,
+            ))
+        })
+        .collect();
+    // 子件按坐标排序，前端画格子时顺序稳定
+    out.sort_by_key(|r| (r.y, r.x));
+    Ok(BoxView {
+        id: container_id.to_string(),
+        name: item_row(
+            container_id,
+            &tpl,
+            Some(box_item),
+            &db,
+        )
+        .name,
+        tpl,
+        slot,
+        cols,
+        rows,
+        grids,
+        items: out,
+    })
+}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests {    use super::*;
 
     /// 前端发的是 camelCase（`{op:'addBuild', presetId}`），
     /// enum 光加 rename_all 不会重命名字段，必须 rename_all_fields —— 否则报

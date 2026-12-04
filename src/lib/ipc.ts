@@ -657,7 +657,22 @@ export const phxStash = {
   organize: (id: string, opts: PhxOrganizeOpts, dryRun: boolean): Promise<PhxOrganizeReport> =>
     invoke('stash_organize', { id, opts, dryRun }),
   /** 存档体检（只读）：列出游戏可能不认的地方，不写盘 */
-  checkup: (id: string): Promise<PhxCheckupReport> => invoke('stash_checkup', { id })
+  checkup: (id: string): Promise<PhxCheckupReport> => invoke('stash_checkup', { id }),
+  /** 打开一个容器：返回格子尺寸与子件（容器内移动的第一步） */
+  box: (id: string, containerId: string, slot?: string): Promise<PhxBoxView> =>
+    invoke('stash_box', { id, containerId, slot: slot ?? null })
+}
+
+/** 容器视图：格子尺寸 + 子件（子件的 x/y/rot 是它在该容器网格里的位置） */
+export interface PhxBoxView {
+  id: string
+  name: string
+  tpl: string
+  slot: string
+  cols: number
+  rows: number
+  grids: number
+  items: PhxStashItemRow[]
 }
 
 /** 物品图鉴：分类树 + 全量物品行（只读，服务端数据库直读） */

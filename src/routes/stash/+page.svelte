@@ -18,7 +18,8 @@
     type PhxStashItemRow,
     type PhxStashOp,
     type PhxOrganizeOpts,
-    type PhxOrganizeReport
+    type PhxOrganizeReport,
+    type PhxBoxView
   } from '$lib/ipc'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
@@ -103,6 +104,14 @@
   let fillAmmo = $state(true)
   /** 口袋格名：口袋模板的四个 1×1 格（pocket1..pocket4） */
   const POCKET_CELLS = ['pocket1', 'pocket2', 'pocket3', 'pocket4']
+  /** 打开中的容器（容器内物品移动）：格子尺寸与子件都来自后端 `stash_box` */
+  let boxView = $state<PhxBoxView | null>(null)
+  let boxBusy = $state(false)
+  /** 容器里被选中的子件 id（点物品 → 点空格 = 挪过去） */
+  let boxSel = $state('')
+/** 容器格子的下标数组。用真实下标，不能用 Array(n) 的元素（那是 empty，取出来会变 NaN） */
+const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys()] : [])
+  let boxErr = $state('')
   let rubles = $state(0)
   let dollars = $state(0)
   let euros = $state(0)
@@ -328,6 +337,60 @@
       if (reload) await loadAll(id)
     } finally {
       saving = false
+    }
+  }
+
+  /** —— 容器内移动（2026-12-04）：打开箱子换格子，不用先在游戏里拿出来 —— */
+  async function openBox(containerId: string): Promise<void> {
+    boxBusy = true
+    boxErr = ''
+    boxSel = ''
+    try {
+      // 仓库顶层的容器自己 slotId 是 "hideout"，它肚子里的东西才是 "main"；
+      // 把容器自身的槽位传下去会把子件全过滤掉，所以这里只传容器 id。
+      boxView = await phxStash.box(currentId, containerId)
+      playSound('pop')
+    } catch (e) {
+      boxView = null
+      boxErr = typeof e === 'string' && e ? e : t('stash.toast.failed')
+      playSound('alert')
+    } finally {
+      boxBusy = false
+    }
+  }
+
+  function closeBox(): void {
+    boxView = null
+    boxSel = ''
+    boxErr = ''
+  }
+
+  /** 点了容器里的某件：选中它，再点空格就是挪过去 */
+  function boxPick(id: string): void {
+    boxSel = boxSel === id ? '' : id
+    playSound('ui')
+  }
+
+  async function boxDrop(x: number, y: number): Promise<void> {
+    const v = boxView
+    if (!v || !boxSel || boxBusy) return
+    const it = v.items.find((i) => i.id === boxSel)
+    if (!it || (it.x === x && it.y === y)) return
+    boxBusy = true
+    boxErr = ''
+    try {
+      await phxStash.save(currentId, {
+        ops: [{ op: 'moveItem', id: it.id, x, y, rot: it.rot }]
+      })
+      playSound('pop')
+      await loadAll(currentId)
+      boxView = await phxStash.box(currentId, v.id, v.slot)
+      boxSel = ''
+    } catch (e) {
+      boxErr = typeof e === 'string' && e ? e : t('stash.toast.failed')
+      playSound('alert')
+    } finally {
+      boxBusy = false
     }
   }
 
@@ -880,6 +943,11 @@
                         {t('stash.aria.inspect')}
                       </button>
                     {/if}
+                    {#if selItem.isContainer}
+                      <button class="gsbtn" type="button" onclick={() => void openBox(selItem!.id)}>
+                        {t('stash.box.open')}
+                      </button>
+                    {/if}
                     <button class="gsbtn del" type="button" onclick={() => askRemove(selItem!.id)}>
                       {t('stash.aria.del')}
                     </button>
@@ -1247,6 +1315,58 @@
   {/if}
   </div>
 </div>
+
+{#if boxView}
+  <!-- 容器内移动：点里面的东西选中，再点空格就挪过去。遮罩用 button 过 a11y 门禁 -->
+  <button
+    class="box-mask"
+    type="button"
+    aria-label={t('stash.box.close')}
+    onclick={closeBox}
+  ></button>
+  <div class="box-card" role="dialog" aria-modal="true" aria-label={t('stash.box.title')}>
+    <div class="box-head">
+      <span class="box-name">{boxView.name}</span>
+      <span class="box-dim">{boxView.cols} × {boxView.rows}</span>
+      <button class="box-x" type="button" aria-label={t('stash.box.close')} onclick={closeBox}>×</button>
+    </div>
+    {#if boxView.grids > 1}
+      <div class="box-note">{t('stash.box.multi', { n: boxView.grids })}</div>
+    {/if}
+    <div
+      class="box-grid"
+      style="grid-template-columns:repeat({boxView.cols}, minmax(0, 1fr))"
+    >
+      {#each boxCells as cell (cell)}
+        <!-- 空格按钮：点它把选中的东西挪到这一格 -->
+        {@const cx = cell % boxView.cols}
+        {@const cy = Math.floor(cell / boxView.cols)}
+        <button
+          class="box-cell"
+          type="button"
+          aria-label={t('stash.box.cell', { x: cx + 1, y: cy + 1 })}
+          onclick={() => void boxDrop(cx, cy)}
+        ></button>
+      {/each}
+      {#each boxView.items as it (it.id)}
+        <button
+          class="box-item"
+          class:on={boxSel === it.id}
+          type="button"
+          style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
+          onclick={() => boxPick(it.id)}
+        >
+          <span class="box-iname">{shortOf(it.name)}</span>
+          {#if it.count > 1}<span class="box-num">×{it.count}</span>{/if}
+        </button>
+      {/each}
+    </div>
+    <div class="box-foot">
+      <span class="box-hint">{boxSel ? t('stash.box.hintPick') : t('stash.box.hintIdle')}</span>
+      {#if boxErr}<span class="box-err">{boxErr}</span>{/if}
+    </div>
+  </div>
+{/if}
 
 {#if orgOpen}
   <!-- 遮罩用 button：与抽屉同一交互语义，且天然可聚焦、可 Esc 关闭（a11y 硬门禁） -->
@@ -2798,4 +2918,100 @@
   .org-confirm span { font-size: 11.5px; color: var(--phx-text); line-height: 1.6; }
   .org-cbtns { display: flex; gap: 8px; }
   .org-cbtns .btn { flex: 1; }
+
+  /* —— 容器内移动（点物品选中、点空格挪过去）—— */
+  .box-mask {
+    position: fixed;
+    inset: 0;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.42);
+    cursor: default;
+    z-index: var(--phx-z-overlay);
+  }
+  .box-card {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: calc(var(--phx-z-overlay) + 1);
+    width: min(520px, 84vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--phx-surface-2);
+    border: 0.5px solid var(--phx-sep-strong);
+    border-radius: var(--phx-r-card);
+    box-shadow: var(--phx-shadow-win);
+    overflow: hidden;
+  }
+  .box-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 16px;
+    border-bottom: 0.5px solid var(--phx-sep);
+  }
+  .box-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--phx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .box-dim { font-family: var(--phx-font-mono); font-size: 11px; color: var(--phx-text-3); }
+  .box-x {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--phx-r-sm);
+    color: var(--phx-text-3);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .box-x:hover { color: var(--phx-text); background: var(--phx-surface); }
+  .box-note { padding: 8px 16px 0; font-size: 11px; color: var(--phx-warn); }
+  .box-grid {
+    display: grid;
+    gap: 4px;
+    padding: 12px 16px;
+    overflow-y: auto;
+  }
+  .box-cell {
+    aspect-ratio: 1;
+    min-height: 0;
+    border: 0.5px dashed var(--phx-sep);
+    border-radius: 4px;
+    background: var(--phx-surface);
+    padding: 0;
+    cursor: pointer;
+  }
+  .box-cell:hover { border-color: var(--phx-accent); background: var(--phx-accent-dim); }
+  .box-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 0;
+    padding: 4px;
+    border: 0.5px solid var(--phx-sep-strong);
+    border-radius: 6px;
+    background: var(--phx-surface-3);
+    color: var(--phx-text-2);
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .box-item.on { border-color: var(--phx-accent); box-shadow: inset 0 0 0 1px var(--phx-accent); }
+  .box-iname { font-size: 10px; line-height: 1.2; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .box-num { font-family: var(--phx-font-mono); font-size: 9px; color: var(--phx-text-3); }
+  .box-foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px 16px;
+    border-top: 0.5px solid var(--phx-sep);
+  }
+  .box-hint { flex: 1; font-size: 11px; color: var(--phx-text-3); }
+  .box-err { font-size: 11px; color: var(--phx-danger); }
 </style>

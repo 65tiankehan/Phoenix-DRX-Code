@@ -290,6 +290,17 @@ async fn stash_checkup(app: AppHandle, id: String) -> Result<checkup::CheckupRep
     checkup::checkup(&app, &id)
 }
 
+/// 打开一个容器：返回格子尺寸与子件（容器内物品移动的第一步，2026-12-04）
+#[tauri::command]
+async fn stash_box(
+    app: AppHandle,
+    id: String,
+    container_id: String,
+    slot: Option<String>,
+) -> Result<stash::BoxView, String> {
+    stash::load_box(&app, &id, &container_id, slot.as_deref())
+}
+
 // —— Scav 装备 / 口袋页（11-scav，与仓库同构，数据源换 characters.scav）——
 
 /// Scav 页全量数据（装备槽 / 口袋 / 口袋容器名）
@@ -693,8 +704,8 @@ pub fn run() {
             skills_load, skills_save,
             health_load, health_save,
             hideout_load, hideout_save,
-            stash_load, stash_save,
-            stash_organize,
+    stash_load, stash_save, stash_box,
+    stash_organize,
             stash_checkup,
             encyclopedia_catalog,
             scav_load, scav_save,
