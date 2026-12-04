@@ -115,6 +115,9 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   /** 容器内整理：正在算 / 上一次整理的结果提示 */
   let boxTidy = $state(false)
   let boxNote = $state('')
+  /** 拖拽态：正在拖的物品 id / 鼠标悬停的格子下标 */
+  let boxDrag = $state('')
+  let boxOver = $state(-1)
   let rubles = $state(0)
   let dollars = $state(0)
   let euros = $state(0)
@@ -396,6 +399,28 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   function boxPick(id: string): void {
     boxSel = boxSel === id ? '' : id
     playSound('ui')
+  }
+
+  /** 拖拽：按住物品拖到空格松手。用 pointer 事件而不是 HTML5 DnD ——
+   *  WebView2 里原生拖拽经常起不来（2026-12-04 真机试过，一动都不动）。
+   *  点选那条路保留：拖拽只是加速，键盘 / 触屏仍然能点。 */
+  function boxPointerDown(e: PointerEvent, id: string): void {
+    if (e.button !== 0) return
+    boxDrag = id
+    boxSel = id
+    boxOver = -1
+  }
+
+  function boxHover(cell: number): void {
+    if (boxDrag) boxOver = cell
+  }
+
+  async function boxPointerUp(): Promise<void> {
+    const cell = boxOver
+    boxDrag = ''
+    boxOver = -1
+    if (cell < 0 || !boxView) return
+    await boxDrop(cell % boxView.cols, Math.floor(cell / boxView.cols))
   }
 
   async function boxDrop(x: number, y: number): Promise<void> {
@@ -1351,7 +1376,14 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     aria-label={t('stash.box.close')}
     onclick={closeBox}
   ></button>
-  <div class="box-card" role="dialog" aria-modal="true" aria-label={t('stash.box.title')}>
+  <div
+    class="box-card"
+    role="dialog"
+    aria-modal="true"
+    aria-label={t('stash.box.title')}
+    tabindex="-1"
+    onpointerup={() => void boxPointerUp()}
+  >
     <div class="box-head">
       <span class="box-name">{boxView.name}</span>
       <span class="box-dim">{boxView.cols} × {boxView.rows}</span>
@@ -1371,23 +1403,27 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       style="grid-template-columns:repeat({boxView.cols}, minmax(0, 1fr))"
     >
       {#each boxCells as cell (cell)}
-        <!-- 空格按钮：点它把选中的东西挪到这一格 -->
+        <!-- 空格按钮：点它把选中的东西挪到这一格；也接拖拽落点 -->
         {@const cx = cell % boxView.cols}
         {@const cy = Math.floor(cell / boxView.cols)}
         <button
           class="box-cell"
+          class:over={boxOver === cell}
           type="button"
           aria-label={t('stash.box.cell', { x: cx + 1, y: cy + 1 })}
           onclick={() => void boxDrop(cx, cy)}
+          onpointerenter={() => boxHover(cell)}
         ></button>
       {/each}
       {#each boxView.items as it (it.id)}
         <button
           class="box-item"
           class:on={boxSel === it.id}
+          class:dragging={boxDrag === it.id}
           type="button"
           style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
           onclick={() => boxPick(it.id)}
+          onpointerdown={(e) => boxPointerDown(e, it.id)}
         >
           <span class="box-iname">{shortOf(it.name)}</span>
           {#if it.count > 1}<span class="box-num">×{it.count}</span>{/if}
@@ -3002,6 +3038,12 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   .box-tidy:hover:not(:disabled) { color: var(--phx-text); border-color: var(--phx-accent); }
   .box-tidy:disabled { opacity: 0.45; cursor: default; }
   .box-note { font-size: 11.5px; color: var(--phx-green); }
+  .box-item { cursor: grab; }
+  .box-item.dragging { opacity: 0.4; cursor: grabbing; }
+  .box-cell.over {
+    border-color: var(--phx-accent);
+    background: color-mix(in srgb, var(--phx-accent) 20%, transparent);
+  }
   .box-x {
     flex: none;
     width: 24px;
