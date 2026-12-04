@@ -711,6 +711,47 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     void runOps([{ op: 'setBonusRows', count: v }], false)
   }
 
+  /** 自绘右键菜单：把习惯动作放到右键上（原生右键菜单全站禁用，见视觉基线） */
+  let ctxMenu = $state<{ x: number; y: number; id: string; container: boolean; weapon: boolean } | null>(null)
+
+  function openItemMenu(ev: MouseEvent, it: { id: string; isContainer: boolean; isWeapon: boolean }): void {
+    ev.preventDefault()
+    selId = it.id
+    const w = 188
+    const h = it.isContainer ? 116 : 88
+    ctxMenu = {
+      x: Math.min(ev.clientX, window.innerWidth - w - 8),
+      y: Math.min(ev.clientY, window.innerHeight - h - 8),
+      id: it.id,
+      container: it.isContainer,
+      weapon: it.isWeapon,
+    }
+  }
+
+  function closeItemMenu(): void {
+    ctxMenu = null
+  }
+
+  function ctxOpenBox(): void {
+    const id = ctxMenu?.id
+    closeItemMenu()
+    if (id) void openBox(id)
+  }
+
+  function ctxInspect(): void {
+    const id = ctxMenu?.id
+    closeItemMenu()
+    if (!id) return
+    playSound('pop')
+    goto(resolve(`/inspect?id=${id}`))
+  }
+
+  function ctxRemove(): void {
+    const id = ctxMenu?.id
+    closeItemMenu()
+    if (id) askRemove(id)
+  }
+
   function askRemove(id: string): void {
     playSound('alert')
     dlgKind = 'one'
@@ -1032,6 +1073,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                       onpointerdown={(ev) => startDrag(ev, it)}
                       onpointermove={moveDrag}
                       onpointerup={(ev) => endDrag(ev, it)}
+                      ondblclick={() => it.isContainer && void openBox(it.id)}
+                      oncontextmenu={(ev) => openItemMenu(ev, it)}
                     >
                       <PhxItemIcon tpl={it.tpl} name={it.name} size={it.w * it.h > 1 ? 'lg' : 'md'} square />
                       <span class="gname" class:wide={it.w * it.h > 1}>
@@ -1401,10 +1444,9 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     <!-- 空格层与物品层分开：两层用同一套轨道，空格才能按序号对齐。
          混在一个网格里时，物品先占了显式格子，空格会被自动排到剩下的位置，
          结果是「第 1 列第 1 行」的按钮其实画在第 8 列（2026-12-05 真机抓到的错位）。 -->
-    <div class="box-stage">
+    <div class="box-stage" style="--cols:{boxView.cols};--rows:{boxView.rows}">
       <div
         class="box-cells"
-        style="grid-template-columns:repeat({boxView.cols}, var(--box-cell));grid-template-rows:repeat({boxView.rows}, var(--box-cell))"
       >
         {#each boxCells as cell (cell)}
           <!-- 空格按钮：点它把选中的东西挪到这一格；也接拖拽落点 -->
@@ -1422,7 +1464,6 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       </div>
       <div
         class="box-items"
-        style="grid-template-columns:repeat({boxView.cols}, var(--box-cell));grid-template-rows:repeat({boxView.rows}, var(--box-cell))"
       >
         {#each boxView.items as it (it.id)}
           <button
@@ -1686,6 +1727,29 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       {/if}
     </div>
   </aside>
+{/if}
+
+{#if ctxMenu}
+  <!-- 自绘右键菜单：遮罩吃掉外部点击，Esc 由 svelte:window 处理 -->
+  <button
+    class="ctxm-mask"
+    type="button"
+    aria-label={t('stash.box.close')}
+    onclick={closeItemMenu}
+    oncontextmenu={(e) => {
+      e.preventDefault()
+      closeItemMenu()
+    }}
+  ></button>
+  <div class="ctxm" role="menu" tabindex="-1" style="left:{ctxMenu.x}px;top:{ctxMenu.y}px">
+    {#if ctxMenu.container}
+      <button class="ctxm-row" role="menuitem" type="button" onclick={ctxOpenBox}>{t('stash.box.open')}</button>
+    {/if}
+    {#if ctxMenu.weapon}
+      <button class="ctxm-row" role="menuitem" type="button" onclick={ctxInspect}>{t('stash.aria.inspect')}</button>
+    {/if}
+    <button class="ctxm-row danger" role="menuitem" type="button" onclick={ctxRemove}>{t('stash.aria.del')}</button>
+  </div>
 {/if}
 
 <PhxDialog
@@ -3015,7 +3079,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     top: 50%;
     transform: translate(-50%, -50%);
     z-index: calc(var(--phx-z-overlay) + 1);
-    width: min(520px, 84vw);
+    width: min(560px, 92vw);
     max-height: 80vh;
     display: flex;
     flex-direction: column;
@@ -3071,22 +3135,27 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
   .box-x:hover { color: var(--phx-text); background: var(--phx-surface); }
   .box-note { padding: 8px 16px 0; font-size: 11px; color: var(--phx-warn); }
-  /* 空格层与物品层叠在同一个舞台上，用同一套轨道尺寸，位置才对得上 */
+  /* 空格层与物品层叠在同一个舞台上，用同一套轨道尺寸，位置才对得上。
+     格子边长由容器宽度算出（cqw），所以永远是正方形，且撑满卡片宽度。 */
   .box-stage {
-    --box-cell: 44px;
     position: relative;
-    padding: 12px 16px;
-    overflow-y: auto;
+    width: 100%;
+    margin: 14px 16px;
+    container-type: inline-size;
+    --cell: min(calc((100cqw - (var(--cols) - 1) * 4px) / var(--cols)), 56px);
   }
   .box-cells,
   .box-items {
     display: grid;
     gap: 4px;
+    justify-content: center;
+    grid-template-columns: repeat(var(--cols), var(--cell));
+    grid-template-rows: repeat(var(--rows), var(--cell));
   }
   .box-cells { position: relative; z-index: 0; }
   .box-items {
     position: absolute;
-    inset: 12px 16px;
+    inset: 0;
     z-index: 1;
     pointer-events: none;
   }
@@ -3129,4 +3198,38 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
   .box-hint { flex: 1; font-size: 11px; color: var(--phx-text-3); }
   .box-err { font-size: 11px; color: var(--phx-danger); }
+  /* 自绘右键菜单 */
+  .ctxm-mask {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--phx-z-overlay) + 2);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: default;
+  }
+  .ctxm {
+    position: fixed;
+    z-index: calc(var(--phx-z-overlay) + 3);
+    min-width: 188px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    background: var(--phx-surface-2);
+    border: 0.5px solid var(--phx-sep-strong);
+    border-radius: 8px;
+    box-shadow: var(--phx-shadow-win);
+  }
+  .ctxm-row {
+    text-align: left;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--phx-text);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .ctxm-row:hover { background: var(--phx-surface-3); }
+  .ctxm-row.danger { color: var(--phx-danger); }
 </style>
