@@ -241,15 +241,22 @@ pub fn checkup(app: &AppHandle, id: &str) -> Result<CheckupReport, String> {
     // ① 仓库自己也有网格，不能当成「箱子」去检查它的孩子，否则顶层每把枪都会被报成「枪在箱子里」；
     // ② 胸挂 / 防弹衣 / 头盔 / 口袋的槽位是模板 `Slots[]._name`（`Soft_armor_front`、`Groin`…）
     //    或多网格的数字槽，语义与箱子的 main/cartridges 完全不同，这一版先不碰它们。
-    let equipment_ids: HashSet<String> = inv
-        .get("equipment")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|it| it.get("_id").and_then(|x| x.as_str()).map(|t| t.to_string()))
-                .collect()
-        })
-        .unwrap_or_default();
+    // `Inventory.equipment` 是**一个字符串 id**（装备根件的 id），不是数组 —— 真档实测。
+    // 装备根件的直接子件（Pockets / Backpack / TacticalVest / SecuredContainer …）才是穿戴件。
+    let equipment_ids: HashSet<String> = {
+        let mut set: HashSet<String> = HashSet::new();
+        if let Some(root_id) = inv.get("equipment").and_then(|v| v.as_str()) {
+            set.insert(root_id.to_string());
+            for it in &items {
+                if it.get("parentId").and_then(|v| v.as_str()) == Some(root_id) {
+                    if let Some(id) = it.get("_id").and_then(|v| v.as_str()) {
+                        set.insert(id.to_string());
+                    }
+                }
+            }
+        }
+        set
+    };
 
     for it in &items {
         let ptpl = s(it, "_tpl");

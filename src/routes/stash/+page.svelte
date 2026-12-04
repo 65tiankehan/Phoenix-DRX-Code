@@ -354,6 +354,7 @@
   let orgCreate = $state(false)
   let orgMerge = $state(false)
   let orgRepack = $state(false)
+  let orgSecure = $state(false)
   let orgBoxSel = $state<string[]>(['ammo', 'money', 'grenade', 'meds'])
 
   /** 预览态：只在「算过但没写盘」时把计划叠到格子上；改任何选项都会清掉 */
@@ -377,7 +378,8 @@
     boxes: orgBoxSel,
     createBoxes: orgCreate,
     mergeStacks: orgMerge,
-    repack: orgRepack
+    repack: orgRepack,
+    scopeSecure: orgSecure
   })
 
   function toggleBox(key: string): void {
@@ -412,6 +414,7 @@
       if (typeof p.createBoxes === 'boolean') orgCreate = p.createBoxes
       if (typeof p.mergeStacks === 'boolean') orgMerge = p.mergeStacks
       if (typeof p.repack === 'boolean') orgRepack = p.repack
+      if (typeof p.scopeSecure === 'boolean') orgSecure = p.scopeSecure
       if (Array.isArray(p.boxes)) orgBoxSel = p.boxes.filter((k) => ORG_BOXES.includes(k as (typeof ORG_BOXES)[number]))
       playSound('ui')
       orgDry = null
@@ -1249,6 +1252,14 @@
 
       <div class="org-sec">
         <div class="org-head-row">
+          <span class="org-st">{t('stash.org.scope')}</span>
+          <PhxSwitch bind:checked={orgSecure} label={t('stash.org.scope.secure')} />
+        </div>
+        <div class="org-next">{t('stash.org.scope.hint')}</div>
+      </div>
+
+      <div class="org-sec">
+        <div class="org-head-row">
           <span class="org-st">{t('stash.org.collect')}</span>
           <PhxSwitch bind:checked={orgCollect} label={t('stash.org.collect')} />
         </div>
@@ -1307,6 +1318,9 @@
           <div class="org-report">
             {t('stash.org.report.more', { a: orgDry.collected, b: orgDry.created, c: orgDry.merged })}
           </div>
+        {/if}
+        {#if orgDry.secureMoved}
+          <div class="org-report">{t('stash.org.report.secure', { n: orgDry.secureMoved })}</div>
         {/if}
         {#if orgDry.overflow}
           <div class="org-warn">{t('stash.org.overflow', { n: orgDry.overflow })}</div>

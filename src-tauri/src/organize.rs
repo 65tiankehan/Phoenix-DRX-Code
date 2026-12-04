@@ -44,6 +44,8 @@ pub struct OrganizeOpts {
     pub merge_stacks: bool,
     /// 已装箱的东西也重排（默认关：只填空位，不动玩家摆好的箱内布局）
     pub repack: bool,
+    /// 整理范围：安全箱内部（`Inventory.equipment` 里 `slotId = SecuredContainer` 的那件）
+    pub scope_secure: bool,
 }
 
 impl Default for OrganizeOpts {
@@ -59,6 +61,7 @@ impl Default for OrganizeOpts {
             create_boxes: false,
             merge_stacks: false,
             repack: false,
+            scope_secure: false,
         }
     }
 }
@@ -103,6 +106,8 @@ pub struct OrganizeReport {
     pub merged: i64,
     /// 被收进箱子的物品 id（前端必须在格子上标出来，否则玩家看不到「哪些会被收走」）
     pub collected_ids: Vec<String>,
+    /// 安全箱内重排的件数（范围勾了安全箱才有值；不影响仓库那套报告）
+    pub secure_moved: i64,
     /// 写盘前自动备份的绝对路径；前端「撤回这次整理」直接拿它回档
     pub backup: Option<String>,
     pub warnings: Vec<String>,
@@ -128,6 +133,25 @@ impl Cell {
         } else {
             (self.w, self.h)
         }
+    }
+}
+
+/// 排序口径（仓库与安全箱共用，避免两处各写一套导致同一次整理出现两种顺序）
+fn compare_cells(a: &Cell, b: &Cell, strategy: &str) -> std::cmp::Ordering {
+    match strategy {
+        "keep" => (a.y, a.x).cmp(&(b.y, b.x)),
+        "size" => (a.w * a.h)
+            .cmp(&(b.w * b.h))
+            .reverse()
+            .then(a.w.max(a.h).cmp(&b.w.max(b.h)).reverse())
+            .then(a.name.cmp(&b.name)),
+        "name" => a.name.cmp(&b.name),
+        // 默认品类分组：先按图鉴品类序，再大件优先，再名称
+        _ => a
+            .cat
+            .cmp(&b.cat)
+            .then((a.w * a.h).cmp(&(b.w * b.h)).reverse())
+            .then(a.name.cmp(&b.name)),
     }
 }
 
@@ -273,29 +297,7 @@ pub fn organize(
     }
 
     // 排序
-    movable.sort_by(|&a, &b| {
-        let ca = &cells[a];
-        let cb = &cells[b];
-        match opts.strategy.as_str() {
-            "keep" => (ca.y, ca.x).cmp(&(cb.y, cb.x)),
-            "size" => {
-                let (wa, ha) = ca.size(ca.rot);
-                let (wb, hb) = cb.size(cb.rot);
-                (wa * ha)
-                    .cmp(&(wb * hb))
-                    .reverse()
-                    .then(wa.max(ha).cmp(&wb.max(hb)).reverse())
-                    .then(ca.name.cmp(&cb.name))
-            }
-            "name" => ca.name.cmp(&cb.name),
-            // 默认品类分组：先按图鉴品类序，再大件优先，再名称
-            _ => ca
-                .cat
-                .cmp(&cb.cat)
-                .then((ca.w * ca.h).cmp(&(cb.w * cb.h)).reverse())
-                .then(ca.name.cmp(&cb.name)),
-        }
-    });
+    movable.sort_by(|&a, &b| compare_cells(&cells[a], &cells[b], &opts.strategy));
 
     // 落位：按角起步，逐行逐列试；不行再试旋转
     let top = pad_top;
@@ -412,9 +414,28 @@ pub fn organize(
         ));
     }
 
-    // 只要有任何一种改动（重排 / 归箱 / 补建 / 合并）就要落盘。
+    // 范围：安全箱内部。单网格容器，语义等同「换个 parent 跑同一套排布器」，
+    // 所以直接复用 Cell / 排序 / fits / mark / remember，不另立一套规则。
+    if opts.scope_secure {
+        let (sm, so) = organize_secure(&mut raw, &meta, &db, &cats, opts)?;
+        report.secure_moved = sm;
+        report.overflow += so;
+        if so > 0 {
+            report
+                .warnings
+                .push(format!("安全箱里有 {} 件排不下，留在原位", so));
+        }
+    }
+
+    // 只要有任何一种改动（重排 / 归箱 / 补建 / 合并 / 安全箱）就要落盘。
     // 只写 `moved > 0` 会让「只勾归箱、刚好没有别的要挪」变成假开关（2026-12-02 自查抓到）
-    if !dry_run && (report.moved > 0 || report.collected > 0 || report.created > 0 || report.merged > 0) {
+    if !dry_run
+        && (report.moved > 0
+            || report.collected > 0
+            || report.created > 0
+            || report.merged > 0
+            || report.secure_moved > 0)
+    {
         let backup_path = backup_before_write(app, &path)?;
         let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
         fs::write(&path, out).map_err(|e| e.to_string())?;
@@ -570,11 +591,127 @@ fn collect_into_boxes(
     Ok((moved, taken))
 }
 
-/// 读仓库顶层物品（`parentId == stash`），位置取 `location.x/y/r`。
-/// 模板缺失的（多半是 mod 物品）跳过并计数：尺寸未知就排，等于拿猜的尺寸去排真仓库。
+/// 找安全箱（`(容器 id, 容器模板)`）。
+///
+/// 真档实测：`Inventory.equipment` 只是**装备根件的 id 字符串**，
+/// 安全箱是它的直接子件、用 `slotId = SecuredContainer` 认。
+/// 2026-12-04 曾按「数组」去读，结果永远返回 None，安全箱范围成了假开关。
+fn secure_container(raw: &Value) -> Option<(String, String)> {
+    let items = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())?;
+    let root_id = raw
+        .pointer("/characters/pmc/Inventory/equipment")
+        .and_then(|v| v.as_str())?;
+    let box_it = items.iter().find(|it| {
+        it.get("parentId").and_then(|v| v.as_str()) == Some(root_id)
+            && it.get("slotId").and_then(|s| s.as_str()) == Some("SecuredContainer")
+    })?;
+    Some((
+        box_it.get("_id").and_then(|v| v.as_str())?.to_string(),
+        box_it.get("_tpl").and_then(|v| v.as_str())?.to_string(),
+    ))
+}
+
+/// 整理安全箱内部（`Inventory.equipment` 里 `slotId = SecuredContainer` 的那件）。
+///
+/// 安全箱是**单网格**容器，语义与箱子一致，所以不另立规则：读子件 → 排序 → 按角落位，
+/// 只是坐标系换成它自己的 `cellsH × cellsV`。返回（移动件数，排不下件数）。
+fn organize_secure(
+    raw: &mut Value,
+    meta: &TplMeta,
+    db: &ItemsDb,
+    cats: &HashMap<String, (usize, usize)>,
+    opts: &OrganizeOpts,
+) -> Result<(i64, i64), String> {
+    // 先只读地把「容器 id / 模板」取成独立 String，避免后面写 raw 时撞借用
+    let Some((cid, ctpl)) = secure_container(raw) else {
+        return Ok((0, 0));
+    };
+    // 没有网格（模板缺失或不是常规安全箱）就不碰
+    let Some((cols, rows)) = meta.grid_of(&ctpl) else {
+        return Ok((0, 0));
+    };
+
+    let (cells, _missing) = read_cells(raw, &cid, db, cats);
+    if cells.is_empty() {
+        return Ok((0, 0));
+    }
+
+    let mut grid = vec![false; (cols * rows) as usize];
+    for c in &cells {
+        let (w, h) = c.size(c.rot);
+        mark(&mut grid, cols, rows, c.x, c.y, w, h, true);
+    }
+
+    let keep_rows = opts.keep_rows.clamp(0, rows);
+    let pad_top = opts.pad_top.clamp(0, rows);
+    let pad_bottom = opts.pad_bottom.clamp(0, rows - pad_top);
+
+    let mut movable: Vec<usize> = Vec::new();
+    for (i, c) in cells.iter().enumerate() {
+        if c.y < keep_rows {
+            continue;
+        }
+        let (w, h) = c.size(c.rot);
+        mark(&mut grid, cols, rows, c.x, c.y, w, h, false);
+        movable.push(i);
+    }
+    movable.sort_by(|&a, &b| compare_cells(&cells[a], &cells[b], &opts.strategy));
+
+    let top = pad_top;
+    let bottom = rows - pad_bottom;
+    let row_iter: Vec<i64> = if opts.corner.starts_with('b') {
+        (top..bottom).rev().collect()
+    } else {
+        (top..bottom).collect()
+    };
+    let right = opts.corner.ends_with('r');
+
+    let mut moved = 0i64;
+    let mut overflow = 0i64;
+    for &i in &movable {
+        let c = &cells[i];
+        let mut done = false;
+        for &y in &row_iter {
+            if done {
+                break;
+            }
+            for k in 0..cols {
+                let x = if right { cols - 1 - k } else { k };
+                for rot in [c.rot, !c.rot] {
+                    let (w, h) = c.size(rot);
+                    if fits(&grid, cols, rows, x, y, w, h) {
+                        mark(&mut grid, cols, rows, x, y, w, h, true);
+                        if x != c.x || y != c.y || rot != c.rot {
+                            remember(raw, &c.id, x, y, rot)?;
+                            moved += 1;
+                        }
+                        done = true;
+                        break;
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+        }
+        if !done {
+            // 排不下：留原位并把原格重新占住
+            let (w, h) = c.size(c.rot);
+            mark(&mut grid, cols, rows, c.x, c.y, w, h, true);
+            overflow += 1;
+        }
+    }
+    Ok((moved, overflow))
+}
+
+/// 读某个网格容器里的直接子件（`parentId == parent_id`），位置取 `location.x/y/r`。
+/// 仓库顶层与安全箱都走这一条；模板缺失的（多半是 mod 物品）跳过并计数：
+/// 尺寸未知就排，等于拿猜的尺寸去排真仓库。
 fn read_cells(
     raw: &Value,
-    stash_id: &str,
+    parent_id: &str,
     db: &ItemsDb,
     cats: &HashMap<String, (usize, usize)>,
 ) -> (Vec<Cell>, i64) {
@@ -587,7 +724,7 @@ fn read_cells(
         return (cells, missing);
     };
     for it in arr {
-        if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
+        if it.get("parentId").and_then(|v| v.as_str()) != Some(parent_id) {
             continue;
         }
         let Some(idv) = it.get("_id").and_then(|v| v.as_str()) else {
@@ -853,6 +990,39 @@ fn category_orders(db_dir: &str) -> HashMap<String, (usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secure_container_reads_equipment_as_id_string() {
+        // 真档形状：equipment 是装备根件的 id 字符串，安全箱是它的直接子件
+        let raw = serde_json::json!({
+            "characters": { "pmc": { "Inventory": {
+                "equipment": "root1",
+                "items": [
+                    { "_id": "root1", "_tpl": "55d7217a4bdc2d86028b456d" },
+                    { "_id": "sc1", "_tpl": "544a11ac4bdc2d470e8b456a",
+                      "parentId": "root1", "slotId": "SecuredContainer" },
+                    { "_id": "a", "_tpl": "x", "parentId": "sc1", "slotId": "main" }
+                ]
+            } } }
+        });
+        let got = secure_container(&raw);
+        assert_eq!(
+            got,
+            Some(("sc1".to_string(), "544a11ac4bdc2d470e8b456a".to_string()))
+        );
+    }
+
+    #[test]
+    fn secure_container_absent_when_equipment_is_array() {
+        // 旧实现的错误假设（把 equipment 当数组）必须不再命中，防止假开关回归
+        let raw = serde_json::json!({
+            "characters": { "pmc": { "Inventory": {
+                "equipment": [ { "_id": "sc1", "_tpl": "t", "slotId": "SecuredContainer" } ],
+                "items": []
+            } } }
+        });
+        assert!(secure_container(&raw).is_none());
+    }
 
     #[test]
     fn largest_free_rect_finds_open_area() {

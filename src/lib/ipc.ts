@@ -570,6 +570,8 @@ export interface PhxOrganizeOpts {
   mergeStacks: boolean
   /** 已装箱的东西也重排（默认关：只填空位，不动玩家摆好的箱内布局） */
   repack: boolean
+  /** 整理范围：安全箱内部（默认关；打开才会碰安全箱） */
+  scopeSecure: boolean
 }
 
 export interface PhxOrganizeMove {
@@ -601,6 +603,8 @@ export interface PhxOrganizeReport {
   merged: number
   /** 被收进箱子的物品 id（格子上标「箱」用） */
   collectedIds: string[]
+  /** 安全箱内重排件数（范围勾了安全箱才有值） */
+  secureMoved: number
   /** 写盘前的自动备份绝对路径；`null` 表示这次没写盘 */
   backup: string | null
   warnings: string[]
