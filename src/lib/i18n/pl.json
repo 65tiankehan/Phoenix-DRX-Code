@@ -972,6 +972,10 @@
   "settings.checkup.summary": "{items} przedmiotów · {boxes} pojemników · {bad} krytycznych · {soft} uwag",
   "settings.checkup.clean": "Nie znaleziono problemów, zapis jest czysty.",
   "settings.checkup.note": "Raport tylko do odczytu, zapis nie jest zmieniany.",
+  "checkup.auto.title": "Sprawdzenie zapisu",
+  "checkup.auto.text": "Sprawdzone przy otwarciu. Może zepsuć grę: {n}. Nieprawidłowości: {m}. Zobaczyć?",
+  "checkup.auto.view": "Zobacz raport",
+  "checkup.auto.later": "Nie teraz",
   "settings.checkup.close": "Zamknij"
 }
 

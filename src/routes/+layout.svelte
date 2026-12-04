@@ -14,6 +14,12 @@
   import Onboarding from '$lib/components/Onboarding.svelte'
   import { phxApp, phxAnnouncement, phxUpdate, PHX_UPDATE_EVENT } from '$lib/ipc'
   import type { PhxUpdateStatus } from '$lib/ipc'
+  import { phxProfile, phxStash } from '$lib/ipc'
+  import type { PhxCheckupReport } from '$lib/ipc'
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { navIntent } from '$lib/nav'
+  import PhxDialog from '$lib/components/PhxDialog.svelte'
   import { seedAnnouncements } from '$lib/announcements.svelte'
   import { initSync } from '$lib/sync.svelte'
   import { markVisit } from '$lib/recent.svelte'
@@ -71,7 +77,60 @@
     if (!bare && !isThin) untrack(() => markVisit(path))
   })
 
-  /* 首启编排：Splash（首启 full ~2.9s / 回访 short ~1.5s）→ 引导页（仅首次） */
+  /** 体检自动提示：打开/切换档案时静默跑一次，只有「会影响游戏」才弹。
+   *  不天天骚扰：同一个档案同一份结果只提示一次（记在 localStorage 的 tuple 里），
+   *  结果变了（比如改档后又坏了）会重新提示。 */
+  let ckAuto = $state<PhxCheckupReport | null>(null)
+  let ckBusy = $state(false)
+  const CK_KEY = 'phx.checkup.seen'
+
+  function ckSeenKey(id: string): string {
+    return `${CK_KEY}.${id}`
+  }
+
+  async function autoCheckup(): Promise<void> {
+    if (ckBusy || ckAuto) return
+    ckBusy = true
+    try {
+      const id = await phxProfile.current()
+      if (!id) return
+      const rep = await phxStash.checkup(id)
+      if (rep.errors <= 0) return
+      const tuple = `${rep.errors}:${rep.warns}`
+      try {
+        if (localStorage.getItem(ckSeenKey(id)) === tuple) return
+      } catch {
+        /* 隐私模式读不到就照常提示 */
+      }
+      ckAuto = rep
+    } catch {
+      /* 体检失败不打扰用户：设置页里还能手动跑 */
+    } finally {
+      ckBusy = false
+    }
+  }
+
+  function ckLater(): void {
+    const rep = ckAuto
+    ckAuto = null
+    if (!rep) return
+    void phxProfile.current().then((id) => {
+      if (!id) return
+      try {
+        localStorage.setItem(ckSeenKey(id), `${rep.errors}:${rep.warns}`)
+      } catch {
+        /* 记不住就下次再提示 */
+      }
+    })
+  }
+
+  function ckGoReport(): void {
+    ckAuto = null
+    navIntent.checkup = true
+    void goto(resolve('/settings'))
+  }
+
+  /** 首启编排：Splash（首启 full ~2.9s / 回访 short ~1.5s）→ 引导页（仅首次） */
   let splashMode = $state<'' | 'full' | 'short'>('')
   let onboardVisible = $state(false)
 
@@ -110,8 +169,15 @@
     }).then((fn) => {
       unlistenUpdate = fn
     })
+    // 体检自动入口：打开档案就跑一次（不阻塞界面），切档案时重跑
+    void autoCheckup()
+    let unlistenSwitch: (() => void) | null = null
+    void listen('tray:profile-switched', () => void autoCheckup()).then((fn) => {
+      unlistenSwitch = fn
+    })
     return () => {
       unlistenUpdate?.()
+      unlistenSwitch?.()
     }
   })
 
@@ -143,7 +209,18 @@
     <ToastHost />
     <PhxAnnouncements />
     <PhxCommandPalette />
-
+    <!-- 体检自动提示：只在「会影响游戏」时出现，同一个结果只提示一次 -->
+    {#if ckAuto}
+      <PhxDialog
+        open={true}
+        heading={t('checkup.auto.title')}
+        text={t('checkup.auto.text', { n: ckAuto.errors, m: ckAuto.warns })}
+        confirmText={t('checkup.auto.view')}
+        cancelText={t('checkup.auto.later')}
+        onconfirm={ckGoReport}
+        oncancel={ckLater}
+      />
+    {/if}
     {#if splashMode}
       <Splash short={splashMode === 'short'} onDone={() => void splashDone()} />
     {:else if onboardVisible}

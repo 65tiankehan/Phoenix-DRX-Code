@@ -972,5 +972,9 @@
   "settings.checkup.summary": "{items} Objekte · {boxes} Behälter · {bad} kritisch · {soft} auffällig",
   "settings.checkup.clean": "Keine Probleme gefunden, der Spielstand ist sauber.",
   "settings.checkup.note": "Nur-Lese-Bericht, der Spielstand wird nicht verändert.",
+  "checkup.auto.title": "Spielstand prüfen",
+  "checkup.auto.text": "Beim Öffnen geprüft. Kann das Spiel brechen: {n}. Unregelmäßig: {m}. Ansehen?",
+  "checkup.auto.view": "Bericht ansehen",
+  "checkup.auto.later": "Später",
   "settings.checkup.close": "Schließen"
 }

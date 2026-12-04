@@ -972,5 +972,9 @@
   "settings.checkup.summary": "{items} itens · {boxes} contêineres · {bad} críticos · {soft} avisos",
   "settings.checkup.clean": "Nenhum problema encontrado, o save está limpo.",
   "settings.checkup.note": "Relatório somente leitura, o save não é alterado.",
+  "checkup.auto.title": "Verificação do save",
+  "checkup.auto.text": "Verificado ao abrir. Pode quebrar o jogo: {n}. Irregulares: {m}. Ver?",
+  "checkup.auto.view": "Ver relatório",
+  "checkup.auto.later": "Agora não",
   "settings.checkup.close": "Fechar"
 }

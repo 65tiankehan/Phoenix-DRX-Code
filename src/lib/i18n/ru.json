@@ -972,5 +972,9 @@
   "settings.checkup.summary": "Предметов: {items} · контейнеров: {boxes} · критичных: {bad} · замечаний: {soft}",
   "settings.checkup.clean": "Проблем не найдено, сохранение в порядке.",
   "settings.checkup.note": "Отчёт только для чтения, сохранение не изменяется.",
+  "checkup.auto.title": "Проверка сохранения",
+  "checkup.auto.text": "Проверено при открытии. Может сломать игру: {n}. Несоответствий: {m}. Посмотреть?",
+  "checkup.auto.view": "Открыть отчёт",
+  "checkup.auto.later": "Не сейчас",
   "settings.checkup.close": "Закрыть"
 }

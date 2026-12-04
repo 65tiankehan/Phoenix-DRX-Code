@@ -972,5 +972,9 @@
   "settings.checkup.summary": "{items} eşya · {boxes} kap · {bad} kritik · {soft} uyarı",
   "settings.checkup.clean": "Sorun bulunamadı, kayıt temiz.",
   "settings.checkup.note": "Salt okunur rapor, kayıt değiştirilmez.",
+  "checkup.auto.title": "Kayıt kontrolü",
+  "checkup.auto.text": "Açarken kontrol edildi. Oyunu bozabilir: {n}. Düzensizlik: {m}. Görmek ister misin?",
+  "checkup.auto.view": "Raporu gör",
+  "checkup.auto.later": "Şimdi değil",
   "settings.checkup.close": "Kapat"
 }

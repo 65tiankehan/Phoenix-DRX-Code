@@ -972,5 +972,9 @@
   "settings.checkup.summary": "共 {items} 件物品 · {boxes} 个容器 · {bad} 处会影响游戏 · {soft} 处不规范",
   "settings.checkup.clean": "没有发现问题，这份存档是干净的。",
   "settings.checkup.note": "只读报告，不会改动存档。",
+  "checkup.auto.title": "存档体检",
+  "checkup.auto.text": "打开时顺手查了一遍：会影响游戏 {n} 处，不规范 {m} 处。要不要看看？",
+  "checkup.auto.view": "查看报告",
+  "checkup.auto.later": "先不管",
   "settings.checkup.close": "关闭"
 }

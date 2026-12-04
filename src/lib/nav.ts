@@ -120,4 +120,7 @@ export function navIndex(pathname: string): number {
  * 带 query 的字符串会被当成路由本身），所以用这个短生命周期变量传「打开哪个分栏」，
  * 目标页读一次就清空。
  */
-export const navIntent: { stashTab: '' | 'equip' } = { stashTab: '' }
+export const navIntent: { stashTab: '' | 'equip'; checkup: boolean } = {
+  stashTab: '',
+  checkup: false
+}

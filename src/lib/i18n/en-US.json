@@ -972,5 +972,9 @@
   "settings.checkup.summary": "{items} items · {boxes} containers · {bad} will break the game · {soft} irregular",
   "settings.checkup.clean": "Nothing found. This save is clean.",
   "settings.checkup.note": "This is a read-only report; the save is not touched.",
+  "checkup.auto.title": "Save checkup",
+  "checkup.auto.text": "Checked while opening. Can break the game: {n}. Irregular: {m}. Want to look?",
+  "checkup.auto.view": "View report",
+  "checkup.auto.later": "Not now",
   "settings.checkup.close": "Close"
 }

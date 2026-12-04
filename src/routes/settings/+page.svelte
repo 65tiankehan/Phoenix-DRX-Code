@@ -7,6 +7,7 @@
   import { resolve } from '$app/paths'
   import { t, i18n, setLocale, type Locale } from '$lib/i18n/i18n.svelte'
   import { LOCALES, LOCALE_LABELS } from '$lib/i18n/locale'
+  import { navIntent } from '$lib/nav'
   import { theme, setThemeMode, type ThemeMode } from '$lib/theme.svelte'
   import { isSoundEnabled, setSoundEnabled } from '$lib/sound'
   import { isReducedMotion, setReducedMotion } from '$lib/motion'
@@ -98,6 +99,11 @@
   })
 
   onMount(async () => {
+    // 体检自动提示点了「查看报告」会带一次性意图过来，落页即开报告
+    if (navIntent.checkup) {
+      navIntent.checkup = false
+      void tick().then(() => openCheckup())
+    }
     try {
       const [settings, server, pid, metas, aiCfg] = await Promise.all([
         phxSettings.get(),

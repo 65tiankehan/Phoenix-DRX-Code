@@ -972,5 +972,9 @@
   "settings.checkup.summary": "{items} objetos · {boxes} contenedores · {bad} graves · {soft} avisos",
   "settings.checkup.clean": "No se han encontrado problemas, la partida está limpia.",
   "settings.checkup.note": "Informe de solo lectura, la partida no se toca.",
+  "checkup.auto.title": "Revisión de la partida",
+  "checkup.auto.text": "Revisado al abrir. Puede romper el juego: {n}. Irregular: {m}. ¿Verlo?",
+  "checkup.auto.view": "Ver informe",
+  "checkup.auto.later": "Ahora no",
   "settings.checkup.close": "Cerrar"
 }

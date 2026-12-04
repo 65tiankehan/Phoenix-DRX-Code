@@ -972,5 +972,9 @@
   "settings.checkup.summary": "{items} objets · {boxes} conteneurs · {bad} bloquants · {soft} irrégularités",
   "settings.checkup.clean": "Aucun problème trouvé, la sauvegarde est propre.",
   "settings.checkup.note": "Rapport en lecture seule, la sauvegarde n’est pas touchée.",
+  "checkup.auto.title": "Vérification de la sauvegarde",
+  "checkup.auto.text": "Vérifié à l'ouverture. Peut casser le jeu : {n}. Irrégularités : {m}. Voir ?",
+  "checkup.auto.view": "Voir le rapport",
+  "checkup.auto.later": "Plus tard",
   "settings.checkup.close": "Fermer"
 }
