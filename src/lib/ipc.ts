@@ -607,6 +607,30 @@ export interface PhxOrganizeReport {
   plan: PhxOrganizeMove[]
 }
 
+/** 体检发现（Rust `checkup::CheckupIssue`，字段名按 serde camelCase） */
+export interface PhxCheckupIssue {
+  code: string
+  severity: 'error' | 'warn'
+  detail: string
+  itemId: string | null
+  name: string
+}
+
+export interface PhxCheckupCount {
+  code: string
+  n: number
+}
+
+/** 体检报告：只读，一个字节都不写 */
+export interface PhxCheckupReport {
+  totalItems: number
+  containers: number
+  errors: number
+  warns: number
+  counts: PhxCheckupCount[]
+  issues: PhxCheckupIssue[]
+}
+
 /** 仓库页：读全量 / 写回（写回侧 Rust 先落备份，op 列表逐条执行；放置引擎在 Rust 侧） */
 export const phxStash = {
   load: (id: string): Promise<PhxStashData | null> => invoke('stash_load', { id }),
@@ -614,7 +638,9 @@ export const phxStash = {
     invoke('stash_save', { id, data }),
   /** 一键整理：`dryRun = true` 只算不写（预览），`false` 落盘（写前自动备份） */
   organize: (id: string, opts: PhxOrganizeOpts, dryRun: boolean): Promise<PhxOrganizeReport> =>
-    invoke('stash_organize', { id, opts, dryRun })
+    invoke('stash_organize', { id, opts, dryRun }),
+  /** 存档体检（只读）：列出游戏可能不认的地方，不写盘 */
+  checkup: (id: string): Promise<PhxCheckupReport> => invoke('stash_checkup', { id })
 }
 
 /** 物品图鉴：分类树 + 全量物品行（只读，服务端数据库直读） */

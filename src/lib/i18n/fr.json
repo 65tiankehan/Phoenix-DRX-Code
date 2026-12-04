@@ -962,5 +962,15 @@
   "stash.money.pick": "Quelle devise",
   "stash.money.pickAs": "Ajouter les gros montants en {sym}",
   "stash.money.custom": "Montant libre",
-  "stash.money.customAdd": "Ajouter"
+  "stash.money.customAdd": "Ajouter",
+  "settings.checkup": "Vérifier la sauvegarde",
+  "settings.checkup.desc": "Lecture seule : identifiants en double, objets sur des conteneurs disparus, cases qui se chevauchent, piles trop grandes, armes dans les caisses. La sauvegarde n'est pas modifiée.",
+  "settings.checkup.btn": "Lancer la vérification",
+  "settings.checkup.running": "Vérification",
+  "settings.checkup.noProfile": "Choisissez d'abord un profil",
+  "settings.checkup.title": "Rapport de vérification",
+  "settings.checkup.summary": "{items} objets · {boxes} conteneurs · {bad} bloquants · {soft} irrégularités",
+  "settings.checkup.clean": "Aucun problème trouvé, la sauvegarde est propre.",
+  "settings.checkup.note": "Rapport en lecture seule, la sauvegarde n’est pas touchée.",
+  "settings.checkup.close": "Fermer"
 }

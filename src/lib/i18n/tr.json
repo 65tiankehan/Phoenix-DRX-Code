@@ -962,5 +962,15 @@
   "stash.money.pick": "Hangi para birimi",
   "stash.money.pickAs": "Büyük tutarlar {sym} olarak eklensin",
   "stash.money.custom": "Özel tutar",
-  "stash.money.customAdd": "Ekle"
+  "stash.money.customAdd": "Ekle",
+  "settings.checkup": "Kaydı denetle",
+  "settings.checkup.desc": "Salt okunur: yinelenen kimlikler, artık olmayan kaplara bağlı eşyalar, çakışan hücreler, sınırı aşan yığınlar, kasa içinde silah. Kayıt değiştirilmez.",
+  "settings.checkup.btn": "Denetimi başlat",
+  "settings.checkup.running": "Denetleniyor",
+  "settings.checkup.noProfile": "Önce bir profil seçin",
+  "settings.checkup.title": "Denetim raporu",
+  "settings.checkup.summary": "{items} eşya · {boxes} kap · {bad} kritik · {soft} uyarı",
+  "settings.checkup.clean": "Sorun bulunamadı, kayıt temiz.",
+  "settings.checkup.note": "Salt okunur rapor, kayıt değiştirilmez.",
+  "settings.checkup.close": "Kapat"
 }

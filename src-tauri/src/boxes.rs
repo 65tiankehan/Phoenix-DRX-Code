@@ -24,6 +24,10 @@ pub struct TplMeta {
     filters: HashMap<String, Vec<String>>,
     /// 网格的 `ExcludedFilter`：命中即必须拒收（2026-12-03 事故后新增）
     excluded: HashMap<String, Vec<String>>,
+    /// 模板自带 `Slots` 的槽位名（`Soft_armor_front`、`Groin`、`Front_plate`…）。
+    /// 有槽位的模板是「穿戴件」（胸挂 / 防弹衣 / 头盔 / 背心），它们内部不是仓库那种
+    /// 连续网格，槽位语义也跟箱子的 main/cartridges 完全不同 —— 体检要据此跳过。
+    slot_names: HashMap<String, Vec<String>>,
 }
 
 /// 武器的公共祖类（真实模板实测：AK 链 `5ac4cd10 → 5447b5f1 Item → 5422acb9 …`）
@@ -85,6 +89,14 @@ impl TplMeta {
     pub fn stack_max(&self, tpl: &str) -> i64 {
         self.stack_max.get(tpl).copied().unwrap_or(1)
     }
+
+    /// 这个模板是不是「穿戴件」（自带 `Slots`）。
+    /// 真机撞出来的误报源：胸挂 / 防弹衣 / 头盔的槽位叫 `Soft_armor_front`、`Groin`、
+    /// `Front_plate`，它们既不是箱子的 main/cartridges，也不是连续网格，
+    /// 用箱子的口径去量必然报错，所以体检遇到它们要整块跳过。
+    pub fn is_wearable(&self, tpl: &str) -> bool {
+        self.slot_names.get(tpl).map(|v| !v.is_empty()).unwrap_or(false)
+    }
 }
 
 pub fn load_meta(db_dir: &str) -> TplMeta {
@@ -94,6 +106,7 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
         grids: HashMap::new(),
         filters: HashMap::new(),
         excluded: HashMap::new(),
+        slot_names: HashMap::new(),
     };
     let path = Path::new(db_dir).join("templates").join("items.json");
     let Ok(txt) = fs::read_to_string(path) else {
@@ -114,6 +127,19 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
         };
         if let Some(sm) = props.get("StackMaxSize").and_then(|x| x.as_f64()) {
             meta.stack_max.insert(tpl.clone(), sm as i64);
+        }
+        // 穿戴件的槽位（有无网格都要记，胸挂常常是多网格 + 槽位并存）。
+        // 注意：真实模板里胸挂 `Slots[]._props._name` 常常是空串甚至没有该字段，
+        // 所以「有没有槽位」只能按数组长度判断，不能按名字是否为空判断。
+        if let Some(arr) = props.get("Slots").and_then(|x| x.as_array()) {
+            let mut slots: Vec<String> = Vec::new();
+            for slot in arr {
+                let n = slot.pointer("/_props/_name").and_then(|x| x.as_str()).unwrap_or("");
+                slots.push(n.to_string());
+            }
+            if !slots.is_empty() {
+                meta.slot_names.insert(tpl.clone(), slots);
+            }
         }
         let Some(g0) = props.pointer("/Grids/0/_props") else {
             continue;

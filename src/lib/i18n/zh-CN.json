@@ -962,5 +962,15 @@
   "stash.money.pick": "加哪种货币",
   "stash.money.pickAs": "把 {sym} 设为加钱币种",
   "stash.money.custom": "自定义金额",
-  "stash.money.customAdd": "加"
+  "stash.money.customAdd": "加",
+  "settings.checkup": "体检存档",
+  "settings.checkup.desc": "只读检查：编号重复、挂在已消失的容器上、格子压在一起、超出堆叠上限、枪塞进箱子。不会改动存档。",
+  "settings.checkup.btn": "开始体检",
+  "settings.checkup.running": "检查中",
+  "settings.checkup.noProfile": "先选一个档案",
+  "settings.checkup.title": "体检结果",
+  "settings.checkup.summary": "共 {items} 件物品 · {boxes} 个容器 · {bad} 处会影响游戏 · {soft} 处不规范",
+  "settings.checkup.clean": "没有发现问题，这份存档是干净的。",
+  "settings.checkup.note": "只读报告，不会改动存档。",
+  "settings.checkup.close": "关闭"
 }

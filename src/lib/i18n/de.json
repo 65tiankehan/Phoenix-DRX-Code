@@ -962,5 +962,15 @@
   "stash.money.pick": "Welche Währung",
   "stash.money.pickAs": "Große Beträge in {sym} hinzufügen",
   "stash.money.custom": "Eigener Betrag",
-  "stash.money.customAdd": "Hinzufügen"
+  "stash.money.customAdd": "Hinzufügen",
+  "settings.checkup": "Profil prüfen",
+  "settings.checkup.desc": "Nur Lesen: doppelte IDs, Objekte an verschwundenen Behältern, überlappende Zellen, zu große Stapel, Waffen in Kisten. Der Spielstand bleibt unverändert.",
+  "settings.checkup.btn": "Prüfung starten",
+  "settings.checkup.running": "Prüfe",
+  "settings.checkup.noProfile": "Zuerst ein Profil wählen",
+  "settings.checkup.title": "Prüfbericht",
+  "settings.checkup.summary": "{items} Objekte · {boxes} Behälter · {bad} kritisch · {soft} auffällig",
+  "settings.checkup.clean": "Keine Probleme gefunden, der Spielstand ist sauber.",
+  "settings.checkup.note": "Nur-Lese-Bericht, der Spielstand wird nicht verändert.",
+  "settings.checkup.close": "Schließen"
 }

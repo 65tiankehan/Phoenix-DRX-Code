@@ -962,5 +962,15 @@
   "stash.money.pick": "Qual moeda",
   "stash.money.pickAs": "Usar {sym} nos botões grandes",
   "stash.money.custom": "Valor livre",
-  "stash.money.customAdd": "Adicionar"
+  "stash.money.customAdd": "Adicionar",
+  "settings.checkup": "Verificar save",
+  "settings.checkup.desc": "Somente leitura: IDs duplicados, itens em contêineres ausentes, células sobrepostas, pilhas acima do limite, armas dentro de caixas. O save não é alterado.",
+  "settings.checkup.btn": "Iniciar verificação",
+  "settings.checkup.running": "Verificando",
+  "settings.checkup.noProfile": "Escolha um perfil primeiro",
+  "settings.checkup.title": "Relatório da verificação",
+  "settings.checkup.summary": "{items} itens · {boxes} contêineres · {bad} críticos · {soft} avisos",
+  "settings.checkup.clean": "Nenhum problema encontrado, o save está limpo.",
+  "settings.checkup.note": "Relatório somente leitura, o save não é alterado.",
+  "settings.checkup.close": "Fechar"
 }

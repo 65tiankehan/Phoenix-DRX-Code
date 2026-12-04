@@ -962,5 +962,15 @@
   "stash.money.pick": "Qué moneda",
   "stash.money.pickAs": "Usar {sym} en los botones grandes",
   "stash.money.custom": "Cantidad libre",
-  "stash.money.customAdd": "Añadir"
+  "stash.money.customAdd": "Añadir",
+  "settings.checkup": "Revisar partida",
+  "settings.checkup.desc": "Solo lectura: identificadores duplicados, objetos en contenedores inexistentes, celdas superpuestas, pilas por encima del límite, armas dentro de cajas. No modifica la partida.",
+  "settings.checkup.btn": "Iniciar revisión",
+  "settings.checkup.running": "Revisando",
+  "settings.checkup.noProfile": "Elige primero un perfil",
+  "settings.checkup.title": "Informe de revisión",
+  "settings.checkup.summary": "{items} objetos · {boxes} contenedores · {bad} graves · {soft} avisos",
+  "settings.checkup.clean": "No se han encontrado problemas, la partida está limpia.",
+  "settings.checkup.note": "Informe de solo lectura, la partida no se toca.",
+  "settings.checkup.close": "Cerrar"
 }

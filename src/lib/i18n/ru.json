@@ -962,5 +962,15 @@
   "stash.money.pick": "Какая валюта",
   "stash.money.pickAs": "Добавлять в {sym}",
   "stash.money.custom": "Своя сумма",
-  "stash.money.customAdd": "Добавить"
+  "stash.money.customAdd": "Добавить",
+  "settings.checkup": "Проверка сохранения",
+  "settings.checkup.desc": "Только чтение: повторяющиеся id, предметы на исчезнувших контейнерах, наложение клеток, превышение стопки, оружие внутри кейса. Сохранение не меняется.",
+  "settings.checkup.btn": "Запустить проверку",
+  "settings.checkup.running": "Проверка",
+  "settings.checkup.noProfile": "Сначала выберите профиль",
+  "settings.checkup.title": "Отчёт проверки",
+  "settings.checkup.summary": "Предметов: {items} · контейнеров: {boxes} · критичных: {bad} · замечаний: {soft}",
+  "settings.checkup.clean": "Проблем не найдено, сохранение в порядке.",
+  "settings.checkup.note": "Отчёт только для чтения, сохранение не изменяется.",
+  "settings.checkup.close": "Закрыть"
 }

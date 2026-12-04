@@ -962,6 +962,16 @@
   "stash.money.pick": "Jaka waluta",
   "stash.money.pickAs": "Duże kwoty dodawaj w {sym}",
   "stash.money.custom": "Własna kwota",
-  "stash.money.customAdd": "Dodaj"
+  "stash.money.customAdd": "Dodaj",
+  "settings.checkup": "Sprawdź zapis",
+  "settings.checkup.desc": "Tylko odczyt: powtórzone identyfikatory, przedmioty w nieistniejących pojemnikach, nakładające się pola, zbyt duże stosy, broń w skrzyni. Zapis nie jest zmieniany.",
+  "settings.checkup.btn": "Rozpocznij sprawdzanie",
+  "settings.checkup.running": "Sprawdzam",
+  "settings.checkup.noProfile": "Najpierw wybierz profil",
+  "settings.checkup.title": "Raport sprawdzania",
+  "settings.checkup.summary": "{items} przedmiotów · {boxes} pojemników · {bad} krytycznych · {soft} uwag",
+  "settings.checkup.clean": "Nie znaleziono problemów, zapis jest czysty.",
+  "settings.checkup.note": "Raport tylko do odczytu, zapis nie jest zmieniany.",
+  "settings.checkup.close": "Zamknij"
 }
 

@@ -16,6 +16,7 @@ mod assistant;
 mod auth;
 mod backup;
 mod character;
+mod checkup;
 mod encyclopedia;
 mod health;
 mod hideout;
@@ -280,6 +281,13 @@ async fn stash_organize(
     dry_run: bool,
 ) -> Result<organize::OrganizeReport, String> {
     organize::organize(&app, &id, &opts, dry_run)
+}
+
+/// 存档体检（只读）：扫一遍七条不变量，列出「游戏可能不认」的地方。
+/// 不写盘、不备份、不改档，玩家看完可以什么都不做。
+#[tauri::command]
+async fn stash_checkup(app: AppHandle, id: String) -> Result<checkup::CheckupReport, String> {
+    checkup::checkup(&app, &id)
 }
 
 // —— Scav 装备 / 口袋页（11-scav，与仓库同构，数据源换 characters.scav）——
@@ -676,6 +684,7 @@ pub fn run() {
             hideout_load, hideout_save,
             stash_load, stash_save,
             stash_organize,
+            stash_checkup,
             encyclopedia_catalog,
             scav_load, scav_save,
             inspect_weapon, builds_global, preset_add, preset_export, weapon_export,

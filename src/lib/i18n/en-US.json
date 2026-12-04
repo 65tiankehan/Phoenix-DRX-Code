@@ -962,5 +962,15 @@
   "stash.money.pick": "Which currency",
   "stash.money.pickAs": "Use {sym} for the large add buttons",
   "stash.money.custom": "Custom amount",
-  "stash.money.customAdd": "Add"
+  "stash.money.customAdd": "Add",
+  "settings.checkup": "Profile checkup",
+  "settings.checkup.desc": "Read-only: duplicate ids, items on containers that no longer exist, cells that overlap, piles over the stack limit, guns inside cases. The save is never modified.",
+  "settings.checkup.btn": "Run checkup",
+  "settings.checkup.running": "Checking",
+  "settings.checkup.noProfile": "Pick a profile first",
+  "settings.checkup.title": "Checkup report",
+  "settings.checkup.summary": "{items} items · {boxes} containers · {bad} will break the game · {soft} irregular",
+  "settings.checkup.clean": "Nothing found. This save is clean.",
+  "settings.checkup.note": "This is a read-only report; the save is not touched.",
+  "settings.checkup.close": "Close"
 }

@@ -17,7 +17,9 @@
     phxUpdate,
     phxAi,
     phxModClean,
+    phxStash,
     type PhxModCleanData,
+    type PhxCheckupReport,
     type PhxAiConfigView,
     type PhxIssueHandling,
     type PhxProfileMeta,
@@ -308,6 +310,32 @@
       })
       .catch((e: unknown) => toast.error(String(e)))
       .finally(() => (mcBusy = false))
+  }
+  // —— 存档体检（只读）：不写盘、不备份，只把「游戏可能不认」的地方列出来 ——
+  let ckOpen = $state(false)
+  let ckBusy = $state(false)
+  let ck = $state<PhxCheckupReport | null>(null)
+
+  function openCheckup(): void {
+    if (ckBusy) return
+    ckBusy = true
+    ck = null
+    void phxProfile
+      .current()
+      .then((id) => {
+        if (!id) {
+          toast.info(t('settings.checkup.noProfile'))
+          return null
+        }
+        return phxStash.checkup(id)
+      })
+      .then((r) => {
+        if (!r) return
+        ck = r
+        ckOpen = true
+      })
+      .catch((e: unknown) => toast.error(String(e)))
+      .finally(() => (ckBusy = false))
   }
 
 </script>
@@ -694,6 +722,16 @@
                 {t('settings.modclean.btn')}
               </button>
             </div>
+            <!-- 存档体检：只读检查，不写盘（0.4.0 语义层第一刀） -->
+            <div class="srow">
+              <div class="stext">
+                <div class="slabel">{t('settings.checkup')}</div>
+                <div class="sdesc">{t('settings.checkup.desc')}</div>
+              </div>
+              <button class="mbtn ghost" type="button" onclick={openCheckup} disabled={ckBusy}>
+                {ckBusy ? t('settings.checkup.running') : t('settings.checkup.btn')}
+              </button>
+            </div>
           </section>
 
         </div>
@@ -720,6 +758,56 @@
   danger
   onconfirm={doModClean}
 />
+
+<!-- 存档体检结果：只读报告，不改档。列表自己滚，遮罩点空白也能关 -->
+{#if ckOpen && ck}
+  <button
+    class="ck-mask"
+    type="button"
+    aria-label={t('settings.checkup.close')}
+    onclick={() => (ckOpen = false)}
+  ></button>
+  <div class="ck-card" role="dialog" aria-modal="true" aria-label={t('settings.checkup.title')}>
+    <div class="ck-head">
+      <div class="ck-title">{t('settings.checkup.title')}</div>
+      <button
+        class="ck-x"
+        type="button"
+        aria-label={t('settings.checkup.close')}
+        onclick={() => (ckOpen = false)}>×</button
+      >
+    </div>
+    <div class="ck-sum">
+      {t('settings.checkup.summary', {
+        items: ck.totalItems,
+        boxes: ck.containers,
+        bad: ck.errors,
+        soft: ck.warns
+      })}
+    </div>
+    {#if ck.issues.length === 0}
+      <div class="ck-ok">{t('settings.checkup.clean')}</div>
+    {:else}
+      <div class="ck-list">
+        {#each ck.issues as is (is.code + ':' + (is.itemId ?? '') + ':' + is.name)}
+          <div class="ck-row" class:bad={is.severity === 'error'}>
+            <div class="ck-who">
+              <span class="ck-dot" class:bad={is.severity === 'error'}></span>
+              <span class="ck-name">{is.name}</span>
+            </div>
+            <div class="ck-what">{is.detail}</div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <div class="ck-foot">
+      <span class="ck-note">{t('settings.checkup.note')}</span>
+      <button class="mbtn ghost" type="button" onclick={() => (ckOpen = false)}>
+        {t('settings.checkup.close')}
+      </button>
+    </div>
+  </div>
+{/if}
 
 <style>
   /* 容器三段式（对齐 health 等生产页惯例） */
@@ -972,5 +1060,130 @@
     opacity: 0.5;
     cursor: default;
     pointer-events: none;
+  }
+  /* —— 存档体检结果卡（只读） —— */
+  .ck-mask {
+    position: fixed;
+    inset: 0;
+    z-index: var(--phx-z-modal);
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.55);
+    cursor: default;
+  }
+  .ck-card {
+    position: fixed;
+    z-index: var(--phx-z-modal);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, calc(100vw - 48px));
+    max-height: min(640px, calc(100vh - 96px));
+    display: flex;
+    flex-direction: column;
+    background: var(--phx-surface-2);
+    border-radius: var(--phx-r-card);
+    box-shadow:
+      0 16px 48px rgba(0, 0, 0, 0.5),
+      0 0 0 0.5px var(--phx-sep-strong);
+    padding: 16px;
+  }
+  .ck-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ck-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--phx-text);
+  }
+  .ck-x {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--phx-text-3);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .ck-x:hover {
+    background: var(--phx-sep);
+    color: var(--phx-text);
+  }
+  .ck-sum {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--phx-text-2);
+  }
+  .ck-ok {
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--phx-surface);
+    box-shadow: inset 0 0 0 0.5px var(--phx-sep);
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--phx-text-2);
+  }
+  .ck-list {
+    margin-top: 12px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 4px;
+  }
+  .ck-row {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--phx-surface);
+    box-shadow: inset 0 0 0 0.5px var(--phx-sep);
+  }
+  .ck-row.bad {
+    background: var(--phx-danger-bg);
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--phx-danger) 32%, transparent);
+  }
+  .ck-who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ck-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--phx-warn);
+  }
+  .ck-dot.bad {
+    background: var(--phx-danger);
+  }
+  .ck-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--phx-text);
+  }
+  .ck-what {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--phx-text-2);
+  }
+  .ck-foot {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ck-note {
+    font-size: 11.5px;
+    color: var(--phx-text-3);
+    line-height: 1.6;
   }
 </style>
