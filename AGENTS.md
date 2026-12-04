@@ -23,6 +23,7 @@
 - [docs/gates/门禁清单.md](docs/gates/门禁清单.md) —— 硬标准台账 + 事故登记
 - [docs/design/视觉基线.md](docs/design/视觉基线.md) —— token 单一来源 + 原生件替换表（与稿图同等效力）
 - [docs/design/感官层基线.md](docs/design/感官层基线.md) —— 音效/动效/动态图标纪律
+- [docs/design/存档语义层.md](docs/design/存档语义层.md) —— 0.4.0 地基设计（语义文档 / 内容索引 / 迁移规则 / 扩展 schema），未实现前只作形状约束
 - `docs/prototypes/` —— 稿图目录（单文件 HTML，用户审批后才写生产代码）
 
 ## 一、通用协作纪律【通用 · 不许删改，只许追加】

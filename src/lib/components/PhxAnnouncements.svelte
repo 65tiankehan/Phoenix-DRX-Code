@@ -306,11 +306,14 @@
     border: 0.5px solid var(--phx-warn-bd);
   }
 
+  /* pre-line：正文里的换行照原样呈现。2026-12-03 起公告会出现多语种段落，
+     不保留换行会把中英俄糊成一整块，玩家分不清从哪句换语言。 */
   .ann-body {
     margin-top: 8px;
     font-size: 13px;
     line-height: 1.7;
     color: var(--phx-text-2);
+    white-space: pre-line;
   }
 
   /* 查看详情链接：PhxLink 的 .lnk 是行内文本，这里套 flex 排箭头 */
