@@ -1398,37 +1398,47 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     {#if boxView.grids > 1}
       <div class="box-note">{t('stash.box.multi', { n: boxView.grids })}</div>
     {/if}
-    <div
-      class="box-grid"
-      style="grid-template-columns:repeat({boxView.cols}, minmax(0, 1fr))"
-    >
-      {#each boxCells as cell (cell)}
-        <!-- 空格按钮：点它把选中的东西挪到这一格；也接拖拽落点 -->
-        {@const cx = cell % boxView.cols}
-        {@const cy = Math.floor(cell / boxView.cols)}
-        <button
-          class="box-cell"
-          class:over={boxOver === cell}
-          type="button"
-          aria-label={t('stash.box.cell', { x: cx + 1, y: cy + 1 })}
-          onclick={() => void boxDrop(cx, cy)}
-          onpointerenter={() => boxHover(cell)}
-        ></button>
-      {/each}
-      {#each boxView.items as it (it.id)}
-        <button
-          class="box-item"
-          class:on={boxSel === it.id}
-          class:dragging={boxDrag === it.id}
-          type="button"
-          style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
-          onclick={() => boxPick(it.id)}
-          onpointerdown={(e) => boxPointerDown(e, it.id)}
-        >
-          <span class="box-iname">{shortOf(it.name)}</span>
-          {#if it.count > 1}<span class="box-num">×{it.count}</span>{/if}
-        </button>
-      {/each}
+    <!-- 空格层与物品层分开：两层用同一套轨道，空格才能按序号对齐。
+         混在一个网格里时，物品先占了显式格子，空格会被自动排到剩下的位置，
+         结果是「第 1 列第 1 行」的按钮其实画在第 8 列（2026-12-05 真机抓到的错位）。 -->
+    <div class="box-stage">
+      <div
+        class="box-cells"
+        style="grid-template-columns:repeat({boxView.cols}, var(--box-cell));grid-template-rows:repeat({boxView.rows}, var(--box-cell))"
+      >
+        {#each boxCells as cell (cell)}
+          <!-- 空格按钮：点它把选中的东西挪到这一格；也接拖拽落点 -->
+          {@const cx = cell % boxView.cols}
+          {@const cy = Math.floor(cell / boxView.cols)}
+          <button
+            class="box-cell"
+            class:over={boxOver === cell}
+            type="button"
+            aria-label={t('stash.box.cell', { x: cx + 1, y: cy + 1 })}
+            onclick={() => void boxDrop(cx, cy)}
+            onpointerenter={() => boxHover(cell)}
+          ></button>
+        {/each}
+      </div>
+      <div
+        class="box-items"
+        style="grid-template-columns:repeat({boxView.cols}, var(--box-cell));grid-template-rows:repeat({boxView.rows}, var(--box-cell))"
+      >
+        {#each boxView.items as it (it.id)}
+          <button
+            class="box-item"
+            class:on={boxSel === it.id}
+            class:dragging={boxDrag === it.id}
+            type="button"
+            style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
+            onclick={() => boxPick(it.id)}
+            onpointerdown={(e) => boxPointerDown(e, it.id)}
+          >
+            <span class="box-iname">{shortOf(it.name)}</span>
+            {#if it.count > 1}<span class="box-num">×{it.count}</span>{/if}
+          </button>
+        {/each}
+      </div>
     </div>
     <div class="box-foot">
       <span class="box-hint">{boxSel ? t('stash.box.hintPick') : t('stash.box.hintIdle')}</span>
@@ -3038,7 +3048,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   .box-tidy:hover:not(:disabled) { color: var(--phx-text); border-color: var(--phx-accent); }
   .box-tidy:disabled { opacity: 0.45; cursor: default; }
   .box-note { font-size: 11.5px; color: var(--phx-green); }
-  .box-item { cursor: grab; }
+  /* 物品层整体不吃指针事件，只有物品本身重新打开：这样指针能穿过空白落到空格层 */
+  .box-item { pointer-events: auto; cursor: grab; }
   .box-item.dragging { opacity: 0.4; cursor: grabbing; }
   .box-cell.over {
     border-color: var(--phx-accent);
@@ -3060,14 +3071,28 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
   .box-x:hover { color: var(--phx-text); background: var(--phx-surface); }
   .box-note { padding: 8px 16px 0; font-size: 11px; color: var(--phx-warn); }
-  .box-grid {
-    display: grid;
-    gap: 4px;
+  /* 空格层与物品层叠在同一个舞台上，用同一套轨道尺寸，位置才对得上 */
+  .box-stage {
+    --box-cell: 44px;
+    position: relative;
     padding: 12px 16px;
     overflow-y: auto;
   }
+  .box-cells,
+  .box-items {
+    display: grid;
+    gap: 4px;
+  }
+  .box-cells { position: relative; z-index: 0; }
+  .box-items {
+    position: absolute;
+    inset: 12px 16px;
+    z-index: 1;
+    pointer-events: none;
+  }
   .box-cell {
-    aspect-ratio: 1;
+    width: 100%;
+    height: 100%;
     min-height: 0;
     border: 0.5px dashed var(--phx-sep);
     border-radius: 4px;
