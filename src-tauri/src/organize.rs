@@ -108,6 +108,8 @@ pub struct OrganizeReport {
     pub collected_ids: Vec<String>,
     /// 安全箱内重排的件数（范围勾了安全箱才有值；不影响仓库那套报告）
     pub secure_moved: i64,
+    /// 从箱子里请回仓库的枪件数（枪的占地随配件变，留在箱子里会被游戏丢进整理档位）
+    pub evicted: i64,
     /// 写盘前自动备份的绝对路径；前端「撤回这次整理」直接拿它回档
     pub backup: Option<String>,
     pub warnings: Vec<String>,
@@ -386,6 +388,19 @@ pub fn organize(
         }
     }
 
+    // 反向整理：箱子里还躺着的枪，请回仓库。
+    // 枪的实际占地随配件变化（一根长消音器就能把 2×5 撑大），按模板 Width/Height
+    // 算出来的格子进游戏会被判越界，整件被丢进「整理档位」——2026-12-03 的真实事故。
+    // 这里只做「请出来」：仓库有空位就搬回顶层，没空位就留在原箱并计入告警，绝不删。
+    let (evicted, evict_left) = evict_weapons(&mut raw, &stash_id, &meta, &db, &mut grid, cols, rows, &row_iter, right)?;
+    report.evicted = evicted;
+    if evict_left > 0 {
+        report.warnings.push(format!(
+            "还有 {} 把枪在箱子里、仓库暂时没地方放，先留着；腾出空位再整理一次就会搬出来",
+            evict_left
+        ));
+    }
+
     report.rows_after = cells
         .iter()
         .map(|c| {
@@ -398,12 +413,27 @@ pub fn organize(
     if placed_any {
         report.rows_after = rows_used(&raw, &cells, &stash_id);
     }
-    // after 占用图：从 raw 读回（含被保护行、含排不下的）
+    // 刚请出来的枪也占着仓库格子，行数要从 raw 重算一次才准
+    if evicted > 0 {
+        report.rows_after = stash_rows_used(&raw, &stash_id, &db);
+    }
+    // after 占用图：直接从 raw 读仓库顶层（含保护行、含排不下的、含刚请出来的枪）
     let mut after = vec![false; (cols * rows) as usize];
-    for c in &cells {
-        let (x, y, rot) = read_back(&raw, &c.id).unwrap_or((c.x, c.y, c.rot));
-        let (w, h) = c.size(rot);
-        mark(&mut after, cols, rows, x, y, w, h, true);
+    if let Some(items) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    {
+        for it in items {
+            if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id.as_str()) {
+                continue;
+            }
+            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
+            let (pw, ph) = db.entries.get(tpl).map(|p| p.size()).unwrap_or((1, 1));
+            let Some((x, y, rot)) = child_loc(&raw, id) else { continue };
+            let (w, h) = if rot { (ph, pw) } else { (pw, ph) };
+            mark(&mut after, cols, rows, x, y, w, h, true);
+        }
     }
     report.largest_free_after = largest_free_rect(&after, cols, rows);
 
@@ -822,6 +852,155 @@ fn reparent(
         return Ok(());
     }
     Err(format!("找不到物品 {}", id))
+}
+
+/// 把一件物品请回仓库顶层：`parentId = 仓库` / `slotId = "hideout"` / `location{x,y,r}`
+fn detach_to_stash(
+    raw: &mut Value,
+    id: &str,
+    stash_id: &str,
+    x: i64,
+    y: i64,
+    rot: bool,
+) -> Result<(), String> {
+    let items = raw
+        .pointer_mut("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array_mut())
+        .ok_or("Inventory.items 缺失")?;
+    for it in items.iter_mut() {
+        if it.get("_id").and_then(|v| v.as_str()) != Some(id) {
+            continue;
+        }
+        it["parentId"] = json!(stash_id);
+        it["slotId"] = json!("hideout");
+        it["location"] = json!({
+            "x": x,
+            "y": y,
+            "r": if rot { "Vertical" } else { "Horizontal" }
+        });
+        return Ok(());
+    }
+    Err(format!("找不到物品 {}", id))
+}
+
+/// 仓库顶层占用的行数（含刚请出来的枪）
+fn stash_rows_used(raw: &Value, stash_id: &str, db: &ItemsDb) -> i64 {
+    let mut used = 0i64;
+    let Some(items) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    else {
+        return 0;
+    };
+    for it in items {
+        if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
+            continue;
+        }
+        let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+        let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
+        let (pw, ph) = db.entries.get(tpl).map(|p| p.size()).unwrap_or((1, 1));
+        let Some((_, y, rot)) = child_loc(raw, id) else { continue };
+        let h = if rot { pw } else { ph };
+        used = used.max(y + h);
+    }
+    used
+}
+
+/// 把箱子里的枪请回仓库顶层。
+///
+/// 枪的实际占地随配件变化，按模板 `Width/Height` 算出来的格子进游戏会被判越界，
+/// 整件被客户端丢进「整理档位」——这是 2026-12-03 的真实事故。所以整理时顺手把它们
+/// 请出来：仓库有空位就搬到顶层，没空位就留在原箱并计入告警，一件都不删。
+#[allow(clippy::too_many_arguments)]
+fn evict_weapons(
+    raw: &mut Value,
+    stash_id: &str,
+    meta: &TplMeta,
+    db: &ItemsDb,
+    grid: &mut [bool],
+    cols: i64,
+    rows: i64,
+    row_iter: &[i64],
+    right: bool,
+) -> Result<(i64, i64), String> {
+    // 1) 仓库顶层的网格容器（箱子）id
+    let mut containers: Vec<String> = Vec::new();
+    if let Some(items) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    {
+        for it in items {
+            if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
+                continue;
+            }
+            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
+            if meta.grid_of(tpl).is_some() {
+                containers.push(id.to_string());
+            }
+        }
+    }
+    if containers.is_empty() {
+        return Ok((0, 0));
+    }
+
+    // 2) 这些箱子里躺着的枪
+    let mut guns: Vec<(String, String)> = Vec::new();
+    if let Some(items) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    {
+        for it in items {
+            let Some(pid) = it.get("parentId").and_then(|v| v.as_str()) else { continue };
+            if !containers.iter().any(|c| c == pid) {
+                continue;
+            }
+            if it.get("slotId").and_then(|v| v.as_str()) != Some("main") {
+                continue;
+            }
+            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
+            if meta.is_weapon(tpl) {
+                guns.push((id.to_string(), tpl.to_string()));
+            }
+        }
+    }
+    if guns.is_empty() {
+        return Ok((0, 0));
+    }
+
+    // 3) 逐个找空位搬出去
+    let mut moved = 0i64;
+    let mut left = 0i64;
+    for (id, tpl) in guns {
+        let (pw, ph) = db.entries.get(&tpl).map(|p| p.size()).unwrap_or((1, 1));
+        let mut done = false;
+        for &y in row_iter {
+            if done {
+                break;
+            }
+            for k in 0..cols {
+                let x = if right { cols - 1 - k } else { k };
+                for rot in [false, true] {
+                    let (w, h) = if rot { (ph, pw) } else { (pw, ph) };
+                    if fits(grid, cols, rows, x, y, w, h) {
+                        mark(grid, cols, rows, x, y, w, h, true);
+                        detach_to_stash(raw, &id, stash_id, x, y, rot)?;
+                        moved += 1;
+                        done = true;
+                        break;
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+        }
+        if !done {
+            left += 1;
+        }
+    }
+    Ok((moved, left))
 }
 
 fn mark(g: &mut [bool], cols: i64, rows: i64, x: i64, y: i64, w: i64, h: i64, on: bool) {

@@ -1322,6 +1322,9 @@
         {#if orgDry.secureMoved}
           <div class="org-report">{t('stash.org.report.secure', { n: orgDry.secureMoved })}</div>
         {/if}
+        {#if orgDry.evicted}
+          <div class="org-report">{t('stash.org.report.evicted', { n: orgDry.evicted })}</div>
+        {/if}
         {#if orgDry.overflow}
           <div class="org-warn">{t('stash.org.overflow', { n: orgDry.overflow })}</div>
         {/if}

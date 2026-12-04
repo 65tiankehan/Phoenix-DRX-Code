@@ -605,6 +605,7 @@ export interface PhxOrganizeReport {
   collectedIds: string[]
   /** 安全箱内重排件数（范围勾了安全箱才有值） */
   secureMoved: number
+  evicted: number
   /** 写盘前的自动备份绝对路径；`null` 表示这次没写盘 */
   backup: string | null
   warnings: string[]
