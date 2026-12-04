@@ -1447,6 +1447,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     <div class="box-stage" style="--cols:{boxView.cols};--rows:{boxView.rows}">
       <div
         class="box-cells"
+        style="grid-template-columns:repeat({boxView.cols}, minmax(0, 1fr))"
       >
         {#each boxCells as cell (cell)}
           <!-- 空格按钮：点它把选中的东西挪到这一格；也接拖拽落点 -->
@@ -1471,7 +1472,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
             class:on={boxSel === it.id}
             class:dragging={boxDrag === it.id}
             type="button"
-            style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
+            style="left:calc({it.x} / {boxView.cols} * 100%);top:calc({it.y} / {boxView.rows} * 100%);width:calc({it.rot ? it.h : it.w} / {boxView.cols} * 100%);height:calc({it.rot ? it.w : it.h} / {boxView.rows} * 100%)"
             onclick={() => boxPick(it.id)}
             onpointerdown={(e) => boxPointerDown(e, it.id)}
           >
@@ -3113,7 +3114,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   .box-tidy:disabled { opacity: 0.45; cursor: default; }
   .box-note { font-size: 11.5px; color: var(--phx-green); }
   /* 物品层整体不吃指针事件，只有物品本身重新打开：这样指针能穿过空白落到空格层 */
-  .box-item { pointer-events: auto; cursor: grab; }
+  .box-item { position: absolute; margin: 2px; box-sizing: border-box; pointer-events: auto; cursor: grab; overflow: hidden; }
   .box-item.dragging { opacity: 0.4; cursor: grabbing; }
   .box-cell.over {
     border-color: var(--phx-accent);
@@ -3139,20 +3140,16 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
      格子边长由容器宽度算出（cqw），所以永远是正方形，且撑满卡片宽度。 */
   .box-stage {
     position: relative;
-    width: 100%;
-    margin: 14px 16px;
-    container-type: inline-size;
-    --cell: min(calc((100cqw - (var(--cols) - 1) * 4px) / var(--cols)), 56px);
+    /* 不写 width:100%：左右 16px 外边距 + 100% 会撑出卡片，网格居中后右边贴边、左边留白 */
+    margin: 16px;
   }
-  .box-cells,
-  .box-items {
+  .box-cells {
+    position: relative;
+    z-index: 0;
     display: grid;
     gap: 4px;
-    justify-content: center;
-    grid-template-columns: repeat(var(--cols), var(--cell));
-    grid-template-rows: repeat(var(--rows), var(--cell));
+    /* 列宽均分（内联 repeat(cols, minmax(0,1fr))），行高由格子的 aspect-ratio 撑开 */
   }
-  .box-cells { position: relative; z-index: 0; }
   .box-items {
     position: absolute;
     inset: 0;
@@ -3161,7 +3158,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
   .box-cell {
     width: 100%;
-    height: 100%;
+    /* 边长等于列宽：格子恒为正方形，行高随宽度自动撑开 */
+    aspect-ratio: 1;
     min-height: 0;
     border: 0.5px dashed var(--phx-sep);
     border-radius: 4px;
