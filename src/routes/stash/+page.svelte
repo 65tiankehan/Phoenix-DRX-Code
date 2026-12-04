@@ -1316,16 +1316,17 @@
       </div>
 
       <div class="org-sec">
-        <div class="org-head-row">
-          <span class="org-st">{t('stash.org.scope')}</span>
+        <div class="org-st">{t('stash.org.scope')}</div>
+        <div class="swrow">
+          <span class="org-lbl">{t('stash.org.scope.secure')}</span>
           <PhxSwitch bind:checked={orgSecure} label={t('stash.org.scope.secure')} />
         </div>
         <div class="swrow">
-          <span>{t('stash.org.scope.rig')}</span>
+          <span class="org-lbl">{t('stash.org.scope.rig')}</span>
           <PhxSwitch bind:checked={orgRig} label={t('stash.org.scope.rig')} />
         </div>
         <div class="swrow">
-          <span>{t('stash.org.scope.pockets')}</span>
+          <span class="org-lbl">{t('stash.org.scope.pockets')}</span>
           <PhxSwitch bind:checked={orgPockets} label={t('stash.org.scope.pockets')} />
         </div>
         <div class="org-next">{t('stash.org.scope.hint')}</div>
@@ -2667,6 +2668,16 @@
     margin-bottom: 8px;
   }
   .org-head-row .org-st { margin-bottom: 0; }
+  /* 开关行：标签左、开关右，行高与间距都落在 8 的刻度上 */
+  .swrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 26px;
+    padding: 4px 0;
+  }
+  .org-lbl { font-size: 12px; color: var(--phx-text-2); }
   .org-check {
     display: flex;
     align-items: center;
