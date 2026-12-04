@@ -18,7 +18,7 @@ use crate::profile::{is_safe_id, profiles_dir};
 use crate::stash::{stash_grid_size, ItemsDb};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use tauri::AppHandle;
@@ -46,6 +46,10 @@ pub struct OrganizeOpts {
     pub repack: bool,
     /// 整理范围：安全箱内部（`Inventory.equipment` 里 `slotId = SecuredContainer` 的那件）
     pub scope_secure: bool,
+    /// 整理范围：口袋（只把 1×1 的东西塞进空口袋，不动已有的）
+    pub scope_pockets: bool,
+    /// 整理范围：胸挂（只填空位，玩家摆好的格子一格不动）
+    pub scope_rig: bool,
 }
 
 impl Default for OrganizeOpts {
@@ -62,6 +66,8 @@ impl Default for OrganizeOpts {
             merge_stacks: false,
             repack: false,
             scope_secure: false,
+            scope_pockets: false,
+            scope_rig: false,
         }
     }
 }
@@ -108,6 +114,10 @@ pub struct OrganizeReport {
     pub collected_ids: Vec<String>,
     /// 安全箱内重排的件数（范围勾了安全箱才有值；不影响仓库那套报告）
     pub secure_moved: i64,
+    /// 塞进空口袋的件数（只 1×1，不动已有的）
+    pub pocket_filled: i64,
+    /// 塞进胸挂空位的件数（只填空位，不重排）
+    pub rig_filled: i64,
     /// 从箱子里请回仓库的枪件数（枪的占地随配件变，留在箱子里会被游戏丢进整理档位）
     pub evicted: i64,
     /// 写盘前自动备份的绝对路径；前端「撤回这次整理」直接拿它回档
@@ -457,14 +467,53 @@ pub fn organize(
         }
     }
 
-    // 只要有任何一种改动（重排 / 归箱 / 补建 / 合并 / 安全箱）就要落盘。
+    // 范围：口袋 / 胸挂。两条都只「填空位」，玩家已经摆好的东西一格不动
+    // （胸挂重排会打乱肌肉记忆，这条是最保守口径）。
+    if opts.scope_pockets || opts.scope_rig {
+        let (rf, pf) = fill_rig_and_pockets(
+            &mut raw,
+            &stash_id,
+            &db,
+            &meta,
+            opts.scope_rig,
+            opts.scope_pockets,
+        );
+        report.rig_filled = rf;
+        report.pocket_filled = pf;
+        // 口袋 / 胸挂是从仓库里「拿走」东西，仓库占用要按新状态重算，
+        // 否则报告里的行数与最大空区还是填之前的（玩家会以为没用）。
+        if rf > 0 || pf > 0 {
+            let (rest, _) = read_cells(&raw, &stash_id, &db, &cats);
+            let mut after = vec![false; (cols * rows) as usize];
+            for c in &rest {
+                mark(&mut after, cols, rows, c.x, c.y, c.w, c.h, c.rot);
+            }
+            report.rows_after = {
+                let mut max_row = 0i64;
+                for c in &rest {
+                    let (_, y, rot) = read_back(&raw, &c.id).unwrap_or((c.x, c.y, c.rot));
+                    let hh = if rot { c.w } else { c.h };
+                    if y + hh > max_row {
+                        max_row = y + hh;
+                    }
+                }
+                max_row
+            };
+            report.largest_free_after = largest_free_rect(&after, cols, rows);
+            report.free_cells = after.iter().filter(|v| !**v).count() as i64;
+        }
+    }
+
+    // 只要有任何一种改动（重排 / 归箱 / 补建 / 合并 / 安全箱 / 口袋 / 胸挂）就要落盘。
     // 只写 `moved > 0` 会让「只勾归箱、刚好没有别的要挪」变成假开关（2026-12-02 自查抓到）
     if !dry_run
         && (report.moved > 0
             || report.collected > 0
             || report.created > 0
             || report.merged > 0
-            || report.secure_moved > 0)
+            || report.secure_moved > 0
+            || report.rig_filled > 0
+            || report.pocket_filled > 0)
     {
         let backup_path = backup_before_write(app, &path)?;
         let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
@@ -739,6 +788,271 @@ fn organize_secure(
 /// 读某个网格容器里的直接子件（`parentId == parent_id`），位置取 `location.x/y/r`。
 /// 仓库顶层与安全箱都走这一条；模板缺失的（多半是 mod 物品）跳过并计数：
 /// 尺寸未知就排，等于拿猜的尺寸去排真仓库。
+/// 口袋 / 胸挂：只填空位，玩家已经摆好的一格不动。
+/// 口袋是 4 个固定 1×1 槽（`slotId` 就叫 `pocket1..pocket4`，`location` 恒 0,0）；
+/// 胸挂是多网格容器（`slotId` 是网格序号 `"1".."12"`，`location` 是组内坐标）。
+/// 胸挂整块重排会打乱肌肉记忆，所以这里只往空位塞，不挪任何已有物品。
+/// 把一个网格容器（胸挂 / 口袋）的空位塞满：只填空格，玩家已经摆好的一格不动。
+/// 胸挂与口袋都是多网格容器（口袋 1×1、1×2、1×2、1×1，胸挂 12 块），
+/// 每块网格有自己的过滤器，所以放置前要按该格的过滤器过一遍。
+fn fill_one_grids(
+    raw: &mut Value,
+    container_id: &str,
+    specs: &[(i64, i64, Vec<String>)],
+    db: &ItemsDb,
+    meta: &TplMeta,
+    cands: &[(String, String, i64, i64)],
+    used: &mut HashSet<String>,
+    plan: &mut Vec<(String, String, String, i64, i64, bool)>,
+    pocket_slot: bool,
+) -> i64 {
+    let mut occ: Vec<Vec<bool>> = specs
+        .iter()
+        .map(|(w, h, _)| vec![false; (*w * *h) as usize])
+        .collect();
+
+    if let Some(arr) = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(|v| v.as_array())
+    {
+        for it in arr {
+            if it.get("parentId").and_then(|v| v.as_str()) != Some(container_id) {
+                continue;
+            }
+            let slot = it.get("slotId").and_then(|v| v.as_str()).unwrap_or("");
+            let Ok(gi) = slot.parse::<usize>() else {
+                continue;
+            };
+            if gi >= occ.len() {
+                continue;
+            }
+            let tpl = it.get("_tpl").and_then(|v| v.as_str()).unwrap_or("");
+            let Some(props) = db.entries.get(tpl) else {
+                continue;
+            };
+            let (w, h) = props.size();
+            let loc = it.get("location");
+            let x = loc.and_then(|l| l.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+            let y = loc.and_then(|l| l.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+            let rot = loc
+                .and_then(|l| l.get("r"))
+                .and_then(|v| v.as_str())
+                .map(|r| r.eq_ignore_ascii_case("Vertical"))
+                .unwrap_or(false);
+            let (gw, gh, _) = &specs[gi];
+            let (ww, hh) = if rot { (h, w) } else { (w, h) };
+            for dy in 0..hh {
+                for dx in 0..ww {
+                    let (cx, cy) = (x + dx, y + dy);
+                    if cx >= 0 && cy >= 0 && cx < *gw && cy < *gh {
+                        let idx = (cy * *gw + cx) as usize;
+                        if idx < occ[gi].len() {
+                            occ[gi][idx] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut filled = 0;
+    for (id, tpl, w, h) in cands {
+        if used.contains(id) {
+            continue;
+        }
+        let mut placed = false;
+        'grids: for (gi, (gw, gh, filters)) in specs.iter().enumerate() {
+            if !meta.fits_filters(filters, tpl) {
+                continue;
+            }
+            for rot in [false, true] {
+                let (ww, hh) = if rot { (*h, *w) } else { (*w, *h) };
+                if ww > *gw || hh > *gh {
+                    continue;
+                }
+                for y in 0..=(*gh - hh) {
+                    for x in 0..=(*gw - ww) {
+                        let mut free = true;
+                        'scan: for dy in 0..hh {
+                            for dx in 0..ww {
+                                let idx = ((y + dy) * *gw + (x + dx)) as usize;
+                                if occ[gi][idx] {
+                                    free = false;
+                                    break 'scan;
+                                }
+                            }
+                        }
+                        if !free {
+                            continue;
+                        }
+                        for dy in 0..hh {
+                            for dx in 0..ww {
+                                let idx = ((y + dy) * *gw + (x + dx)) as usize;
+                                occ[gi][idx] = true;
+                            }
+                        }
+                        // 口袋的槽位名是 `pocket1..pocket4`（真实档 `627a4e6b…` 实测），
+                        // 不是网格序号；胸挂才是 `"1".."12"`。写错名字游戏会把东西丢进整理档位。
+                        let slot_id = if pocket_slot {
+                            format!("pocket{}", gi + 1)
+                        } else {
+                            gi.to_string()
+                        };
+                        plan.push((id.clone(), container_id.to_string(), slot_id, x, y, rot));
+                        used.insert(id.clone());
+                        filled += 1;
+                        placed = true;
+                        break 'grids;
+                    }
+                }
+            }
+        }
+        let _ = placed;
+    }
+    filled
+}
+
+/// 口袋与胸挂：都走 `fill_one_grids`，先填口袋（1×1 的小东西），再填胸挂空位。
+/// 不重排、不搬走已经在里面的东西：胸挂整块重排会打乱玩家的肌肉记忆。
+fn fill_rig_and_pockets(
+    raw: &mut Value,
+    stash_id: &str,
+    db: &ItemsDb,
+    meta: &TplMeta,
+    want_rig: bool,
+    want_pocket: bool,
+) -> (i64, i64) {
+    let Some(root) = raw
+        .pointer("/characters/pmc/Inventory/equipment")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+    else {
+        return (0, 0);
+    };
+
+    let mut rig: Option<(String, String)> = None;
+    let mut pockets: Option<(String, String)> = None;
+    {
+        let Some(arr) = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+        else {
+            return (0, 0);
+        };
+        for it in arr {
+            if it.get("parentId").and_then(|v| v.as_str()) != Some(root.as_str()) {
+                continue;
+            }
+            let (Some(id), Some(tpl)) = (
+                it.get("_id").and_then(|v| v.as_str()),
+                it.get("_tpl").and_then(|v| v.as_str()),
+            ) else {
+                continue;
+            };
+            match it.get("slotId").and_then(|v| v.as_str()).unwrap_or("") {
+                "TacticalVest" => rig = Some((id.to_string(), tpl.to_string())),
+                "Pockets" => pockets = Some((id.to_string(), tpl.to_string())),
+                _ => {}
+            }
+        }
+    }
+
+    let mut cands: Vec<(String, String, i64, i64)> = Vec::new();
+    {
+        let Some(arr) = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+        else {
+            return (0, 0);
+        };
+        for it in arr {
+            if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
+                continue;
+            }
+            let (Some(id), Some(tpl)) = (
+                it.get("_id").and_then(|v| v.as_str()),
+                it.get("_tpl").and_then(|v| v.as_str()),
+            ) else {
+                continue;
+            };
+            let Some(props) = db.entries.get(tpl) else {
+                continue;
+            };
+            if meta.grid_of(tpl).is_some() || meta.is_weapon(tpl) {
+                continue;
+            }
+            let (w, h) = props.size();
+            cands.push((id.to_string(), tpl.to_string(), w, h));
+        }
+    }
+    cands.sort_by(|a, b| (b.2 * b.3).cmp(&(a.2 * a.3)));
+
+    let mut used: HashSet<String> = HashSet::new();
+    let mut plan: Vec<(String, String, String, i64, i64, bool)> = Vec::new();
+    let mut pocket_filled = 0;
+    let mut rig_filled = 0;
+
+    if want_pocket {
+        if let Some((pid, ptpl)) = &pockets {
+            if let Some(specs) = meta.grid_specs(ptpl) {
+                pocket_filled = fill_one_grids(
+                    raw,
+                    pid,
+                    specs,
+                    db,
+                    meta,
+                    &cands,
+                    &mut used,
+                    &mut plan,
+                    true,
+                );
+            }
+        }
+    }
+    if want_rig {
+        if let Some((rid, rtpl)) = &rig {
+            if let Some(specs) = meta.grid_specs(rtpl) {
+                rig_filled = fill_one_grids(
+                    raw,
+                    rid,
+                    specs,
+                    db,
+                    meta,
+                    &cands,
+                    &mut used,
+                    &mut plan,
+                    false,
+                );
+            }
+        }
+    }
+
+    if !plan.is_empty() {
+        if let Some(list) = raw
+            .pointer_mut("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array_mut())
+        {
+            for it in list.iter_mut() {
+                let Some(id) = it.get("_id").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
+                    continue;
+                };
+                let Some((_, parent, slot, x, y, rot)) = plan.iter().find(|p| p.0 == id) else {
+                    continue;
+                };
+                it["parentId"] = json!(parent);
+                it["slotId"] = json!(slot);
+                it["location"] = json!({
+                    "x": x,
+                    "y": y,
+                    "r": if *rot { "Vertical" } else { "Horizontal" }
+                });
+            }
+        }
+    }
+
+    (rig_filled, pocket_filled)
+}
+
 fn read_cells(
     raw: &Value,
     parent_id: &str,

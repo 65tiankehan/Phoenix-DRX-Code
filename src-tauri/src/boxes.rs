@@ -28,6 +28,10 @@ pub struct TplMeta {
     /// 有槽位的模板是「穿戴件」（胸挂 / 防弹衣 / 头盔 / 背心），它们内部不是仓库那种
     /// 连续网格，槽位语义也跟箱子的 main/cartridges 完全不同 —— 体检要据此跳过。
     slot_names: HashMap<String, Vec<String>>,
+    /// 全部网格的内格尺寸（胸挂是多网格，`Grids[0]` 只是其中一格）。
+    grids_all: HashMap<String, Vec<(i64, i64)>>,
+    /// 多网格容器的逐格规格（宽、高、该格接受的过滤器）；胸挂与口袋都走这条路径。
+    grid_specs: HashMap<String, Vec<(i64, i64, Vec<String>)>>,
 }
 
 /// 武器的公共祖类（真实模板实测：AK 链 `5ac4cd10 → 5447b5f1 Item → 5422acb9 …`）
@@ -91,6 +95,20 @@ impl TplMeta {
     }
 
     /// 这个模板是不是「穿戴件」（自带 `Slots`）。
+    /// 多网格容器的逐格规格（宽、高、过滤器）；口袋与胸挂都走这条路径。
+    pub fn grid_specs(&self, tpl: &str) -> Option<&Vec<(i64, i64, Vec<String>)>> {
+        self.grid_specs.get(tpl)
+    }
+
+    /// 物品能否放进某个网格：过滤器为空视为不设限，否则沿祖先链命中即可。
+    pub fn fits_filters(&self, filters: &[String], item_tpl: &str) -> bool {
+        if filters.is_empty() {
+            return true;
+        }
+        let ch = self.chain(item_tpl);
+        ch.iter().any(|t| filters.iter().any(|x| x == t))
+    }
+
     /// 真机撞出来的误报源：胸挂 / 防弹衣 / 头盔的槽位叫 `Soft_armor_front`、`Groin`、
     /// `Front_plate`，它们既不是箱子的 main/cartridges，也不是连续网格，
     /// 用箱子的口径去量必然报错，所以体检遇到它们要整块跳过。
@@ -107,6 +125,8 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
         filters: HashMap::new(),
         excluded: HashMap::new(),
         slot_names: HashMap::new(),
+        grids_all: HashMap::new(),
+        grid_specs: HashMap::new(),
     };
     let path = Path::new(db_dir).join("templates").join("items.json");
     let Ok(txt) = fs::read_to_string(path) else {
@@ -144,6 +164,40 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
         let Some(g0) = props.pointer("/Grids/0/_props") else {
             continue;
         };
+        // 多网格容器的全部内格与逐格过滤器：胸挂 12 块、口袋 4 块，
+        // 只记 `Grids[0]` 会把其余几块当不存在（2026-12-04 踩过）。
+        if let Some(arr) = props.get("Grids").and_then(|x| x.as_array()) {
+            let mut all: Vec<(i64, i64)> = Vec::new();
+            let mut specs: Vec<(i64, i64, Vec<String>)> = Vec::new();
+            for g in arr {
+                if let Some(p) = g.get("_props") {
+                    let n = |k: &str| p.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
+                    let (w, h) = (n("cellsH"), n("cellsV"));
+                    if w > 0 && h > 0 {
+                        all.push((w, h));
+                        let mut f: Vec<String> = Vec::new();
+                        if let Some(fl) = p
+                            .get("filters")
+                            .and_then(|x| x.as_array())
+                            .and_then(|a| a.first())
+                            .and_then(|x| x.get("Filter"))
+                            .and_then(|x| x.as_array())
+                        {
+                            for x in fl {
+                                if let Some(s) = x.as_str() {
+                                    f.push(s.to_string());
+                                }
+                            }
+                        }
+                        specs.push((w, h, f));
+                    }
+                }
+            }
+            if all.len() > 1 {
+                meta.grids_all.insert(tpl.clone(), all);
+                meta.grid_specs.insert(tpl.clone(), specs);
+            }
+        }
         let num = |k: &str| g0.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
         let (cw, ch) = (num("cellsH"), num("cellsV"));
         if cw > 0 && ch > 0 {

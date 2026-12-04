@@ -336,6 +336,14 @@
   let orgDry = $state<PhxOrganizeReport | null>(null)
   let orgBusy = $state(false)
   let orgAsk = $state(false)
+  /** 已存的多套方案：名字 → 那套勾选（localStorage 一个键存整个字典） */
+  let orgPlans = $state<Record<string, PhxOrganizeOpts>>({})
+  /** 新建方案时填的名字 */
+  let orgPlanName = $state('')
+  /** 当前套用的是哪一套（空串=没有） */
+  let orgPlanActive = $state('')
+  /** 待确认删除的方案名（空串=没有待删） */
+  let orgPlanDel = $state('')
   const ORG_STRATEGIES = ['category', 'size', 'keep', 'name'] as const
   const ORG_CORNERS = ['tl', 'bl', 'tr', 'br'] as const
   /**
@@ -355,6 +363,8 @@
   let orgMerge = $state(false)
   let orgRepack = $state(false)
   let orgSecure = $state(false)
+  let orgPockets = $state(false)
+  let orgRig = $state(false)
   let orgBoxSel = $state<string[]>(['ammo', 'money', 'grenade', 'meds'])
 
   /** 预览态：只在「算过但没写盘」时把计划叠到格子上；改任何选项都会清掉 */
@@ -366,7 +376,39 @@
   /** 上一次整理留下的备份路径；有值才在抽屉底部给「撤回」 */
   let lastBackup = $state<string | null>(null)
 
+  /** 多套方案存一个字典；旧版单方案（ORG_PLAN_KEY）首次读取时迁移成「上次用的」 */
+  const ORG_PLANS_KEY = 'phx.organize.plans'
   const ORG_PLAN_KEY = 'phx.organize.plan'
+
+  function orgPersistPlans(): void {
+    try {
+      localStorage.setItem(ORG_PLANS_KEY, JSON.stringify(orgPlans))
+    } catch {
+      toast.error(t('stash.toast.failed'))
+    }
+  }
+
+  /** 读全部方案；顺手把旧版单方案迁移进来（只做一次，迁完删旧键） */
+  function orgReadPlans(): void {
+    try {
+      const raw = localStorage.getItem(ORG_PLANS_KEY)
+      if (raw) {
+        const m = JSON.parse(raw) as Record<string, PhxOrganizeOpts>
+        if (m && typeof m === 'object') orgPlans = m
+      }
+      const legacy = localStorage.getItem(ORG_PLAN_KEY)
+      if (legacy) {
+        const p = JSON.parse(legacy) as PhxOrganizeOpts
+        if (p && typeof p === 'object' && !orgPlans[t('stash.org.plan.legacy')]) {
+          orgPlans = { ...orgPlans, [t('stash.org.plan.legacy')]: p }
+          orgPersistPlans()
+        }
+        localStorage.removeItem(ORG_PLAN_KEY)
+      }
+    } catch {
+      /* 存值坏了就当没有，不抛到界面 */
+    }
+  }
 
   const orgOpts = (): PhxOrganizeOpts => ({
     strategy: orgStrategy,
@@ -379,7 +421,9 @@
     createBoxes: orgCreate,
     mergeStacks: orgMerge,
     repack: orgRepack,
-    scopeSecure: orgSecure
+    scopeSecure: orgSecure,
+    scopePockets: orgPockets,
+    scopeRig: orgRig
   })
 
   function toggleBox(key: string): void {
@@ -388,40 +432,61 @@
     orgBoxSel = orgBoxSel.includes(key) ? orgBoxSel.filter((k) => k !== key) : [...orgBoxSel, key]
   }
 
-  /** 存方案：把当前这套勾选记在本地，下次开抽屉自动套用 */
-  function orgSavePlan(): void {
-    try {
-      localStorage.setItem(ORG_PLAN_KEY, JSON.stringify(orgOpts()))
-      playSound('success')
-      toast.success(t('stash.org.plan.saved'))
-    } catch {
-      toast.error(t('stash.toast.failed'))
-    }
+  /** 把一套方案写回九个选项；坏的字段直接忽略，不抛到界面 */
+  function orgApplyOpts(p: Partial<PhxOrganizeOpts>): void {
+    if (ORG_STRATEGIES.includes(p.strategy as (typeof ORG_STRATEGIES)[number])) orgStrategy = p.strategy!
+    if (ORG_CORNERS.includes(p.corner as (typeof ORG_CORNERS)[number])) orgCorner = p.corner!
+    if (typeof p.padTop === 'number') orgPadTop = Math.min(3, Math.max(0, Math.round(p.padTop)))
+    if (typeof p.padBottom === 'number') orgPadBottom = Math.min(3, Math.max(0, Math.round(p.padBottom)))
+    if (typeof p.keepRows === 'number') orgKeepRows = Math.min(5, Math.max(0, Math.round(p.keepRows)))
+    if (typeof p.collect === 'boolean') orgCollect = p.collect
+    if (typeof p.createBoxes === 'boolean') orgCreate = p.createBoxes
+    if (typeof p.mergeStacks === 'boolean') orgMerge = p.mergeStacks
+    if (typeof p.repack === 'boolean') orgRepack = p.repack
+    if (typeof p.scopeSecure === 'boolean') orgSecure = p.scopeSecure
+    if (typeof p.scopePockets === 'boolean') orgPockets = p.scopePockets
+    if (typeof p.scopeRig === 'boolean') orgRig = p.scopeRig
+    if (Array.isArray(p.boxes)) orgBoxSel = p.boxes.filter((k) => ORG_BOXES.includes(k as (typeof ORG_BOXES)[number]))
   }
 
-  /** 套用方案：一次性把九个选项都写回来；坏的存值直接忽略，不抛到界面 */
+  /** 存方案：名字为空就用「方案 N」；同名覆盖 */
+  function orgSavePlan(): void {
+    const name = orgPlanName.trim() || t('stash.org.plan.untitled', { n: Object.keys(orgPlans).length + 1 })
+    orgPlans = { ...orgPlans, [name]: orgOpts() }
+    orgPlanActive = name
+    orgPlanName = ''
+    orgPersistPlans()
+    playSound('success')
+    toast.success(t('stash.org.plan.saved'))
+  }
+
+  /** 套用某一套方案 */
+  function orgApplyPlan(name: string): void {
+    const p = orgPlans[name]
+    if (!p) return
+    orgApplyOpts(p)
+    orgPlanActive = name
+    orgDry = null
+    playSound('ui')
+    toast.info(t('stash.org.plan.loaded'))
+  }
+
+  /** 删掉一套方案（界面上先要一次确认） */
+  function orgDeletePlan(name: string): void {
+    const next = { ...orgPlans }
+    delete next[name]
+    orgPlans = next
+    if (orgPlanActive === name) orgPlanActive = ''
+    orgPlanDel = ''
+    orgPersistPlans()
+    playSound('pop')
+  }
+
+  /** 开抽屉时自动套用上次用过的方案；没有就不动当前勾选 */
   function orgLoadPlan(): void {
-    try {
-      const raw = localStorage.getItem(ORG_PLAN_KEY)
-      if (!raw) return
-      const p = JSON.parse(raw) as Partial<PhxOrganizeOpts>
-      if (ORG_STRATEGIES.includes(p.strategy as (typeof ORG_STRATEGIES)[number])) orgStrategy = p.strategy!
-      if (ORG_CORNERS.includes(p.corner as (typeof ORG_CORNERS)[number])) orgCorner = p.corner!
-      if (typeof p.padTop === 'number') orgPadTop = Math.min(3, Math.max(0, Math.round(p.padTop)))
-      if (typeof p.padBottom === 'number') orgPadBottom = Math.min(3, Math.max(0, Math.round(p.padBottom)))
-      if (typeof p.keepRows === 'number') orgKeepRows = Math.min(5, Math.max(0, Math.round(p.keepRows)))
-      if (typeof p.collect === 'boolean') orgCollect = p.collect
-      if (typeof p.createBoxes === 'boolean') orgCreate = p.createBoxes
-      if (typeof p.mergeStacks === 'boolean') orgMerge = p.mergeStacks
-      if (typeof p.repack === 'boolean') orgRepack = p.repack
-      if (typeof p.scopeSecure === 'boolean') orgSecure = p.scopeSecure
-      if (Array.isArray(p.boxes)) orgBoxSel = p.boxes.filter((k) => ORG_BOXES.includes(k as (typeof ORG_BOXES)[number]))
-      playSound('ui')
-      orgDry = null
-      toast.info(t('stash.org.plan.loaded'))
-    } catch {
-      toast.error(t('stash.toast.failed'))
-    }
+    orgReadPlans()
+    const active = orgPlans[orgPlanActive]
+    if (active) orgApplyOpts(active)
   }
 
   function openOrganize(): void {
@@ -1255,6 +1320,14 @@
           <span class="org-st">{t('stash.org.scope')}</span>
           <PhxSwitch bind:checked={orgSecure} label={t('stash.org.scope.secure')} />
         </div>
+        <div class="swrow">
+          <span>{t('stash.org.scope.rig')}</span>
+          <PhxSwitch bind:checked={orgRig} label={t('stash.org.scope.rig')} />
+        </div>
+        <div class="swrow">
+          <span>{t('stash.org.scope.pockets')}</span>
+          <PhxSwitch bind:checked={orgPockets} label={t('stash.org.scope.pockets')} />
+        </div>
         <div class="org-next">{t('stash.org.scope.hint')}</div>
       </div>
 
@@ -1295,12 +1368,45 @@
       <div class="org-sec">
         <div class="org-head-row">
           <span class="org-st">{t('stash.org.plan')}</span>
-          <div class="org-plan-btns">
-            <button class="btn ghost sm" type="button" onclick={orgSavePlan}>{t('stash.org.plan.save')}</button>
-            <button class="btn ghost sm" type="button" onclick={orgLoadPlan}>{t('stash.org.plan.load')}</button>
-          </div>
+          <span class="org-plan-count">{Object.keys(orgPlans).length}</span>
         </div>
-        <div class="org-next">{t('stash.org.plan.hint')}</div>
+        <div class="org-plan-row">
+          <input
+            class="org-plan-name"
+            type="text"
+            maxlength="16"
+            placeholder={t('stash.org.plan.ph')}
+            aria-label={t('stash.org.plan.ph')}
+            bind:value={orgPlanName}
+            onkeydown={(e) => e.key === 'Enter' && orgSavePlan()}
+          />
+          <button class="btn ghost sm" type="button" onclick={orgSavePlan}>{t('stash.org.plan.save')}</button>
+        </div>
+        {#if Object.keys(orgPlans).length}
+          <div class="org-plans">
+            {#each Object.keys(orgPlans) as name (name)}
+              {#if orgPlanDel === name}
+                <span class="org-plan-del">
+                  <span class="org-plan-ask">{t('stash.org.plan.delAsk', { name })}</span>
+                  <button class="org-plan-x" type="button" onclick={() => orgDeletePlan(name)}>{t('stash.org.confirmYes')}</button>
+                  <button class="org-plan-x" type="button" onclick={() => (orgPlanDel = '')}>{t('stash.org.cancel')}</button>
+                </span>
+              {:else}
+                <span class="org-plan-chip" class:on={orgPlanActive === name}>
+                  <button class="org-plan-pick" type="button" onclick={() => orgApplyPlan(name)}>{name}</button>
+                  <button
+                    class="org-plan-x"
+                    type="button"
+                    aria-label={t('stash.org.plan.del')}
+                    onclick={() => (orgPlanDel = name)}>✕</button
+                  >
+                </span>
+              {/if}
+            {/each}
+          </div>
+        {:else}
+          <div class="org-next">{t('stash.org.plan.none')}</div>
+        {/if}
       </div>
     </div>
     <div class="org-foot">
@@ -1321,6 +1427,12 @@
         {/if}
         {#if orgDry.secureMoved}
           <div class="org-report">{t('stash.org.report.secure', { n: orgDry.secureMoved })}</div>
+        {/if}
+        {#if orgDry.rigFilled}
+          <div class="org-report">{t('stash.org.report.rig', { n: orgDry.rigFilled })}</div>
+        {/if}
+        {#if orgDry.pocketFilled}
+          <div class="org-report">{t('stash.org.report.pocket', { n: orgDry.pocketFilled })}</div>
         {/if}
         {#if orgDry.evicted}
           <div class="org-report">{t('stash.org.report.evicted', { n: orgDry.evicted })}</div>
@@ -2563,7 +2675,66 @@
     font-size: 11.5px;
     color: var(--phx-text-2);
   }
-  .org-plan-btns { display: flex; gap: 8px; }
+  .org-plan-count { font-size: 11.5px; color: var(--phx-text-3); font-variant-numeric: tabular-nums; }
+  .org-plan-row { display: flex; gap: 8px; align-items: center; }
+  .org-plan-name {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+    color: var(--phx-text);
+    background: var(--phx-surface);
+    border: 1px solid var(--phx-sep);
+    border-radius: var(--phx-r-chip, 8px);
+  }
+  .org-plan-name::placeholder { color: var(--phx-text-3); }
+  .org-plan-name:focus-visible { outline: none; border-color: var(--phx-accent); }
+  .org-plans { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .org-plan-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 2px 0 10px;
+    height: 26px;
+    border: 1px solid var(--phx-sep);
+    border-radius: 999px;
+    background: var(--phx-surface);
+  }
+  .org-plan-chip.on { border-color: var(--phx-accent); background: var(--phx-accent-soft); }
+  .org-plan-pick {
+    font-size: 11.5px;
+    color: var(--phx-text-2);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .org-plan-chip.on .org-plan-pick { color: var(--phx-text); }
+  .org-plan-x {
+    font-size: 11px;
+    line-height: 1;
+    color: var(--phx-text-3);
+    background: none;
+    border: 0;
+    padding: 0 6px;
+    height: 24px;
+    cursor: pointer;
+  }
+  .org-plan-x:hover { color: var(--phx-danger); }
+  .org-plan-del {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    height: 26px;
+    border: 1px solid color-mix(in srgb, var(--phx-danger) 40%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--phx-danger) 12%, transparent);
+    font-size: 11.5px;
+    color: var(--phx-text-2);
+  }
+  .org-plan-ask { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btn.sm { padding: 6px 12px; font-size: 11.5px; }
   .org-step {
     display: flex;

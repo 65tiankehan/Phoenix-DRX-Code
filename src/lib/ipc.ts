@@ -572,6 +572,10 @@ export interface PhxOrganizeOpts {
   repack: boolean
   /** 整理范围：安全箱内部（默认关；打开才会碰安全箱） */
   scopeSecure: boolean
+  /** 整理范围：口袋（只把 1×1 的东西塞进空口袋） */
+  scopePockets?: boolean
+  /** 整理范围：胸挂（只填空位，不动已摆好的） */
+  scopeRig?: boolean
 }
 
 export interface PhxOrganizeMove {
@@ -605,6 +609,10 @@ export interface PhxOrganizeReport {
   collectedIds: string[]
   /** 安全箱内重排件数（范围勾了安全箱才有值） */
   secureMoved: number
+  /** 塞进空口袋的件数 */
+  pocketFilled: number
+  /** 塞进胸挂空位的件数 */
+  rigFilled: number
   evicted: number
   /** 写盘前的自动备份绝对路径；`null` 表示这次没写盘 */
   backup: string | null
