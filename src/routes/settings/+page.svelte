@@ -51,6 +51,7 @@
   let autoAddScavSkills = $state(false)
   let showSponsor = $state(true)
   let itemIcons = $state(true)
+  let festiveAvatars = $state(false)
   let issueHandling = $state<PhxIssueHandling>('ask')
   // 物品图标开关：即时生效，关掉后页面里的图位立刻回落成首字色块
   $effect(() => setIconsEnabled(itemIcons))
@@ -64,6 +65,7 @@
     const s = autoAddScavSkills
     const sp = showSponsor
     const ic = itemIcons
+    const fa = festiveAvatars
     const h = issueHandling
     const aiCfg = ai
     if (!armed || !aiCfg) return
@@ -74,6 +76,7 @@
         autoAddScavSkills: s,
         showSponsor: sp,
         itemIcons: ic,
+        festiveAvatars: fa,
         issueHandling: h,
         ai: {
           enabled: aiCfg.enabled,
@@ -117,6 +120,7 @@
       autoAddScavSkills = settings.autoAddScavSkills
       showSponsor = settings.showSponsor
       itemIcons = settings.itemIcons
+      festiveAvatars = settings.festiveAvatars
       issueHandling = settings.issueHandling
       if (aiCfg) ai = aiCfg
       // 兜底：AI 视图加载失败也不能卡死整页保存链（settings.ai 自带同值字段）
@@ -487,6 +491,13 @@
                 <div class="sdesc">{t('settings.itemIcons.desc')}</div>
               </div>
               <PhxSwitch bind:checked={itemIcons} label={t('settings.itemIcons')} />
+            </div>
+            <div class="srow">
+              <div class="stext">
+                <div class="slabel">{t('settings.festiveAvatars')}</div>
+                <div class="sdesc">{t('settings.festiveAvatars.desc')}</div>
+              </div>
+              <PhxSwitch bind:checked={festiveAvatars} label={t('settings.festiveAvatars')} />
             </div>
             <div class="srow">
               <div class="stext">

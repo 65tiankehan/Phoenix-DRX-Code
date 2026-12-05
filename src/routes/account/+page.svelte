@@ -540,7 +540,7 @@
     gap: 6px;
     text-decoration: none;
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
   }
   .btn:hover {
     filter: brightness(1.1);

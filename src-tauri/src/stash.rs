@@ -998,7 +998,7 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
     }
 
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
@@ -2179,11 +2179,20 @@ mod tests {    use super::*;
     }
 
     #[test]
-    fn move_rejects_container_child() {
+    fn move_container_child_needs_database_grid() {
+        // 2026-12-04 起容器子件也能换格子（箱内直接摆，比拿进拿出安全），
+        // 它的网格尺寸来自父级模板，必须读服务器物品库；拿不到数据库时
+        // 要干净拒绝，不能把子件写到猜出来的格子上。
         let mut raw = stash_fixture();
+        let before = raw.clone();
         let db = db_with(&[("T_W1H1", 1, 1), ("T_W2H2", 2, 2)]);
         let err = move_item_in_stash(&mut raw, "STASH", "INBOX", 1, 1, false, "", &db).unwrap_err();
-        assert!(err.contains("容器"), "应提示容器内物品不能直接移动，实际：{}", err);
+        assert!(
+            err.contains("路径") || err.contains("找不到"),
+            "缺少数据库时应报路径错误，实际：{}",
+            err
+        );
+        assert_eq!(raw, before, "拒绝落位时不能改动存档");
     }
 
     #[test]
@@ -2526,7 +2535,7 @@ mod tests {    use super::*;
     fn add_item_fills_magazine_with_cartridges() {
         let dir = std::env::temp_dir().join(format!("phx-mag-{}", new_item_id(1)));
         fs::create_dir_all(dir.join("templates")).expect("建临时目录");
-        fs::write(
+        crate::atomic::write_atomic(
             dir.join("templates").join("items.json"),
             r#"{
               "5811ce772459770e9e5f9532": { "_props": { "Width": 10, "Height": 10,
@@ -2590,7 +2599,7 @@ mod tests {    use super::*;
     fn cartridges_split_over_stack_limit() {
         let dir = std::env::temp_dir().join(format!("phx-magbig-{}", new_item_id(3)));
         fs::create_dir_all(dir.join("templates")).expect("建临时目录");
-        fs::write(
+        crate::atomic::write_atomic(
             dir.join("templates").join("items.json"),
             r#"{
               "5811ce772459770e9e5f9532": { "_props": { "Width": 10, "Height": 10,
@@ -2636,7 +2645,7 @@ mod tests {    use super::*;
     fn add_item_fills_armor_plates() {
         let dir = std::env::temp_dir().join(format!("phx-armor-{}", new_item_id(4)));
         fs::create_dir_all(dir.join("templates")).expect("建临时目录");
-        fs::write(
+        crate::atomic::write_atomic(
             dir.join("templates").join("items.json"),
             r#"{
               "5811ce772459770e9e5f9532": { "_props": { "Width": 10, "Height": 10,

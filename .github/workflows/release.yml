@@ -31,10 +31,26 @@ jobs:
       - run: npm run lint
       - run: npm run test
 
+  # 2026-12-05 立：Rust 单测独立成 job，跑在 windows 上（与发布同平台，省掉 Linux 装 webkit 依赖）。
+  # 只跑 --lib：真实库的 25 条标了 #[ignore]，CI 没有 E:\EFT，不跑。
+  rust-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # tauri build.rs 会检查 frontendDist 目录存在，CI 里补一个占位
+      - run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          if (-not (Test-Path build/index.html)) { Set-Content build/index.html '<!doctype html>' }
+      - run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
   build-windows:
     # tag 推送 或 手动传入 tag 才构建发布；日常 push / PR 只验证
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')
-    needs: verify
+    needs: [verify, rust-tests]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

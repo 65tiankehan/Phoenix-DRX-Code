@@ -358,7 +358,7 @@
     height: 32px;
     padding: 0 18px;
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
     border: 0;
     border-radius: var(--phx-r-btn);
     font: inherit;

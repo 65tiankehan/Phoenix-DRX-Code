@@ -57,6 +57,8 @@ pub struct Settings {
     pub show_sponsor: bool,
     /// 是否显示真实物品图标（关闭后一律用首字色块，也不联网下载）
     pub item_icons: bool,
+    /// 商人头像是否用节日版（`images/trader/halloween/<avatarId>.png`，缺图回落普通头像）
+    pub festive_avatars: bool,
     /// AI 助手配置（密钥存系统凭据库，不入本文件）
     pub ai: AiSettings,
 }
@@ -70,6 +72,7 @@ impl Default for Settings {
             check_updates: true,
             show_sponsor: true,
             item_icons: true,
+            festive_avatars: false,
             ai: AiSettings::default(),
         }
     }
@@ -93,7 +96,7 @@ fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    crate::atomic::write_atomic(path, json).map_err(|e| e.to_string())
 }
 
 /// 读取全部设置

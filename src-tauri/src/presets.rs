@@ -246,7 +246,7 @@ fn with_profile(
     let backup_path = backup_before_write(app, &path)?;
     f(&mut raw)?;
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
@@ -449,7 +449,7 @@ pub fn build_import(
     let imported_n = imported.len();
     builds_arr_mut(&mut raw, pointer)?.extend(imported);
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(ImportResult {
         imported: imported_n,
         failed,
@@ -472,7 +472,7 @@ pub fn build_export(
         .and_then(|v| v.as_array())
         .and_then(|arr| find_build(arr, target))
         .ok_or("查无该预设")?;
-    fs::write(
+    crate::atomic::write_atomic(
         path,
         serde_json::to_string_pretty(build).map_err(|e| e.to_string())?,
     )
@@ -500,7 +500,7 @@ pub fn builds_export_all(
         };
         let name = build_name(b).unwrap_or(bid);
         let path = Path::new(dir).join(format!("{}-{}.json", prefix, safe_filename(name)));
-        fs::write(
+        crate::atomic::write_atomic(
             &path,
             serde_json::to_string_pretty(b).map_err(|e| e.to_string())?,
         )

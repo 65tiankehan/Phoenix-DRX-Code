@@ -544,7 +544,7 @@
   }
   .btn.primary {
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
   }
   .btn.primary:not(:disabled):hover {
     filter: brightness(1.12);
@@ -802,7 +802,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--phx-on-accent);
     border: none;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   }
@@ -810,7 +810,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--phx-on-accent);
     border: none;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   }
@@ -907,8 +907,8 @@
     top: 2.5px;
     width: 5px;
     height: 9px;
-    border-right: 2px solid #fff;
-    border-bottom: 2px solid #fff;
+    border-right: 2px solid var(--phx-on-accent);
+    border-bottom: 2px solid var(--phx-on-accent);
     transform: rotate(45deg);
   }
 

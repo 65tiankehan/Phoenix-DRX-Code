@@ -239,6 +239,8 @@ pub const BOX_TYPES: &[(&str, &str, &str)] = &[
     ("weapon", "59fb023c86f7746d0d4b423c", "武器箱"),
     ("thicc", "5c0a840b86f7742ffa4f2482", "THICC 物品箱"),
     ("thiccWeapon", "5b6d9ce188a4501afc1b2b25", "THICC 武器箱"),
+    ("keys", "59fafd4b86f7745ca07e1232", "钥匙包"),
+    ("keycards", "619cbf9e0a7c3a1a2731940a", "钥匙卡夹"),
 ];
 
 pub fn box_tpl(key: &str) -> Option<&'static str> {
@@ -399,6 +401,15 @@ mod tests {
         assert!(!meta.allows("5aafbcd986f7745e590fff23", rifle), "医疗箱不该接收步枪");
         assert!(meta.is_weapon(rifle), "M4A1 应被判成武器");
         assert!(!meta.is_weapon(ammo), "子弹不是武器");
+
+        // 钥匙包 / 钥匙卡夹（2026-12-05 新增）：各收各的，互不吞
+        let key = "64ce572331dd890873175115"; // city_key41（钥匙 / KeyMechanical）
+        let keycard = "6711039f9e648049e50b3307"; // item_keycard_opara_room_white（Keycard）
+        assert!(meta.allows("59fafd4b86f7745ca07e1232", key), "钥匙包应接收钥匙");
+        assert!(!meta.allows("59fafd4b86f7745ca07e1232", rifle), "钥匙包不该接收步枪");
+        assert!(meta.grid_of("59fafd4b86f7745ca07e1232").is_some(), "钥匙包应该有网格");
+        assert!(meta.allows("619cbf9e0a7c3a1a2731940a", keycard), "钥匙卡夹应接收钥匙卡");
+        assert!(!meta.allows("619cbf9e0a7c3a1a2731940a", key), "钥匙卡夹不该接收普通钥匙");
     }
 
     fn sample_raw() -> Value {

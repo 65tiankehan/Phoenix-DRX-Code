@@ -478,7 +478,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
    * 把整把枪丢进「整理台」（2026-12-03 真机事故），所以武器一律不进箱，
    * 对应箱型也就不出现在选项里。
    */
-  const ORG_BOXES = ['ammo', 'money', 'grenade', 'meds', 'items', 'thicc'] as const
+  const ORG_BOXES = ['ammo', 'money', 'grenade', 'meds', 'items', 'thicc', 'keys', 'keycards'] as const
   let orgStrategy = $state<(typeof ORG_STRATEGIES)[number]>('category')
   let orgCorner = $state<(typeof ORG_CORNERS)[number]>('tl')
   let orgPadTop = $state(0)
@@ -1976,7 +1976,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     top: 1.5px;
     width: 5px;
     height: 9px;
-    border: solid #fff;
+    border: solid var(--phx-on-accent);
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(45deg);
   }
@@ -2360,7 +2360,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     border-radius: 7px;
     cursor: pointer;
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
     font-size: 12px;
     font-family: inherit;
     font-weight: 600;
@@ -2867,7 +2867,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     border: 0;
     border-radius: 5px;
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
     cursor: pointer;
   }
   .qadd:disabled { opacity: 0.5; cursor: default; }

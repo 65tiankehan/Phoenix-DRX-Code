@@ -127,7 +127,7 @@ pub async fn examine_all(app: AppHandle) -> Result<Option<String>, String> {
 
         let backup = backup_before_write(&app, &target.path)?;
         let text = serde_json::to_string(&target.root).map_err(|e| e.to_string())?;
-        fs::write(&target.path, text).map_err(|e| e.to_string())?;
+        crate::atomic::write_atomic(&target.path, text).map_err(|e| e.to_string())?;
         Ok(backup.map(|p| p.to_string_lossy().to_string()))
     })
     .await

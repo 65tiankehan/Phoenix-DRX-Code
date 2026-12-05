@@ -82,7 +82,7 @@ fn save_config(app: &AppHandle, config: &Config) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    crate::atomic::write_atomic(path, json).map_err(|e| e.to_string())
 }
 
 /// Windows 路径大小写与分隔符不敏感，统一规范化后作去重与 id 基准
@@ -378,7 +378,7 @@ mod tests {
             if let Some(parent) = p.parent() {
                 fs::create_dir_all(parent).unwrap();
             }
-            fs::write(&p, b"{}").unwrap();
+            crate::atomic::write_atomic(&p, b"{}").unwrap();
         }
         root
     }

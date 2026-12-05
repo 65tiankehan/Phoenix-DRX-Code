@@ -127,6 +127,8 @@ export interface PhxSettings {
   showSponsor: boolean
   /** 是否显示真实物品图标（关闭后一律用首字色块；对齐 Rust Settings itemIcons） */
   itemIcons: boolean
+  /** 商人头像是否用节日版（关闭后用普通头像；对齐 Rust Settings festiveAvatars） */
+  festiveAvatars: boolean
   issueHandling: PhxIssueHandling
   /** AI 助手配置（对齐 Rust Settings ai；密钥不在其中，存系统凭据库） */
   ai: PhxAiSettings

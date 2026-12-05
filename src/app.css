@@ -24,6 +24,7 @@
   --phx-fill-tertiary: rgba(255, 255, 255, 0.05);
   --phx-fill-quaternary: rgba(255, 255, 255, 0.08);
   --phx-fill-secondary: rgba(255, 255, 255, 0.14);
+  --phx-switch-off: rgba(255, 255, 255, 0.16);
   --phx-glass: rgba(22, 22, 26, 0.72);
   --phx-glass-float: #191920;
   --phx-sep: rgba(255, 255, 255, 0.08);
@@ -47,6 +48,10 @@
   --phx-orange: #a78bfa;
   --phx-orange-dim: rgba(167, 139, 250, 0.16);
   --phx-yellow: #c4b5fd;
+  /* 反白前景：按钮/滑块/开关旋钮落在着色底上的白 */
+  --phx-on-accent: #ffffff;
+  /* 标题栏关闭按钮 hover 底：Windows 红，浅色系换深一档 */
+  --phx-win-close: #c42b1c;
 
   /* ---- 形状 / 阴影 / 布局（5） ---- */
   --phx-r-win: 12px;
@@ -85,6 +90,7 @@
   --phx-fill-tertiary: rgba(0, 0, 0, 0.035);
   --phx-fill-quaternary: rgba(0, 0, 0, 0.055);
   --phx-fill-secondary: rgba(0, 0, 0, 0.09);
+  --phx-switch-off: rgba(0, 0, 0, 0.18);
   --phx-glass: rgba(246, 247, 249, 0.82);
   --phx-glass-float: #ffffff;
   --phx-sep: rgba(60, 60, 67, 0.12);
@@ -107,6 +113,8 @@
   --phx-orange: #7c5cd6;
   --phx-orange-dim: rgba(124, 92, 214, 0.12);
   --phx-yellow: #9370db;
+  --phx-on-accent: #ffffff;
+  --phx-win-close: #d70015;
   --phx-shadow-win: 0 10px 34px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 

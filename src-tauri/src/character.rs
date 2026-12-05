@@ -688,7 +688,7 @@ pub fn save_char(app: &AppHandle, id: &str, data: &CharSaveData) -> Result<SaveR
     // 用 pretty 会把体积近乎翻倍（实测 452KB → 980KB）且与游戏格式不一致。
     // 导出给用户看的文件（inspect/presets 的导出）与编辑器自己的配置仍用 pretty。
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
@@ -761,7 +761,7 @@ pub fn prestige_prepare(app: &AppHandle, id: &str, level: i64) -> Result<Prestig
 
     let backup_path = backup_before_write(app, &path)?;
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(PrestigePrep {
         level,
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
@@ -785,7 +785,7 @@ pub fn prestige_cancel(app: &AppHandle, id: &str) -> Result<Option<String>, Stri
     }
     let backup_path = backup_before_write(app, &path)?;
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(backup_path.map(|p| p.to_string_lossy().to_string()))
 }
 

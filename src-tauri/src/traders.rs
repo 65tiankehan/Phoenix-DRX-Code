@@ -16,7 +16,7 @@
 //! 写回铁律：先备份，后定点替换。
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -126,10 +126,26 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// 头像 data URL：`<SPT_Data>/images/trader/avatar/<avatarId>.png`
+/// 头像文件的落点：节日版优先，缺图回落普通版。
+///
+/// `root` 是 SPT 数据目录，`stem` 是 base.json `avatar` 字段的文件主名
+/// （形如 `59b91ca086f77469a81232e4`，不是商人 `_id`）。
+fn pick_avatar_path(root: &str, stem: &str, festive: bool) -> PathBuf {
+    let base = Path::new(root).join("images").join("trader");
+    if festive {
+        let halloween = base.join("halloween").join(format!("{}.png", stem));
+        if halloween.is_file() {
+            return halloween;
+        }
+    }
+    base.join("avatar").join(format!("{}.png", stem))
+}
+
+/// 头像 data URL：`<SPT_Data>/images/trader/avatar/<avatarId>.png`，
+/// 节日外观开启且存在 `images/trader/halloween/<avatarId>.png` 时用节日版。
 /// 注意文件名来自 base.json 的 `avatar` 字段（形如 `/files/trader/avatar/59b91ca0….jpg`），
 /// **不是商人 `_id`**；磁盘上同名文件是 PNG，所以取 stem 后拼 `.png`。
-fn avatar_data_url(app: &AppHandle, avatar_field: Option<&str>) -> Option<String> {
+fn avatar_data_url(app: &AppHandle, avatar_field: Option<&str>, festive: bool) -> Option<String> {
     let field = avatar_field?.trim();
     if field.is_empty() {
         return None;
@@ -141,12 +157,7 @@ fn avatar_data_url(app: &AppHandle, avatar_field: Option<&str>) -> Option<String
         return None;
     }
     let root = spt_data_dir(app)?;
-    let path = Path::new(&root)
-        .join("images")
-        .join("trader")
-        .join("avatar")
-        .join(format!("{}.png", stem));
-    let bytes = fs::read(path).ok()?;
+    let bytes = fs::read(pick_avatar_path(&root, &stem, festive)).ok()?;
     Some(format!("data:image/png;base64,{}", base64_encode(&bytes)))
 }
 
@@ -156,6 +167,7 @@ fn base_info(
     app: &AppHandle,
     trader_id: &str,
     current_level: i64,
+    festive: bool,
 ) -> (String, i64, Vec<TraderLevel>, Option<String>) {
     let Some(dir) = database_dir(app) else {
         return (String::new(), current_level.max(1), Vec::new(), None);
@@ -175,7 +187,7 @@ fn base_info(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let avatar = avatar_data_url(app, base.get("avatar").and_then(|v| v.as_str()));
+    let avatar = avatar_data_url(app, base.get("avatar").and_then(|v| v.as_str()), festive);
     let segs = base
         .get("loyaltyLevels")
         .and_then(|v| v.as_array())
@@ -210,6 +222,7 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
         serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
             .ok()?;
     let pmc = raw.pointer("/characters/pmc");
+    let festive = crate::settings::get(app).festive_avatars;
 
     let mut traders = Vec::new();
     if let Some(map) = pmc.and_then(|p| p.get("TradersInfo")).and_then(|t| t.as_object()) {
@@ -218,7 +231,7 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
                 .get("loyaltyLevel")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0) as i64;
-            let (nickname, max_level, levels, avatar) = base_info(app, trader_id, level);
+            let (nickname, max_level, levels, avatar) = base_info(app, trader_id, level, festive);
             traders.push(TraderRow {
                 id: trader_id.clone(),
                 nickname,
@@ -301,8 +314,66 @@ pub fn save_traders(app: &AppHandle, id: &str, data: &TradersSaveData) -> Result
     }
 
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("phx-avatar-{}-{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("images").join("trader").join("avatar")).unwrap();
+        fs::create_dir_all(dir.join("images").join("trader").join("halloween")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn festive_avatar_wins_when_file_exists() {
+        let root = temp_root("on");
+        let stem = "59b91ca086f77469a81232e4";
+        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
+        crate::atomic::write_atomic(
+            root.join("images/trader/halloween")
+                .join(format!("{}.png", stem)),
+            b"h",
+        )
+        .unwrap();
+        let picked = pick_avatar_path(root.to_str().unwrap(), stem, true);
+        assert!(picked.to_string_lossy().contains("halloween"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn festive_flag_falls_back_when_no_halloween_file() {
+        let root = temp_root("fallback");
+        let stem = "5c06531a86f7746319710e1b";
+        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
+        let picked = pick_avatar_path(root.to_str().unwrap(), stem, true);
+        assert!(picked.to_string_lossy().contains("avatar"));
+        assert!(!picked.to_string_lossy().contains("halloween"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn festive_off_always_uses_avatar_dir() {
+        let root = temp_root("off");
+        let stem = "59b91ca086f77469a81232e4";
+        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
+        crate::atomic::write_atomic(
+            root.join("images/trader/halloween")
+                .join(format!("{}.png", stem)),
+            b"h",
+        )
+        .unwrap();
+        let picked = pick_avatar_path(root.to_str().unwrap(), stem, false);
+        assert!(picked.to_string_lossy().contains("avatar"));
+        assert!(!picked.to_string_lossy().contains("halloween"));
+        let _ = fs::remove_dir_all(&root);
+    }
 }

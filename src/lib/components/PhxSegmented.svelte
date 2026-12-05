@@ -149,7 +149,7 @@
     font-weight: 600;
   }
   .seg.md button.on {
-    color: #fff;
+    color: var(--phx-on-accent);
     font-weight: 600;
   }
 

@@ -147,7 +147,7 @@ pub fn backup_restore(
     let content = fs::read(&src).map_err(|e| e.to_string())?;
     // 覆盖前把当前态也留一份（源不存在时 backup_before_write 返回 None，跳过）
     backup_before_write(app, profile_path)?;
-    fs::write(profile_path, &content).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(profile_path, &content).map_err(|e| e.to_string())?;
     fs::remove_file(&src).map_err(|e| e.to_string())?;
     Ok(())
 }

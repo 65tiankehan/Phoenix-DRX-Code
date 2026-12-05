@@ -278,7 +278,7 @@
   }
   .btn-primary {
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
   }
   .btn-primary:not(:disabled):hover {
     filter: brightness(1.12);

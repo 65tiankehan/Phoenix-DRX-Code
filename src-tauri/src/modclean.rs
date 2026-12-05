@@ -325,7 +325,7 @@ pub async fn mods_clean(app: AppHandle) -> Result<ModCleanResult, String> {
 
         let backup = backup_before_write(&app, &target.path)?;
         let text = serde_json::to_string(&target.root).map_err(|e| e.to_string())?;
-        fs::write(&target.path, text).map_err(|e| e.to_string())?;
+        crate::atomic::write_atomic(&target.path, text).map_err(|e| e.to_string())?;
         Ok(ModCleanResult {
             removed,
             backup: backup.map(|p| p.to_string_lossy().to_string()),

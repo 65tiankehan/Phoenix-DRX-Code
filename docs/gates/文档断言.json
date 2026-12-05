@@ -58,18 +58,18 @@
       "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "ProgressTransfer|save_progress_transfer", "expect": "absent" }
     },
     {
-      "id": "gap-organizer-keys",
-      "say": "Organizer 钥匙一键收纳仍是真缺口",
+      "id": "feature-organizer-key-bar",
+      "say": "钥匙一键收纳已接：整理抽屉的归箱里选「钥匙包」即可，缺包随补建缺失容器一起建",
       "doc": "docs/guides/交接-卷二-迁移与生产.md",
-      "anchor": "Organizer 钥匙一键收纳（**仍挂起**",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "OrganizerKeys|organize_keys", "expect": "absent" }
+      "anchor": "整理抽屉「归箱」新增「钥匙包」箱型",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "59fafd4b86f7745ca07e1232", "expect": "present" }
     },
     {
-      "id": "gap-seasonal-avatar",
-      "say": "商人季节头像没接（文档写「未接」）",
+      "id": "feature-trader-festive-avatars",
+      "say": "商人节日头像靠「节日外观」开关接入，实现里有 halloween 目录解析",
       "doc": "docs/guides/交接-新对话必读.md",
-      "anchor": "季节换装",
-      "probe": { "kind": "grep", "path": "src", "pattern": "halloween", "expect": "absent" }
+      "anchor": "节日外观",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "halloween", "expect": "present" }
     },
     {
       "id": "doc-version-matches-package",
@@ -132,11 +132,11 @@
       "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "assets\\.tarkov\\.dev", "expect": "present" }
     },
     {
-      "id": "public-write-not-atomic",
-      "say": "对外文案承认写盘不是原子写（靠写前备份）",
+      "id": "public-write-atomic",
+      "say": "对外文案说写盘是原子写，且实现里确实走同目录临时文件改名",
       "doc": "docs/wiki/安装与更新.md",
-      "anchor": "不是原子写",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "fs::rename|NamedTempFile|persist\\(", "expect": "absent" }
+      "anchor": "写入本身是原子写",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "fs::rename\\(&tmp, path\\)", "expect": "present" }
     },
     {
       "id": "public-backup-path-hash",

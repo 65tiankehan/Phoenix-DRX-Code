@@ -397,7 +397,7 @@ pub fn preset_add(app: &AppHandle, profile_id: &str, item_id: &str) -> Result<()
     }
     builds.push(build);
     let out = serde_json::to_string_pretty(&raw).map_err(|e| e.to_string())?;
-    fs::write(&path, out).map_err(|e| e.to_string())
+    crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())
 }
 
 /// 导出全局预设 JSON 到用户选定路径（系统文件选择属白名单例外）
@@ -410,7 +410,7 @@ pub fn preset_export(path: &str, preset_id: &str, app: &AppHandle) -> Result<(),
     let preset = crate::character::item_presets(&v)
         .and_then(|p| p.get(preset_id))
         .ok_or("查无该预设")?;
-    fs::write(path, serde_json::to_string_pretty(preset).map_err(|e| e.to_string())?)
+    crate::atomic::write_atomic(path, serde_json::to_string_pretty(preset).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
 }
 
@@ -433,7 +433,7 @@ pub fn weapon_export(
     if subtree.is_empty() {
         return Err("查无该武器".to_string());
     }
-    fs::write(
+    crate::atomic::write_atomic(
         path,
         serde_json::to_string_pretty(&json!({ "root": item_id, "items": subtree }))
             .map_err(|e| e.to_string())?,

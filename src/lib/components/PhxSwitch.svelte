@@ -58,7 +58,7 @@
     border-radius: 12px;
     flex: none;
     cursor: pointer;
-    background: var(--phx-fill-quaternary);
+    background: var(--phx-switch-off);
     box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong);
     position: relative;
     transition: background var(--phx-dur-fast);
@@ -71,8 +71,9 @@
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+    background: var(--phx-on-accent);
+    /* 旋钮描边用 token：浅色主题下白球压浅轨道也要有轮廓（2026-12-05 浅色收口） */
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--phx-sep-strong);
     transition: transform var(--phx-dur-fast);
   }
   .sw.on {
@@ -99,7 +100,7 @@
     width: 51px;
     height: 31px;
     border-radius: 16px;
-    background: var(--phx-fill-tertiary);
+    background: var(--phx-switch-off);
     transition: background 0.2s;
   }
   .sw.lg::after {
@@ -107,8 +108,8 @@
     left: 2px;
     width: 27px;
     height: 27px;
-    background: #fff;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+    background: var(--phx-on-accent);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 0.5px var(--phx-sep-strong);
     transition: transform 0.2s;
   }
   .sw.lg.on::after {

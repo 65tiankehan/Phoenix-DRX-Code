@@ -77,8 +77,8 @@
     top: 2.5px;
     width: 5px;
     height: 9px;
-    border-right: 2px solid #fff;
-    border-bottom: 2px solid #fff;
+    border-right: 2px solid var(--phx-on-accent);
+    border-bottom: 2px solid var(--phx-on-accent);
     transform: rotate(45deg);
   }
   .cklab {

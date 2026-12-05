@@ -299,7 +299,7 @@
   .g-desc { font-size: 13px; color: var(--phx-text-2); max-width: 420px; text-align: center; line-height: 1.7; }
   .g-btn {
     margin-top: 8px; height: 34px; padding: 0 18px; border-radius: var(--phx-r-btn);
-    background: var(--phx-accent); color: #fff; font-size: 13px; font-weight: 600;
+    background: var(--phx-accent); color: var(--phx-on-accent); font-size: 13px; font-weight: 600;
     display: inline-flex; align-items: center; text-decoration: none;
   }
   .chat { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; padding: 8px 24px 12px; scrollbar-width: none; }
@@ -307,7 +307,7 @@
   .msg { display: flex; margin-top: 18px; gap: 12px; }
   .msg.user { justify-content: flex-end; }
   .bubble { max-width: 560px; border-radius: 14px; padding: 12px 16px; font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; }
-  .msg.user .bubble { background: var(--phx-accent); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.user .bubble { background: var(--phx-accent); color: var(--phx-on-accent); border-bottom-right-radius: 4px; }
   .msg .bubble { background: var(--phx-surface); border-bottom-left-radius: 4px; }
   .bubble.dim { color: var(--phx-text-2); }
   .avatar {
@@ -330,13 +330,13 @@
   .cb.on { background: var(--phx-accent); }
   .cb.on::after {
     content: ''; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px;
-    border: solid #fff; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
+    border: solid var(--phx-on-accent); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
   }
   .op-t { font-size: 13px; font-weight: 600; }
   .plan-f { padding: 12px 16px; border-top: 0.5px solid var(--phx-sep); display: flex; align-items: center; gap: 10px; }
   .plan-note { font-size: 11px; color: var(--phx-text-3); flex: 1; }
   .btn { height: 32px; padding: 0 14px; border: none; border-radius: var(--phx-r-btn); font-size: 12.5px; font-weight: 600; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; }
-  .btn.primary { background: var(--phx-accent); color: #fff; }
+  .btn.primary { background: var(--phx-accent); color: var(--phx-on-accent); }
   .btn.ghost { background: var(--phx-fill-quaternary); color: var(--phx-text-2); }
   .receipt { margin: 10px 0 0 46px; font-size: 12.5px; color: var(--phx-green); }
   .receipt.bad { color: var(--phx-warn); }
@@ -347,7 +347,7 @@
   .inputbar { flex: none; margin: 0 24px 8px; display: flex; align-items: center; gap: 10px; background: var(--phx-surface); border-radius: 14px; padding: 8px 8px 8px 16px; box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong); }
   .tin { flex: 1; border: none; background: transparent; color: var(--phx-text); font-size: 13.5px; font-family: inherit; outline: none; height: 36px; }
   .send { width: 38px; height: 38px; border-radius: 11px; background: var(--phx-accent); border: none; display: flex; align-items: center; justify-content: center; flex: none; cursor: pointer; }
-  .send svg { width: 17px; height: 17px; color: #fff; }
+  .send svg { width: 17px; height: 17px; color: var(--phx-on-accent); }
   .send:disabled { opacity: 0.5; }
   .foot-hint { flex: none; text-align: center; font-size: 11px; color: var(--phx-text-3); padding-bottom: 6px; }
 </style>

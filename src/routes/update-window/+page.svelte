@@ -522,7 +522,7 @@
   }
   .btn-primary {
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
     flex: 1;
   }
   .btn-primary:hover {

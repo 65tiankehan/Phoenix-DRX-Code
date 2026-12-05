@@ -897,7 +897,7 @@
   }
   .btn.primary {
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
   }
   .btn.primary:not(:disabled):hover {
     filter: brightness(1.12);
@@ -1172,7 +1172,7 @@
     border-radius: 2px;
     background: var(--phx-accent);
   }
-  /* 稿图原值 #fff + rgba(0,0,0,.4) 阴影：无对应 token，同上按稿图直写 */
+  /* 滑块圆钮：反白前景走 token（--phx-on-accent），阴影留稿图的 rgba */
   .slider .thumb {
     position: absolute;
     top: 50%;
@@ -1180,7 +1180,7 @@
     height: 18px;
     margin: -9px 0 0 -9px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--phx-on-accent);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
     pointer-events: none;
   }

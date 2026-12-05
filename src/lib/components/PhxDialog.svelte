@@ -143,7 +143,7 @@
   }
   .dbtn.ok {
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
     box-shadow: none;
   }
   .dbtn.ok.danger {

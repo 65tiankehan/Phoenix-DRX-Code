@@ -269,7 +269,7 @@
     font-weight: 600;
     font-family: inherit;
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
   }
   .fbtn:hover {
     filter: brightness(1.1);

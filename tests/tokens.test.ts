@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -34,6 +34,9 @@ const REQUIRED_TOKENS = [
   '--phx-orange',
   '--phx-orange-dim',
   '--phx-yellow',
+  '--phx-on-accent',
+  '--phx-win-close',
+  '--phx-switch-off',
   // 形状 / 阴影 4
   '--phx-r-win',
   '--phx-r-card',
@@ -92,5 +95,18 @@ describe('视觉 token 单一来源（src/app.css）', () => {
     const defined = css.match(/--[\w-]+\s*:/g) ?? []
     const nonPhx = defined.filter((d) => !d.startsWith('--phx-'))
     expect(nonPhx).toEqual([])
+  })
+
+  it('组件与页面不再直写白色 / 关闭红（2026-12-05 立，防浅色主题再翻车）', () => {
+    // 只禁「白底/白字/白色描边」这类跨主题会翻车的直写；rgba(255,255,255,…) 留给阴影层叠。
+    const files = readdirSync(resolve(import.meta.dirname, '../src'), { recursive: true })
+      .map((f) => String(f))
+      .filter((f) => f.endsWith('.svelte'))
+    const offenders: string[] = []
+    for (const rel of files) {
+      const text = readFileSync(resolve(import.meta.dirname, '../src', rel), 'utf-8')
+      if (/#fff\b|#ffffff\b|#c42b1c\b/i.test(text)) offenders.push(rel)
+    }
+    expect(offenders).toEqual([])
   })
 })

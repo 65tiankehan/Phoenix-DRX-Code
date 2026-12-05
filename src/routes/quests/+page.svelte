@@ -618,7 +618,7 @@
   }
   .btn.primary {
     background: var(--phx-accent);
-    color: #fff;
+    color: var(--phx-on-accent);
   }
   .btn.primary:not(:disabled):hover {
     filter: brightness(1.12);
@@ -1068,7 +1068,7 @@
     background: var(--phx-surface-3);
     color: var(--phx-text-2);
   }
-  .titem.on .tav.sm { background: var(--phx-accent); color: #fff; }
+  .titem.on .tav.sm { background: var(--phx-accent); color: var(--phx-on-accent); }
   .tlbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tn { font-size: 11px; color: var(--phx-text-3); font-variant-numeric: tabular-nums; }
   .qmid { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

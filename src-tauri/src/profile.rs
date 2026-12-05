@@ -96,7 +96,7 @@ fn save_state(app: &AppHandle, state: &ProfileState) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    crate::atomic::write_atomic(path, json).map_err(|e| e.to_string())
 }
 
 /// 服务器维度隔离状态：以 config.json 的 currentServerId 为键
@@ -273,7 +273,7 @@ pub fn save_profile(app: &AppHandle, id: &str) -> Result<SaveResult, String> {
     let path = Path::new(&dir).join(format!("{}.json", id));
     let bytes = fs::read(&path).map_err(|e| e.to_string())?;
     let backup_path = backup_before_write(app, &path)?;
-    fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    crate::atomic::write_atomic(&path, bytes).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })

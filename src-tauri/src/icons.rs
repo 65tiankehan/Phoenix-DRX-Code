@@ -10,9 +10,10 @@
 //!   2. **离线可用** —— 命中缓存直接返回，不在网上等；
 //!   3. **不爆盘** —— 缓存按「最多 5000 张 / 20 MB」封顶，超了按最久未改时间淘汰。
 //!
-//! 真档实测（2026-11-26）：`6af696c66f81eb33086665b1` 里出现 135 个 tpl，
-//! 114 个有图（84%），合计 338 KB；缺图的是容器类（仓库/储藏处/Pockets 等）
-//! 与 4.1 新物品（芳纶内衬、RGO 手榴弹）——这些一律回落到首字色块。
+//! 真档实测（2026-12-05 复核）：`6af696c66f81eb33086665b1` 里出现 180 个 tpl，
+//! 164 个有图（91%）。剩下 16 个是 CDN 真的没有的：仓库/口袋/整理台/武器架这类容器 9 个、
+//! 4.1 新护板与头盔内衬 6 个、外观条目 1 个；这些一律回落到首字色块。
+//! 另外记「确认没图」的负缓存（`<tpl>.miss`，30 天后失效重试），免得每次开界面都去问一遍。
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -29,10 +30,32 @@ const MAX_ICON_BYTES: usize = 512 * 1024;
 const MAX_FILES: usize = 5000;
 const MAX_TOTAL_BYTES: u64 = 20 * 1024 * 1024;
 const FETCH_TIMEOUT_SECS: u64 = 8;
+/// 「确认没有图」的记号有效期：CDN 之后补了图也能自动重试，不用手动清缓存
+const MISS_TTL_SECS: u64 = 30 * 24 * 3600;
+/// 同一种图的两个命名（2026-12-05 实测：少数物品只有 grid 图、没有 icon 图）
+const VARIANTS: [&str; 2] = ["-icon.webp", "-grid-image.webp"];
 
 /// tpl 只允许 24 位十六进制，避免拼路径时被注入
 fn is_valid_tpl(tpl: &str) -> bool {
     tpl.len() == 24 && tpl.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// 「这张确实没图」的记号文件：省掉每次开界面都去 CDN 问一遍
+fn miss_path(dir: &std::path::Path, tpl: &str) -> PathBuf {
+    dir.join(format!("{}.miss", tpl))
+}
+
+/// 记号还在有效期内吗（没有记号 / 过旧 / 读不到都算「该重试」）
+fn miss_fresh(dir: &std::path::Path, tpl: &str) -> bool {
+    let Ok(meta) = fs::metadata(miss_path(dir, tpl)) else {
+        return false;
+    };
+    let Ok(modi) = meta.modified() else {
+        return false;
+    };
+    modi.elapsed()
+        .map(|age| age.as_secs() < MISS_TTL_SECS)
+        .unwrap_or(false)
 }
 
 fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -94,20 +117,42 @@ pub async fn icons_ensure(app: AppHandle, tpls: Vec<String>) -> Result<HashMap<S
             }
         }
 
-        // 2) 下载（404 也算正常：容器类与新版本物品确实没图）
-        let url = format!("https://assets.tarkov.dev/{}-icon.webp", tpl);
-        let Ok(resp) = client.get(&url).send().await else {
-            continue;
-        };
-        if !resp.status().is_success() {
+        // 2) 已知没图：记号还新鲜就不再去 CDN 问
+        if miss_fresh(&dir, &tpl) {
             continue;
         }
-        let Ok(bytes) = resp.bytes().await else {
+
+        // 3) 下载：先 icon 图，再 grid 图；两个都 404 才记「确实没图」
+        //    （404 属正常：容器类、4.1 新物品、只有网格图的条目）
+        let mut got: Option<Vec<u8>> = None;
+        let mut saw_404 = false;
+        for suffix in VARIANTS {
+            let url = format!("https://assets.tarkov.dev/{}{}", tpl, suffix);
+            let Ok(resp) = client.get(&url).send().await else {
+                continue;
+            };
+            if resp.status() == reqwest::StatusCode::NOT_FOUND {
+                saw_404 = true;
+                continue;
+            }
+            if !resp.status().is_success() {
+                continue;
+            }
+            let Ok(bytes) = resp.bytes().await else {
+                continue;
+            };
+            if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
+                continue;
+            }
+            got = Some(bytes.to_vec());
+            break;
+        }
+        let Some(bytes) = got else {
+            if saw_404 {
+                let _ = fs::write(miss_path(&dir, &tpl), b"404");
+            }
             continue;
         };
-        if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
-            continue;
-        }
         if fs::write(&path, &bytes).is_ok() {
             out.insert(tpl.clone(), data_url(&bytes));
             fetched += 1;
@@ -175,4 +220,30 @@ pub async fn icons_stat(app: AppHandle) -> Result<IconCacheStat, String> {
         }
     }
     Ok(IconCacheStat { files, bytes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tpl_guard_rejects_traversal() {
+        assert!(!is_valid_tpl("../etc/passwd"));
+        assert!(!is_valid_tpl("5c0a840b86f7742ffa4f248"));
+        assert!(is_valid_tpl("5c0a840b86f7742ffa4f2482"));
+    }
+
+    /// 记号文件按 tpl 落在缓存目录，且在有效期内被认作「别再问」
+    #[test]
+    fn miss_marker_is_fresh_right_after_write() {
+        let dir = std::env::temp_dir().join(format!("phx-icons-miss-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let tpl = "557ffd194bdc2d28148b457f";
+        assert!(!miss_fresh(&dir, tpl), "还没记号时应该去问 CDN");
+        fs::write(miss_path(&dir, tpl), b"404").unwrap();
+        assert!(miss_fresh(&dir, tpl), "刚写下的记号应该被判为新鲜");
+        assert!(miss_path(&dir, tpl).ends_with(format!("{}.miss", tpl)));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

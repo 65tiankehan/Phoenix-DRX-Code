@@ -549,7 +549,7 @@ pub fn organize(
     {
         let backup_path = backup_before_write(app, &path)?;
         let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
-        fs::write(&path, out).map_err(|e| e.to_string())?;
+        crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
         // 交给前端做「撤回这次整理」：路径里最后一段（去 .json）就是 backup_restore 要的 id
         report.backup = backup_path.map(|p| p.to_string_lossy().to_string());
     }
@@ -1483,7 +1483,7 @@ pub fn tidy_box(
     if moved > 0 {
         crate::backup::backup_before_write(app, &path)?;
         let out = serde_json::to_string_pretty(&raw).map_err(|e| e.to_string())?;
-        fs::write(&path, out).map_err(|e| e.to_string())?;
+        crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     }
     Ok(TidyResult { moved, overflow })
 }
@@ -1581,6 +1581,87 @@ fn category_orders(db_dir: &str) -> HashMap<String, (usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 真档 + 真库：钥匙一键收纳（2026-12-05 加「钥匙包 / 钥匙卡夹」箱型）
+    ///
+    /// 判据：仓库顶层能被钥匙包或钥匙卡夹接住的物品，整理后必须各自落进对应容器，
+    /// 容器本身留在顶层格子；这个用例只动内存里的 JSON，不写盘。
+    #[test]
+    #[ignore]
+    fn real_profile_keys_land_in_key_bar() {
+        let db_dir = "E:/EFT/SPT_Runtime/SPT_Data/database";
+        let prof = "E:/EFT/SPT_Runtime/user/profiles/6af696c66f81eb33086665b1.json";
+        if !std::path::Path::new(prof).exists() {
+            eprintln!("跳过：本机没有真实存档");
+            return;
+        }
+        let txt = std::fs::read_to_string(prof).expect("读真实存档");
+        let mut raw: Value = serde_json::from_str(&txt).expect("解析真实存档");
+        let db = ItemsDb::load_from(std::path::Path::new(db_dir), None);
+        let meta = boxes::load_meta(db_dir);
+        let cats = category_orders(db_dir);
+
+        let stash_id = raw
+            .pointer("/characters/pmc/Inventory/stash")
+            .and_then(|v| v.as_str())
+            .expect("存档里没有仓库 id")
+            .to_string();
+
+        let keybar = "59fafd4b86f7745ca07e1232";
+        let cardholder = "619cbf9e0a7c3a1a2731940a";
+        let mut cells = read_cells(&raw, &stash_id, &db, &cats).0;
+        let wanted: Vec<String> = cells
+            .iter()
+            .filter(|c| meta.allows(keybar, &c.tpl) || meta.allows(cardholder, &c.tpl))
+            .map(|c| c.id.clone())
+            .collect();
+        assert!(
+            !wanted.is_empty(),
+            "真实档仓库顶层应有钥匙或钥匙卡，实际 0 件"
+        );
+
+        let seq = cells.len() as u32 + 1000;
+        let boxes_arg = vec!["keys".to_string(), "keycards".to_string()];
+        boxes::create_missing_boxes(&mut raw, &stash_id, &db, &boxes_arg, seq);
+        // 补建之后必须重读格子：新容器不在旧 cells 里，归箱找不到容器就只能空手而归
+        cells = read_cells(&raw, &stash_id, &db, &cats).0;
+
+        let (moved, ids) = collect_into_boxes(&mut raw, &mut cells, &meta, &db, &boxes_arg, false)
+            .expect("归箱不该报错");
+        assert_eq!(moved as usize, wanted.len(), "每把钥匙 / 钥匙卡都该进对应容器");
+
+        let holder_id = |tpl: &str| {
+            cells
+                .iter()
+                .find(|c| c.tpl == tpl)
+                .map(|c| c.id.clone())
+                .expect("仓库顶层应有对应容器")
+        };
+        let bar_id = holder_id(keybar);
+        let card_id = holder_id(cardholder);
+
+        let arr = raw
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(|v| v.as_array())
+            .unwrap();
+        for id in &ids {
+            let it = arr
+                .iter()
+                .find(|x| x.get("_id").and_then(|v| v.as_str()) == Some(id.as_str()))
+                .expect("物品还在物品表里");
+            let tpl = it.get("_tpl").and_then(|v| v.as_str()).unwrap_or("");
+            let expect = if meta.allows(cardholder, tpl) {
+                card_id.as_str()
+            } else {
+                bar_id.as_str()
+            };
+            assert_eq!(
+                it.get("parentId").and_then(|v| v.as_str()),
+                Some(expect),
+                "物品 {id}（{tpl}）的 parentId 应指向对应容器"
+            );
+        }
+    }
 
     #[test]
     fn secure_container_reads_equipment_as_id_string() {

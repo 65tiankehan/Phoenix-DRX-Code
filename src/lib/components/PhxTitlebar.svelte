@@ -442,8 +442,8 @@
   }
 
   .capbtns button.cap-close:hover {
-    background: #c42b1c;
-    color: #fff;
+    background: var(--phx-win-close);
+    color: var(--phx-on-accent);
   }
 
   /* 20 稿图场景 3：搜索按钮（铃铛左侧，与铃铛同款窄钮） */

@@ -108,7 +108,7 @@ fn write_cache(app: &AppHandle, text: &str) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(path, text);
+        let _ = crate::atomic::write_atomic(path, text);
     }
 }
 

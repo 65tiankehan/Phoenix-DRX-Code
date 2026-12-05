@@ -7,6 +7,7 @@
 
 mod announcement;
 mod ai;
+mod atomic;
 mod clothing;
 mod examine;
 mod icons;
