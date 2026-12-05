@@ -57,7 +57,7 @@ const REQUIRED_TOKENS = [
   '--phx-z-toast'
 ]
 
-describe('视觉 token 单一来源（tokens.css）', () => {
+describe('视觉 token 单一来源（src/app.css）', () => {
   it('包含视觉基线声明的全部 token', () => {
     const missing = REQUIRED_TOKENS.filter((t) => !css.includes(`${t}:`))
     expect(missing).toEqual([])

@@ -5,7 +5,7 @@ SPT Forge「Create Mod → Description」的源文件。
 每版的更新说明另写在 Create Mod Version 的 Description 里（见发版流程）。
 -->
 
-A desktop editor for SPT 4.1.x profiles. It reads and writes the profile JSON on your own machine — no server mod, no game injection, no network calls.
+A desktop editor for SPT 4.1.x profiles. It reads and writes the profile JSON on your own machine — no server mod, no game injection. The only network access is the optional item-icon cache, fetched from `assets.tarkov.dev`; turn **Item icons** off in Settings and nothing leaves your PC.
 
 [Features](#features) · [Install](#install) · [Data safety](#data-safety) · [Notes](#notes) · [Disclaimer](#disclaimer)
 
@@ -19,7 +19,7 @@ A desktop editor for SPT 4.1.x profiles. It reads and writes the profile JSON on
 - **Stash** — 10×68 grid view, add items by Chinese or English name / short name / template id, add money into existing stacks first.
 - **Presets** — your own weapon and equipment builds, plus 12 curated loadouts rebuilt against real 4.1.6 data.
 - **Inspector** — browse all 4673 items with ergonomics / recoil stats and build a preset from parts.
-- **Problem scan** — checks level vs exp table, quest status consistency, and other mismatches.
+- **Problem scan** — read-only checkup: duplicate ids, orphaned items, overlapping cells, piles over the stack limit, guns inside cases. It reports and never writes.
 - **Backups** — automatic backup before every write, 10 kept, one-click rollback.
 
 ## Screenshots
@@ -32,10 +32,12 @@ A desktop editor for SPT 4.1.x profiles. It reads and writes the profile JSON on
 
 ## Install
 
-1. Download the `.zip` from the Download button.
-2. Unpack it and run `Phoenix-DRX_<version>_x64-installer.exe`.
+1. Download the `.zip` from the Download button (the store's **Install** button cannot run a self-extracting installer).
+2. Unpack it and check the SHA-256 in `install-notes.txt` against the installer, then run `Phoenix-DRX_<version>_x64-installer.exe`.
 3. The installer detects and takes over an older installation in place, keeping your settings. It follows your Windows display language (Chinese or English).
 4. On first launch, pick your SPT server root (e.g. `E:\EFT`).
+
+The release also ships `.msi` and `-setup.exe` builds if you prefer a plain installer.
 
 Requires Windows 10/11 x64 and SPT 4.1.x.
 
@@ -43,9 +45,9 @@ Requires Windows 10/11 x64 and SPT 4.1.x.
 
 Every write to your profile is preceded by an automatic backup:
 
-`%APPDATA%\com.phoenix.drx\backups\<profileId>_<serverId>\`
+`%APPDATA%\com.phoenix.drx\backups\` — one folder per profile, keyed by the profile file name plus a short hash of its full path.
 
-The last 10 are kept. Roll back any time from the Backups page. The editor never writes to the server's own files, and never touches a profile while the game is running.
+The last 10 are kept. Roll back any time from the Backups page. The editor never writes to the server's own files. Close the game before editing: the editor cannot tell whether SPT is running, and the game keeps the profile locked.
 
 ## Notes
 

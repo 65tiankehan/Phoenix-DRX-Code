@@ -116,6 +116,41 @@
         "doc": "docs/design/存档语义层.md",
         "anchors": ["3c 第一格", "3c 第二格", "3c 收口", "第四代", "第四代收口"]
       }
+    },
+    {
+      "id": "public-no-live-detection",
+      "say": "对外文案承认「认不出 Live 在跑」，不吹识别能力",
+      "doc": "docs/wiki/数据安全.md",
+      "anchor": "不是对「Live 是否正在运行」的检测",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "\\blive\\b|\\bLive\\b", "expect": "absent" }
+    },
+    {
+      "id": "public-icon-network-declared",
+      "say": "对外文案明说图标会连 assets.tarkov.dev",
+      "doc": "docs/forge/mod-description.md",
+      "anchor": "assets.tarkov.dev",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "assets\\.tarkov\\.dev", "expect": "present" }
+    },
+    {
+      "id": "public-write-not-atomic",
+      "say": "对外文案承认写盘不是原子写（靠写前备份）",
+      "doc": "docs/wiki/安装与更新.md",
+      "anchor": "不是原子写",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "fs::rename|NamedTempFile|persist\\(", "expect": "absent" }
+    },
+    {
+      "id": "public-backup-path-hash",
+      "say": "备份目录按「文件主名 + 路径哈希」命名（文案与实现一致）",
+      "doc": "docs/forge/mod-description.md",
+      "anchor": "keyed by the profile file name plus a short hash",
+      "probe": { "kind": "grep", "path": "src-tauri/src/backup.rs", "pattern": "Sha1", "expect": "present" }
+    },
+    {
+      "id": "public-checkup-scope",
+      "say": "对外文案列的体检项就是代码真做的五项",
+      "doc": "docs/forge/mod-description.md",
+      "anchor": "duplicate ids, orphaned items, overlapping cells",
+      "probe": { "kind": "grep", "path": "src-tauri/src/checkup.rs", "pattern": "pub fn checkup", "expect": "present" }
     }
   ]
 }
