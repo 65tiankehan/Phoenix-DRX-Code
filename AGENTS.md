@@ -85,6 +85,7 @@ UI 上出现的任何开关、按钮、数据，**必须有真实消费链路**�
 - **i18n 多语强一致是硬门禁**：zh-CN / en-US key 集合完全相等，由 vitest 卡死；加任何 key 必须全语种同补。
 - **视觉 token 单一来源是硬门禁**：`src/app.css` 必须包含视觉基线声明的全部 `--phx-*` token，由 vitest 卡死；组件与页面禁止硬编码色值。
 - 原生件禁用（`window.confirm/alert/prompt`、`new Audio`、原生 `title` 等）：eslint `no-restricted-syntax` 卡点**已生效**（`eslint.config.mjs` 6 条，2026-10-17 落地，详见门禁清单）。
+- **文档断言是硬门禁**：`docs/gates/文档断言.json` + `tests/docs.test.ts`（随 `npm run gate` 跑，2026-12-05 立）。判据：文档里任何「已做 / 还没做」的功能事实，都要在 JSON 里配一条 `anchor`（这句话必须出现在文档里）+ 一条 `grep` 探针（`present` / `absent`）。`expect: "absent"` 的缺口断言在功能落地当天就会变红，逼文档同步，不靠人记得。发版类另有两条：交接必读版本行、发版历史表最后一行，都必须等于 `package.json` 版本。
 
 ## 四、领域铁律【领域 · 空白起步，随事故生长】
 

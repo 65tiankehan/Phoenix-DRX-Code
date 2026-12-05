@@ -1,0 +1,121 @@
+{
+  "$comment": "文档断言登记表：每行两条腿——anchor 必须真的在文档里，probe 必须与代码一致。tests/docs.test.ts 逐条校验，npm run gate 不绿就是文档和代码打架。新增一条 = 加一个对象，不要在测试里写逻辑。",
+  "claims": [
+    {
+      "id": "organize-preview",
+      "say": "整理抽屉的格子叠色预览已落地（蓝框=会移动）",
+      "doc": "docs/wiki/仓库整理.md",
+      "anchor": "蓝框",
+      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "orgMoveIds", "expect": "present" }
+    },
+    {
+      "id": "organize-undo",
+      "say": "整理抽屉有「撤回这次整理」",
+      "doc": "docs/wiki/仓库整理.md",
+      "anchor": "撤回这次整理",
+      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "orgUndo", "expect": "present" }
+    },
+    {
+      "id": "organize-shrink-rows",
+      "say": "勾上就能收回多余附加行",
+      "doc": "docs/wiki/仓库整理.md",
+      "anchor": "收掉多余行",
+      "probe": { "kind": "grep", "path": "src-tauri/src/organize.rs", "pattern": "shrink_rows", "expect": "present" }
+    },
+    {
+      "id": "organize-plans",
+      "say": "方案能存多套并按名字套用",
+      "doc": "docs/wiki/仓库整理.md",
+      "anchor": "多套方案",
+      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "ORG_PLANS_KEY", "expect": "present" }
+    },
+    {
+      "id": "ctx-menu-native-disabled",
+      "say": "自绘右键菜单已落地，原生 contextmenu 全站禁用",
+      "doc": "docs/design/视觉基线.md",
+      "anchor": "已落地 2026-12-05",
+      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "ctxm-mask", "expect": "present" }
+    },
+    {
+      "id": "preset-slot-inspect",
+      "say": "预设页装备槽内的「检视」不再是占位提示",
+      "doc": "docs/guides/交接-卷二-迁移与生产.md",
+      "anchor": "已解决 2026-12-04",
+      "probe": { "kind": "grep", "path": "src-tauri/src/inspect.rs", "pattern": "fn inspect_preset", "expect": "present" }
+    },
+    {
+      "id": "traders-write-unlocked",
+      "say": "商人写回会写 unlocked 字段（不再是「随批做」）",
+      "doc": "docs/guides/交接-卷二-迁移与生产.md",
+      "anchor": "traders.rs:275-277",
+      "probe": { "kind": "grep", "path": "src-tauri/src/traders.rs", "pattern": "Value::from\\(row\\.unlocked\\)", "expect": "present" }
+    },
+    {
+      "id": "gap-progress-transfer",
+      "say": "进度迁移仍是真缺口（文档说没做，代码也真的没有）",
+      "doc": "docs/guides/交接-卷二-迁移与生产.md",
+      "anchor": "进度迁移（**仍挂起**",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "ProgressTransfer|save_progress_transfer", "expect": "absent" }
+    },
+    {
+      "id": "gap-organizer-keys",
+      "say": "Organizer 钥匙一键收纳仍是真缺口",
+      "doc": "docs/guides/交接-卷二-迁移与生产.md",
+      "anchor": "Organizer 钥匙一键收纳（**仍挂起**",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "OrganizerKeys|organize_keys", "expect": "absent" }
+    },
+    {
+      "id": "gap-seasonal-avatar",
+      "say": "商人季节头像没接（文档写「未接」）",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "季节换装",
+      "probe": { "kind": "grep", "path": "src", "pattern": "halloween", "expect": "absent" }
+    },
+    {
+      "id": "doc-version-matches-package",
+      "say": "交接必读的版本行等于 package.json 版本",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "已发布至 v0.3.4",
+      "probe": { "kind": "doc-version", "doc": "docs/guides/交接-新对话必读.md" }
+    },
+    {
+      "id": "release-history-has-latest",
+      "say": "发版流程历史表最后一行就是当前版本",
+      "doc": "docs/guides/发版流程.md",
+      "anchor": "| v0.3.4 |",
+      "probe": { "kind": "release-history", "doc": "docs/guides/发版流程.md" }
+    },
+    {
+      "id": "era-3a-tolerant",
+      "say": "纪年书说 3a 容错已闭（体检只读不改）",
+      "doc": "docs/design/存档纪年-五纪书.md",
+      "anchor": "3a 容错（已闭）",
+      "probe": { "kind": "grep", "path": "src-tauri/src/checkup.rs", "pattern": "pub fn checkup", "expect": "present" }
+    },
+    {
+      "id": "era-3b-reversible",
+      "say": "纪年书说 3b 可逆已闭（写前必备份）",
+      "doc": "docs/design/存档纪年-五纪书.md",
+      "anchor": "3b 可逆（已闭）",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "backup_before_write", "expect": "present" }
+    },
+    {
+      "id": "era-3c-gap",
+      "say": "纪年书说 3c 迁移未开（没有 ID 重映射、没有语义索引）",
+      "doc": "docs/design/存档纪年-五纪书.md",
+      "anchor": "3c 迁移（未开）",
+      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "id_remap|remap_orphan|semantic_index|SemanticIndex", "expect": "absent" }
+    },
+    {
+      "id": "semantic-3c-ladder",
+      "say": "存档语义层的档位阶梯按 3c 三格 → 第四代顺序排，不许乱",
+      "doc": "docs/design/存档语义层.md",
+      "anchor": "3c 第一格",
+      "probe": {
+        "kind": "doc-order",
+        "doc": "docs/design/存档语义层.md",
+        "anchors": ["3c 第一格", "3c 第二格", "3c 收口", "第四代", "第四代收口"]
+      }
+    }
+  ]
+}
