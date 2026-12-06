@@ -1009,6 +1009,23 @@
   "checkup.auto.text": "Sprawdzone przy otwarciu. Może zepsuć grę: {n}. Nieprawidłowości: {m}. Zobaczyć?",
   "checkup.auto.view": "Zobacz raport",
   "checkup.auto.later": "Nie teraz",
-  "settings.checkup.close": "Zamknij"
+  "settings.checkup.close": "Zamknij",
+  "index.title": "Indeks zawartości",
+  "index.hint": "Porównanie tylko do odczytu bazy i bieżącego profilu.",
+  "index.tplCount": "Szablony",
+  "index.itemCount": "Przedmioty",
+  "index.used": "Użyte szablony",
+  "index.known": "Rozpoznane",
+  "index.unknown": "Nierozpoznane",
+  "index.unknownTitle": "Nierozpoznane wpisy",
+  "index.unknownEmpty": "Brak nierozpoznanych",
+  "index.dupsTitle": "Możliwe duplikaty",
+  "index.dupsEmpty": "Brak duplikatów nazwa+rozmiar",
+  "index.builtMs": "Czas budowy",
+  "index.dbFp": "Odcisk bazy",
+  "index.profileFp": "Odcisk profilu",
+  "index.file": "Plik indeksu",
+  "index.cached": "Z cache",
+  "index.back": "Wstecz",
+  "index.open": "Otwórz raport"
 }
-

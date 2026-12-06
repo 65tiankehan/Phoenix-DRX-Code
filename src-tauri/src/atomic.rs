@@ -106,8 +106,11 @@ mod tests {
 
     /// 守卫：存档与配置的写路径不许再出现裸 `fs::write`。
     ///
-    /// 白名单只有两个：`atomic.rs` 自己（测试里要用裸写造前置状态）与
-    /// `icons.rs`（图标缓存，丢了会重下，不需要原子性）。
+    /// 白名单只有三个：`atomic.rs` 自己（测试里要用裸写造前置状态）、
+    /// `icons.rs`（图标缓存，丢了会重下，不需要原子性）、
+    /// `download.rs`（`.part` 续传状态本来就是半成品，不能原子替换）。
+    ///
+    /// 扫描只算**生产代码**：`#[cfg(test)]` 之后的夹具裸写不算违规。
     #[test]
     fn save_modules_never_call_raw_fs_write() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -118,11 +121,13 @@ mod tests {
                 continue;
             }
             let name = path.file_name().unwrap().to_string_lossy().to_string();
-            if name == "atomic.rs" || name == "icons.rs" {
+            if name == "atomic.rs" || name == "icons.rs" || name == "download.rs" {
                 continue;
             }
             let text = fs::read_to_string(&path).unwrap();
-            let hits = text.matches("fs::write(").count();
+            // 只审生产代码：测试模块里的裸写是造夹具，不是存档写路径。
+            let prod = text.split("\n#[cfg(test)]").next().unwrap_or("");
+            let hits = prod.matches("fs::write(").count();
             if hits > 0 {
                 offenders.push(format!("{} × {}", name, hits));
             }

@@ -329,7 +329,7 @@ impl ItemsDb {
     /// 直接吃 database 目录，便于不依赖 AppHandle 的真机自检
     pub(crate) fn load_from(db: &Path, names: Option<&Value>) -> ItemsDb {
         let mut entries = HashMap::new();
-        if let Ok(txt) = fs::read_to_string(db.join("templates").join("items.json")) {
+        if let Ok(txt) = crate::db::raw_text(db) {
             // 真实 items.json 是 { tpl -> TarkovItem } 字典（AppData.cs LoadItemsDB 口径）
             if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&txt) {
                 for (tpl, it) in &map {
@@ -1398,7 +1398,7 @@ pub(crate) fn pockets_of(raw: &Value) -> Option<(String, String)> {
 /// 口袋格名：口袋模板 `Grids` 逐个 1×1，按 SPT 存盘约定命名 `pocket1..pocketN`
 /// （真实档里口袋物品的 `slotId` 正是 `pocket1` / `pocket4`）。
 pub(crate) fn pocket_cell_names(db_dir: &str, pockets_tpl: &str) -> Result<Vec<String>, String> {
-    let txt = fs::read_to_string(Path::new(db_dir).join("templates").join("items.json"))
+    let txt = crate::db::raw_text(db_dir)
         .map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let grids = v
@@ -1656,9 +1656,7 @@ pub(crate) fn add_build_to_stash(
 /// 从 items.json 原始条目回读（ItemsDb 只存了计数，不存格径）。
 /// 键名大小写随版本变动：4.1 起为小写 `cellsV/cellsH`，4.0 及更早为大写 `CellsV/CellsH`
 pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64), String> {
-    let txt = fs::read_to_string(
-        Path::new(db_dir).join("templates").join("items.json"),
-    )
+    let txt = crate::db::raw_text(db_dir)
     .map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     // 真实 items.json 是字典：{ tpl -> TarkovItem }
@@ -1680,7 +1678,7 @@ pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64
 /// 读某个容器模板第 `idx` 块网格的 (行, 列)。
 /// 胸挂这类多网格容器一格一块，仓库/箱子通常只有一块（idx=0）。
 fn grid_at(db_dir: &str, tpl: &str, idx: usize) -> Result<(i64, i64), String> {
-    let txt = fs::read_to_string(Path::new(db_dir).join("templates").join("items.json"))
+    let txt = crate::db::raw_text(db_dir)
         .map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let grids = v
@@ -1715,7 +1713,7 @@ pub(crate) fn slot_grid_index(
     tpl: &str,
     slot: Option<&str>,
 ) -> Result<usize, String> {
-    let txt = fs::read_to_string(Path::new(db_dir).join("templates").join("items.json"))
+    let txt = crate::db::raw_text(db_dir)
         .map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let n = v
@@ -1799,7 +1797,7 @@ pub(crate) fn load_box(
     // 否则拿 "hideout" 去过滤子件会一件都查不到（2026-12-04 真机踩到）。
     let slot = slot.map(str::to_string).unwrap_or_else(|| "main".to_string());
     let grids = {
-        let txt = fs::read_to_string(Path::new(&db_dir).join("templates").join("items.json"))
+        let txt = crate::db::raw_text(&db_dir)
             .map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
         v.get(&tpl)

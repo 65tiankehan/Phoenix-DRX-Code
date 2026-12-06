@@ -47,8 +47,7 @@ fn profile_target(app: &AppHandle) -> Result<Target, String> {
 /// 数据库里全部物品 tpl（`_type == "Node"` 是分类节点，跳过）
 fn item_tpls(app: &AppHandle) -> Result<Vec<String>, String> {
     let db = database_dir(app).ok_or("未找到服务器数据库目录")?;
-    let path = std::path::Path::new(&db).join("templates").join("items.json");
-    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let text = crate::db::raw_text(&db)?;
     let map: Map<String, Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(map.len());
     for (tpl, val) in map.iter() {

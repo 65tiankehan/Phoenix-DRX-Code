@@ -11,12 +11,10 @@
 use crate::stash::{new_item_id, ItemsDb};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
 
 /// 容器 / 物品的模板元数据。只收整理要用的四个面：
 /// 父级链、堆叠上限、第一个网格尺寸、第一个网格的过滤器。
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct TplMeta {
     parents: HashMap<String, String>,
     stack_max: HashMap<String, i64>,
@@ -32,6 +30,9 @@ pub struct TplMeta {
     grids_all: HashMap<String, Vec<(i64, i64)>>,
     /// 多网格容器的逐格规格（宽、高、该格接受的过滤器）；胸挂与口袋都走这条路径。
     grid_specs: HashMap<String, Vec<(i64, i64, Vec<String>)>>,
+    /// 库里出现过的全部 tpl（含 Node 分类节点）。判断「库认不认识这件东西」用它，
+    /// 不要拿 parents 猜 —— 有些模板没有 `_parent` 但有 `_props`。
+    known: std::collections::HashSet<String>,
 }
 
 /// 武器的公共祖类（真实模板实测：AK 链 `5ac4cd10 → 5447b5f1 Item → 5422acb9 …`）
@@ -80,6 +81,11 @@ impl TplMeta {
         ch.iter().any(|t| f.iter().any(|x| x == t))
     }
 
+    /// 这套库认不认识这个 tpl（含分类节点）。
+    pub fn knows(&self, tpl: &str) -> bool {
+        self.known.contains(tpl)
+    }
+
     /// 是不是武器（祖先链命中武器公共祖类）
     pub fn is_weapon(&self, tpl: &str) -> bool {
         self.chain(tpl).iter().any(|t| t == WEAPON_CLASS)
@@ -118,6 +124,20 @@ impl TplMeta {
 }
 
 pub fn load_meta(db_dir: &str) -> TplMeta {
+    // 走统一的库入口：命中缓存时不再碰磁盘（19 MB 的库被每页各读一遍是历史包袱）。
+    // 这里仍然返回 owned 值，是为了不动既有调用方；需要零拷贝的调用方
+    // 应该直接 `db::cached(dir)` 拿 `Arc<Database>` 借 `tpl`。
+    match crate::db::cached(db_dir) {
+        Ok(db) => db.tpl.clone(),
+        Err(_) => TplMeta::default(),
+    }
+}
+
+/// 从已经解析好的 `items.json` 建元数据。
+///
+/// 拆出来是为了让 `crate::db` 只读一次盘：19 MB 的库被解析两遍纯属浪费，
+/// 以后所有「要模板事实」的模块都走 `db::cached(dir)`，不要自己再读文件。
+pub fn load_meta_from_value(v: &Value) -> TplMeta {
     let mut meta = TplMeta {
         parents: HashMap::new(),
         stack_max: HashMap::new(),
@@ -127,18 +147,13 @@ pub fn load_meta(db_dir: &str) -> TplMeta {
         slot_names: HashMap::new(),
         grids_all: HashMap::new(),
         grid_specs: HashMap::new(),
-    };
-    let path = Path::new(db_dir).join("templates").join("items.json");
-    let Ok(txt) = fs::read_to_string(path) else {
-        return meta;
-    };
-    let Ok(v) = serde_json::from_str::<Value>(&txt) else {
-        return meta;
+        known: std::collections::HashSet::new(),
     };
     let Some(map) = v.as_object() else {
         return meta;
     };
     for (tpl, t) in map {
+        meta.known.insert(tpl.clone());
         if let Some(p) = t.get("_parent").and_then(|x| x.as_str()) {
             meta.parents.insert(tpl.clone(), p.to_string());
         }
@@ -367,8 +382,8 @@ pub fn create_missing_boxes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use std::path::Path;
+    use serde_json::json;
 
     /// 真库自检：过滤器判定必须靠祖先链 —— 这是「归箱会不会塞错东西」的唯一判据
     #[test]

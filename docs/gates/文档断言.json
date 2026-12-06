@@ -277,6 +277,18 @@
         "pattern": "fn routes_for|fn range_header",
         "expect": "present"
       }
+    },
+    {
+      "id": "feature-index-report",
+      "say": "内容索引报告已落地（库 × 档案的只读对照，落 %APPDATA%\\com.phoenix.drx\\index\\）",
+      "doc": "docs/plans/0.4.0-工单拆分.md",
+      "anchor": "### T3",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "pub fn index_report",
+        "expect": "present"
+      }
     }
   ]
 }

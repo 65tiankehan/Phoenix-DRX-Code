@@ -68,8 +68,7 @@ fn profile_target(app: &AppHandle) -> Result<Target, String> {
 /// 数据库已知 tpl 全集（items.json 全部键，含 Node 分类节点 —— 节点不会被当物品引用）
 fn known_tpls(app: &AppHandle) -> Result<HashSet<String>, String> {
     let db = database_dir(app).ok_or("未找到服务器数据库目录")?;
-    let path = std::path::Path::new(&db).join("templates").join("items.json");
-    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let text = crate::db::raw_text(&db)?;
     let map: Map<String, Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     Ok(map.keys().cloned().collect())
 }

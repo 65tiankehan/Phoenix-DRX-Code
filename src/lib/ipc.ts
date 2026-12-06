@@ -1074,3 +1074,38 @@ export const PHX_AUTH_DEVICE_SUCCESS = 'auth:device-success'
 export const PHX_AUTH_DEVICE_ERROR = 'auth:device-error'
 /** 会话变更广播（登录成功/退出登录共用；载荷 = {configured, login}） */
 export const PHX_AUTH_SESSION_CHANGED = 'auth:session-changed'
+
+// —— 内容索引（只读）——
+
+/** 库不认识的条目：同一 tpl 出现多次只算一行，count 记件数 */
+export interface PhxIndexUnknown {
+  tpl: string
+  count: number
+  parent: string | null
+}
+
+/** 库里「名字 + 占地」撞车、模板不同的候选 */
+export interface PhxIndexDup {
+  name: string
+  tpls: string[]
+}
+
+/** 索引报告：库 × 档案的对照结果，落盘在 %APPDATA%\com.phoenix.drx\index\ */
+export interface PhxIndexReport {
+  profile: string
+  dbFingerprint: string
+  profileFingerprint: string
+  builtMs: number
+  fromCache: boolean
+  tplCount: number
+  itemCount: number
+  usedTplCount: number
+  knownTplCount: number
+  unknown: PhxIndexUnknown[]
+  dups: PhxIndexDup[]
+  path: string
+}
+
+export const phxIndex = {
+  report: (): Promise<PhxIndexReport> => invoke('index_report')
+}

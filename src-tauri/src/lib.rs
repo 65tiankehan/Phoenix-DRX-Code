@@ -9,6 +9,8 @@ mod announcement;
 mod ai;
 mod atomic;
 mod clothing;
+mod db;
+mod indexer;
 mod download;
 mod examine;
 mod icons;
@@ -725,6 +727,7 @@ pub fn run() {
     stash_load, stash_save, stash_box, stash_tidy_box,
     stash_organize,
             stash_checkup,
+            indexer::index_report,
             encyclopedia_catalog,
             scav_load, scav_save,
             inspect_weapon, inspect_preset, builds_global, preset_add, preset_export, weapon_export,

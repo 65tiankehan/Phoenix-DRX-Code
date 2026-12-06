@@ -86,7 +86,7 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
     .ok()
     .and_then(|t| serde_json::from_str(&t).ok())
     .unwrap_or(Value::Null);
-    let items: Value = std::fs::read_to_string(Path::new(&db).join("templates").join("items.json"))
+    let items: Value = crate::db::raw_text(&db)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())?;
     let map = items.as_object()?;

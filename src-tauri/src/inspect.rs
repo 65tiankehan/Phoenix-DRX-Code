@@ -91,7 +91,7 @@ impl InspectDb {
         let mut props = HashMap::new();
         if let Some(db) = database_dir(app) {
             if let Ok(txt) =
-                fs::read_to_string(Path::new(&db).join("templates").join("items.json"))
+                crate::db::raw_text(&db)
             {
                 // 真实 items.json 是 { tpl -> TarkovItem } 字典（AppData.cs LoadItemsDB 口径）
                 if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&txt) {

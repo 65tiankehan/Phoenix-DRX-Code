@@ -711,6 +711,13 @@
             </div>
             <div class="srow">
               <div class="stext">
+                <div class="slabel">{t('index.title')}</div>
+                <div class="sdesc">{t('index.hint')}</div>
+              </div>
+              <a class="mbtn ghost" href={resolve('/index-report')}>{t('index.open')}</a>
+            </div>
+            <div class="srow">
+              <div class="stext">
                 <div class="slabel">{t('settings.resetSettings')}</div>
                 <div class="sdesc">{t('settings.resetSettings.desc')}</div>
               </div>

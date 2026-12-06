@@ -112,7 +112,7 @@ pub(crate) struct Ctx {
 pub(crate) fn ctx_from_db(db: &str) -> Ctx {
     let mut items = HashMap::new();
     let mut short_index = HashMap::new();
-    if let Ok(txt) = fs::read_to_string(std::path::Path::new(db).join("templates").join("items.json")) {
+    if let Ok(txt) = crate::db::raw_text(db) {
         if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&txt) {
             for (tpl, entry) in map {
                 let short = entry
