@@ -11,3 +11,6 @@ src-tauri/gen/
 .fixtures/
 .DS_Store
 .trae-html-share-packages/
+# 版本语料（约 83 MB，可由 tools/corpus/fetch.py 复现，不进版本库）
+tools/corpus/corpus/
+tools/corpus/out/

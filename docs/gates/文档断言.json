@@ -255,18 +255,6 @@
       }
     },
     {
-      "id": "gap-updater-line-rotation",
-      "say": "应用内更新链第二步（多线路轮试 + 断点续传）还没做，别在方案文档里写成已闭环",
-      "doc": "docs/plans/自研安装器方案.md",
-      "anchor": "第二步（多线路轮试 + 断点续传）仍未做",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src",
-        "pattern": "resume_download|断点续传|线路轮试",
-        "expect": "absent"
-      }
-    },
-    {
       "id": "semantic-doc-status-unimplemented",
       "say": "语义层文档仍标着「设计稿，未实现」，实现那天要把它翻成已落地",
       "doc": "docs/design/存档语义层.md",
@@ -276,6 +264,18 @@
         "path": "src-tauri/src",
         "pattern": "ProfileDocument|ContentIndex|index\\.json",
         "expect": "absent"
+      }
+    },
+    {
+      "id": "feature-updater-resume",
+      "say": "更新链第二步（多线路轮试 + 断点续传）已落地",
+      "doc": "docs/guides/交接-卷二-迁移与生产.md",
+      "anchor": "第二步：客户端多线路轮试 + 断点续传（已落地 2026-12-06",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "fn routes_for|fn range_header",
+        "expect": "present"
       }
     }
   ]

@@ -177,23 +177,32 @@ pub fn download(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn(async move {
         let progress_app = app.clone();
         let progress_version = version.clone();
-        let mut received: u64 = 0;
-        let result = update
-            .download(
-                |chunk, total| {
-                    received += chunk as u64;
-                    broadcast(
-                        &progress_app,
-                        &UpdateStatus::Downloading {
-                            version: progress_version.clone(),
-                            received,
-                            total,
-                        },
-                    );
-                },
-                || {},
-            )
-            .await;
+        // 2026-12-06：改走自研下载（多线路 + 断点续传），签名仍由 update.install() 校验。
+        // 落盘在 <appData>/updates/<version>.part，弱网/换线路都从已有字节续。
+        let url = update.download_url.to_string();
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map(|d| d.join("updates"))
+            .unwrap_or_else(|_| std::env::temp_dir().join("phoenix-drx-updates"));
+        let part = crate::download::part_path(&dir, &version);
+        let routes = crate::download::routes_for(&url);
+        let result = crate::download::download(
+            &routes,
+            &part,
+            &move |received, total| {
+                broadcast(
+                    &progress_app,
+                    &UpdateStatus::Downloading {
+                        version: progress_version.clone(),
+                        received,
+                        total,
+                    },
+                );
+            },
+        )
+        .await;
+        let result: Result<Vec<u8>, String> = result;
         match result {
             Ok(bytes) => {
                 let notes = update.body.clone().unwrap_or_default();

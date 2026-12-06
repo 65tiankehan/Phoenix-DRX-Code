@@ -9,6 +9,7 @@ mod announcement;
 mod ai;
 mod atomic;
 mod clothing;
+mod download;
 mod examine;
 mod icons;
 mod modclean;
