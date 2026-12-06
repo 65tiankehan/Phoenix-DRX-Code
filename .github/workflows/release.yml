@@ -35,6 +35,9 @@ jobs:
   # 只跑 --lib：真实库的 25 条标了 #[ignore]，CI 没有 E:\EFT，不跑。
   rust-tests:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -45,7 +48,24 @@ jobs:
       - run: |
           New-Item -ItemType Directory -Force build | Out-Null
           if (-not (Test-Path build/index.html)) { Set-Content build/index.html '<!doctype html>' }
-      - run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+      # 失败时把关键报错行写进 commit status（匿名可读，Actions 日志要登录才能取）
+      - name: cargo test (lib)
+        shell: pwsh
+        run: |
+          $out = & cargo test --lib --manifest-path src-tauri/Cargo.toml 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { $_ }
+          if ($code -ne 0) {
+            $hit = $out | Select-String -Pattern 'error(\[E\d+\])?:|panicked at|FAILED|test result: FAILED' | Select-Object -First 1
+            $line = if ($hit) { $hit.Line } else { ($out | Select-Object -Last 6) -join ' ;; ' }
+            $desc = ($line -replace '\s+', ' ').Trim()
+            if ($desc.Length -gt 130) { $desc = $desc.Substring(0, 130) }
+            $body = @{ state = 'failure'; context = 'rust-tests-detail'; description = $desc } | ConvertTo-Json
+            try {
+              Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/${{ github.repository }}/statuses/${{ github.sha }}" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = 'application/vnd.github+json' } -Body $body -ContentType 'application/json' | Out-Null
+            } catch { Write-Host "status post failed: $_" }
+            exit 1
+          }
 
   build-windows:
     # tag 推送 或 手动传入 tag 才构建发布；日常 push / PR 只验证
