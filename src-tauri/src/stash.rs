@@ -2187,9 +2187,12 @@ mod tests {    use super::*;
         let before = raw.clone();
         let db = db_with(&[("T_W1H1", 1, 1), ("T_W2H2", 2, 2)]);
         let err = move_item_in_stash(&mut raw, "STASH", "INBOX", 1, 1, false, "", &db).unwrap_err();
+        // 断言不能认中文：GitHub Actions 的英文 Windows 报的是
+        // "The system cannot find the path specified. (os error 3)"，
+        // 只有 `os error` 这一段是跨语言稳定的。
         assert!(
-            err.contains("路径") || err.contains("找不到"),
-            "缺少数据库时应报路径错误，实际：{}",
+            err.contains("os error") || err.contains("路径") || err.contains("找不到"),
+            "缺少数据库时应报文件系统错误，实际：{}",
             err
         );
         assert_eq!(raw, before, "拒绝落位时不能改动存档");
