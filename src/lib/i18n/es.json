@@ -1026,6 +1026,12 @@
   "index.profileFp": "Huella del perfil",
   "index.file": "Archivo de índice",
   "index.cached": "En caché",
+  "index.mapPlaceholder": "id de plantilla destino",
+  "index.mapSave": "Asignar",
+  "index.mapHint": "Solo se escribe nuestro índice, nunca la partida. Una entrada asignada deja de ser desconocida.",
+  "index.mappedTitle": "Asignado a mano",
+  "index.mappedEmpty": "Aún no hay asignaciones manuales",
+  "index.unmap": "Deshacer",
   "index.back": "Volver",
   "index.open": "Abrir informe"
 }

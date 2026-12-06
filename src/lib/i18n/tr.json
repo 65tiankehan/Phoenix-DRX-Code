@@ -1026,6 +1026,12 @@
   "index.profileFp": "Profil parmak izi",
   "index.file": "Dizin dosyası",
   "index.cached": "Önbellek",
+  "index.mapPlaceholder": "hedef şablon kimliği",
+  "index.mapSave": "Eşle",
+  "index.mapHint": "Yalnızca kendi dizinimiz yazılır, kayıt dosyası değişmez. Eşlenen kayıt artık bilinmeyen sayılmaz.",
+  "index.mappedTitle": "Elle eşlendi",
+  "index.mappedEmpty": "Henüz elle eşleme yok",
+  "index.unmap": "Geri al",
   "index.back": "Geri",
   "index.open": "Raporu aç"
 }

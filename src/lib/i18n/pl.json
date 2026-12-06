@@ -1026,6 +1026,12 @@
   "index.profileFp": "Odcisk profilu",
   "index.file": "Plik indeksu",
   "index.cached": "Z cache",
+  "index.mapPlaceholder": "id szablonu docelowego",
+  "index.mapSave": "Przypisz",
+  "index.mapHint": "Zapisywany jest tylko nasz indeks, nigdy zapis gry. Przypisany wpis nie jest już nieznany.",
+  "index.mappedTitle": "Przypisane ręcznie",
+  "index.mappedEmpty": "Brak ręcznych przypisań",
+  "index.unmap": "Cofnij",
   "index.back": "Wstecz",
   "index.open": "Otwórz raport"
 }

@@ -1026,6 +1026,12 @@
   "index.profileFp": "Empreinte profil",
   "index.file": "Fichier d'index",
   "index.cached": "En cache",
+  "index.mapPlaceholder": "id du modèle cible",
+  "index.mapSave": "Associer",
+  "index.mapHint": "Seul notre index est écrit, jamais la sauvegarde. Une entrée associée n'est plus inconnue.",
+  "index.mappedTitle": "Associé à la main",
+  "index.mappedEmpty": "Aucune association manuelle",
+  "index.unmap": "Annuler",
   "index.back": "Retour",
   "index.open": "Ouvrir le rapport"
 }

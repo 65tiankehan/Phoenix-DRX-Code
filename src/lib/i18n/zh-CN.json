@@ -1026,6 +1026,12 @@
   "index.profileFp": "档案指纹",
   "index.file": "索引文件",
   "index.cached": "缓存命中",
+  "index.mapPlaceholder": "目标模板 id",
+  "index.mapSave": "指定",
+  "index.mapHint": "只写我们自己的索引，不改档案；指定后这条不再算「不认识」。",
+  "index.mappedTitle": "已手工指定",
+  "index.mappedEmpty": "还没有手工指定的映射",
+  "index.unmap": "撤回",
   "index.back": "返回",
   "index.open": "打开报告"
 }

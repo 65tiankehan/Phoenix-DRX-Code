@@ -1090,6 +1090,13 @@ export interface PhxIndexDup {
   tpls: string[]
 }
 
+/** 已手工指定的未知项：只写索引，不改档案 */
+export interface PhxIndexMapped {
+  tpl: string
+  target: string
+  count: number
+}
+
 /** 索引报告：库 × 档案的对照结果，落盘在 %APPDATA%\com.phoenix.drx\index\ */
 export interface PhxIndexReport {
   profile: string
@@ -1102,10 +1109,14 @@ export interface PhxIndexReport {
   usedTplCount: number
   knownTplCount: number
   unknown: PhxIndexUnknown[]
+  mapped: PhxIndexMapped[]
   dups: PhxIndexDup[]
   path: string
 }
 
 export const phxIndex = {
-  report: (): Promise<PhxIndexReport> => invoke('index_report')
+  report: (): Promise<PhxIndexReport> => invoke('index_report'),
+  /** 把库不认识的 tpl 指到一件库认识的模板（只写索引） */
+  map: (tpl: string, target: string): Promise<void> => invoke('index_map', { tpl, target }),
+  unmap: (tpl: string): Promise<void> => invoke('index_unmap', { tpl })
 }

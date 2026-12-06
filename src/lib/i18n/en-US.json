@@ -1026,6 +1026,12 @@
   "index.profileFp": "Profile fingerprint",
   "index.file": "Index file",
   "index.cached": "Cached",
+  "index.mapPlaceholder": "Target template id",
+  "index.mapSave": "Map",
+  "index.mapHint": "Only our own index is written, never the save. A mapped entry stops counting as unknown.",
+  "index.mappedTitle": "Mapped by hand",
+  "index.mappedEmpty": "No manual mappings yet",
+  "index.unmap": "Undo",
   "index.back": "Back",
   "index.open": "Open report"
 }

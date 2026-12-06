@@ -728,6 +728,8 @@ pub fn run() {
     stash_organize,
             stash_checkup,
             indexer::index_report,
+            indexer::index_map,
+            indexer::index_unmap,
             encyclopedia_catalog,
             scav_load, scav_save,
             inspect_weapon, inspect_preset, builds_global, preset_add, preset_export, weapon_export,

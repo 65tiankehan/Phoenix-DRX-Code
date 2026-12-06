@@ -1026,6 +1026,12 @@
   "index.profileFp": "Profil-Fingerabdruck",
   "index.file": "Indexdatei",
   "index.cached": "Aus Cache",
+  "index.mapPlaceholder": "Ziel-Template-ID",
+  "index.mapSave": "Zuordnen",
+  "index.mapHint": "Nur unser Index wird geschrieben, nie der Spielstand. Zugeordnete Einträge zählen nicht mehr als unbekannt.",
+  "index.mappedTitle": "Manuell zugeordnet",
+  "index.mappedEmpty": "Noch keine manuellen Zuordnungen",
+  "index.unmap": "Zurücknehmen",
   "index.back": "Zurück",
   "index.open": "Bericht öffnen"
 }

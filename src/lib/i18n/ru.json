@@ -1026,6 +1026,12 @@
   "index.profileFp": "Отпечаток профиля",
   "index.file": "Файл индекса",
   "index.cached": "Из кэша",
+  "index.mapPlaceholder": "id целевого шаблона",
+  "index.mapSave": "Сопоставить",
+  "index.mapHint": "Пишется только наш индекс, сейв не меняется. После сопоставления запись больше не считается неизвестной.",
+  "index.mappedTitle": "Задано вручную",
+  "index.mappedEmpty": "Ручных сопоставлений пока нет",
+  "index.unmap": "Отменить",
   "index.back": "Назад",
   "index.open": "Открыть отчёт"
 }

@@ -289,6 +289,18 @@
         "pattern": "pub fn index_report",
         "expect": "present"
       }
+    },
+    {
+      "id": "feature-index-overrides",
+      "say": "未知模板可以手工指定到库里另一件模板，只写索引不改档案",
+      "doc": "docs/plans/0.4.0-工单拆分.md",
+      "anchor": "### T4",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "fn index_map",
+        "expect": "present"
+      }
     }
   ]
 }

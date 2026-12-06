@@ -36,6 +36,15 @@ pub struct DupCandidate {
     pub tpls: Vec<String>,
 }
 
+/// 用户手工指定的映射：把库里不认识的 tpl 指到一件库认识的模板
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedTpl {
+    pub tpl: String,
+    pub target: String,
+    pub count: usize,
+}
+
 /// 报告主体：既是要落盘的内容，也是发给前端的结构
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +63,8 @@ pub struct IndexReport {
     /// 其中库认识的
     pub known_tpl_count: usize,
     pub unknown: Vec<UnknownTpl>,
+    /// 已由用户手工指定的未知项（写进 overrides，只改索引不改档案）
+    pub mapped: Vec<MappedTpl>,
     pub dups: Vec<DupCandidate>,
     /// 落盘路径（前端只显示，不编辑）
     pub path: String,
@@ -155,16 +166,8 @@ fn build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, String> {
 
     let (used, parent_of) = collect_used(&profile);
 
-    let mut unknown: Vec<UnknownTpl> = used
-        .iter()
-        .filter(|(tpl, _)| !db.tpl.knows(tpl))
-        .map(|(tpl, count)| UnknownTpl {
-            tpl: tpl.clone(),
-            count: *count,
-            parent: parent_of.get(tpl).cloned(),
-        })
-        .collect();
-    unknown.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tpl.cmp(&b.tpl)));
+    let overrides = load_overrides(app);
+    let (unknown, mapped) = split_unknown(&used, &parent_of, &overrides, &|t: &str| db.tpl.knows(t));
 
     let path = index_dir(app)
         .map(|d| d.join(format!("{profile_id}.json")))
@@ -179,8 +182,9 @@ fn build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, String> {
         tpl_count: db.tpl_count,
         item_count: db.item_count,
         used_tpl_count: used.len(),
-        known_tpl_count: used.len().saturating_sub(unknown.len()),
+        known_tpl_count: used.len().saturating_sub(unknown.len() + mapped.len()),
         unknown,
+        mapped,
         dups: dup_candidates(&raw),
         path: path.to_string_lossy().to_string(),
     })
@@ -215,6 +219,99 @@ fn load_or_build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, Strin
     Ok(report)
 }
 
+
+/// 把「库里不认识」的集合拆成两块：用户指定过且目标真在库里的算 mapped，其余才是 unknown。
+fn split_unknown(
+    used: &HashMap<String, usize>,
+    parent_of: &HashMap<String, String>,
+    overrides: &BTreeMap<String, String>,
+    knows: &dyn Fn(&str) -> bool,
+) -> (Vec<UnknownTpl>, Vec<MappedTpl>) {
+    let mut unknown = Vec::new();
+    let mut mapped = Vec::new();
+    for (tpl, count) in used {
+        if knows(tpl) {
+            continue;
+        }
+        match overrides.get(tpl) {
+            Some(target) if knows(target) => mapped.push(MappedTpl {
+                tpl: tpl.clone(),
+                target: target.clone(),
+                count: *count,
+            }),
+            _ => unknown.push(UnknownTpl {
+                tpl: tpl.clone(),
+                count: *count,
+                parent: parent_of.get(tpl).cloned(),
+            }),
+        }
+    }
+    unknown.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tpl.cmp(&b.tpl)));
+    mapped.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tpl.cmp(&b.tpl)));
+    (unknown, mapped)
+}
+
+fn overrides_path(app: &AppHandle) -> Option<PathBuf> {
+    Some(index_dir(app)?.join("overrides.json"))
+}
+
+/// 读映射表；文件缺失或损坏都当空表（不阻断报告）。
+pub fn load_overrides(app: &AppHandle) -> BTreeMap<String, String> {
+    let Some(path) = overrides_path(app) else {
+        return BTreeMap::new();
+    };
+    let Ok(text) = fs::read_to_string(&path) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_str::<BTreeMap<String, String>>(&text).unwrap_or_default()
+}
+
+fn save_overrides(app: &AppHandle, map: &BTreeMap<String, String>) -> Result<(), String> {
+    let path = overrides_path(app).ok_or("取不到索引目录")?;
+    let dir = path.parent().ok_or("索引目录异常")?;
+    fs::create_dir_all(dir).map_err(|e| format!("建索引目录失败：{e}"))?;
+    let json = serde_json::to_vec_pretty(map).map_err(|e| format!("映射序列化失败：{e}"))?;
+    write_atomic(&path, json).map_err(|e| format!("写映射失败：{e}"))
+}
+
+/// 映射变了就把当前档案的索引删掉，下一次打开自然重建（不猜旧指纹）。
+fn drop_index(app: &AppHandle) {
+    if let (Some(dir), Some(id)) = (index_dir(app), get_current_profile_id(app)) {
+        let _ = fs::remove_file(dir.join(format!("{id}.json")));
+    }
+}
+
+/// 手工指定：把 `tpl` 指到库里存在的 `target`。只写索引，不碰档案。
+#[tauri::command]
+pub fn index_map(app: AppHandle, tpl: String, target: String) -> Result<(), String> {
+    let tpl = tpl.trim();
+    let target = target.trim();
+    if tpl.is_empty() || target.is_empty() {
+        return Err("模板 id 不能为空".into());
+    }
+    let db_dir = database_dir(&app).ok_or("未找到服务器数据库目录")?;
+    if !crate::db::cached(&db_dir)?.tpl.knows(target) {
+        return Err(format!("这套库里没有模板 {target}"));
+    }
+    let mut map = load_overrides(&app);
+    map.insert(tpl.to_string(), target.to_string());
+    save_overrides(&app, &map)?;
+    drop_index(&app);
+    Ok(())
+}
+
+/// 撤回一条手工指定。
+#[tauri::command]
+pub fn index_unmap(app: AppHandle, tpl: String) -> Result<(), String> {
+    let mut map = load_overrides(&app);
+    if map.remove(tpl.trim()).is_none() {
+        return Ok(());
+    }
+    save_overrides(&app, &map)?;
+    drop_index(&app);
+    Ok(())
+}
+
 /// 前端入口：当前档案的内容索引报告（只读）。
 #[tauri::command]
 pub fn index_report(app: AppHandle) -> Result<IndexReport, String> {
@@ -227,6 +324,29 @@ pub fn index_report(app: AppHandle) -> Result<IndexReport, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn overrides_move_unknown_into_mapped() {
+        let mut used: HashMap<String, usize> = HashMap::new();
+        used.insert("mod_item".to_string(), 3);
+        let parent_of: HashMap<String, String> = HashMap::new();
+
+        let mut ov: BTreeMap<String, String> = BTreeMap::new();
+        ov.insert("mod_item".to_string(), "real".to_string());
+
+        let knows_real = |t: &str| t == "real";
+        let (u, m) = split_unknown(&used, &parent_of, &ov, &knows_real);
+        assert!(u.is_empty(), "指定过且目标存在时应从未知里消失");
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].target, "real");
+        assert_eq!(m[0].count, 3);
+
+        // 目标模板不在库里：映射不算数，仍然报未知
+        let knows_other = |t: &str| t == "other";
+        let (u2, m2) = split_unknown(&used, &parent_of, &ov, &knows_other);
+        assert_eq!(u2.len(), 1);
+        assert!(m2.is_empty());
+    }
 
     #[test]
     fn collects_all_tpls_with_counts_and_first_parent() {

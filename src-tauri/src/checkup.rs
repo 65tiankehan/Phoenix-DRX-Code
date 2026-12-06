@@ -201,11 +201,17 @@ pub fn checkup(app: &AppHandle, id: &str) -> Result<CheckupReport, String> {
         }
     }
 
+    let overrides = crate::indexer::load_overrides(app);
     for it in &items {
         let iid = s(it, "_id");
         let tpl = s(it, "_tpl");
         let name = display(&db, tpl);
-        if tpl.is_empty() || !db.entries.contains_key(tpl) {
+        // 用户手工指定过、且目标真在库里的，不再算「库不认识」
+        let mapped_ok = overrides
+            .get(tpl)
+            .map(|t| db.entries.contains_key(t))
+            .unwrap_or(false);
+        if tpl.is_empty() || (!db.entries.contains_key(tpl) && !mapped_ok) {
             sink.push(
                 "unknownTpl",
                 "warn",

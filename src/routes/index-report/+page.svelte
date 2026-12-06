@@ -9,6 +9,8 @@
   let rep = $state<PhxIndexReport | null>(null)
   let err = $state('')
   let loading = $state(true)
+  // 每行未知项的输入框草稿：tpl -> 用户填的目标模板 id
+  let draft = $state<Record<string, string>>({})
 
   async function load(): Promise<void> {
     loading = true
@@ -19,6 +21,27 @@
       err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
       loading = false
+    }
+  }
+
+  async function mapOne(tpl: string): Promise<void> {
+    const target = (draft[tpl] ?? '').trim()
+    if (!target) return
+    try {
+      await phxIndex.map(tpl, target)
+      draft[tpl] = ''
+      await load()
+    } catch (e) {
+      err = e instanceof Error ? e.message : JSON.stringify(e)
+    }
+  }
+
+  async function unmap(tpl: string): Promise<void> {
+    try {
+      await phxIndex.unmap(tpl)
+      await load()
+    } catch (e) {
+      err = e instanceof Error ? e.message : JSON.stringify(e)
     }
   }
 
@@ -90,6 +113,37 @@
                   <code class="tpl">{u.tpl}</code>
                   <span class="cnt">×{u.count}</span>
                   {#if u.parent}<span class="parent">{u.parent}</span>{/if}
+                  <input
+                    class="inp"
+                    placeholder={t('index.mapPlaceholder')}
+                    bind:value={draft[u.tpl]}
+                    onkeydown={(e) => { if (e.key === 'Enter') void mapOne(u.tpl) }}
+                  />
+                  <button class="mini" onclick={() => void mapOne(u.tpl)}>{t('index.mapSave')}</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <p class="hint2">{t('index.mapHint')}</p>
+        </section>
+
+        <!-- 已手工指定 -->
+        <section class="tile span4">
+          <div class="t-head">
+            <span class="t-name">{t('index.mappedTitle')}</span>
+            <span class="t-count">{rep.mapped.length}</span>
+          </div>
+          {#if rep.mapped.length === 0}
+            <p class="empty">{t('index.mappedEmpty')}</p>
+          {:else}
+            <ul class="rows">
+              {#each rep.mapped as m (m.tpl)}
+                <li class="row">
+                  <code class="tpl">{m.tpl}</code>
+                  <span class="cnt">×{m.count}</span>
+                  <span class="arrow">→</span>
+                  <code class="tpl">{m.target}</code>
+                  <button class="mini" onclick={() => void unmap(m.tpl)}>{t('index.unmap')}</button>
                 </li>
               {/each}
             </ul>
@@ -312,5 +366,39 @@
     margin: 16px 0 0;
     font-size: 13px;
     color: var(--phx-danger);
+  }
+
+  .inp {
+    margin-left: auto;
+    width: 190px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 0.5px solid var(--phx-sep-strong);
+    background: var(--phx-fill-tertiary);
+    color: var(--phx-text-primary);
+    font: 500 11.5px/1 var(--phx-font-mono);
+  }
+  .inp::placeholder {
+    color: var(--phx-text-3);
+    font-family: var(--phx-font-sans);
+  }
+  .mini {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 0;
+    background: var(--phx-fill-tertiary);
+    color: var(--phx-text-primary);
+    font: 600 12px/1 var(--phx-font-sans);
+    cursor: pointer;
+  }
+  .mini:hover { background: var(--phx-fill-secondary); }
+  .arrow { color: var(--phx-text-3); font-size: 12px; }
+  .hint2 {
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--phx-text-3);
   }
 </style>

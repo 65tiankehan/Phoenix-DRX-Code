@@ -1026,6 +1026,12 @@
   "index.profileFp": "Impressão do perfil",
   "index.file": "Arquivo de índice",
   "index.cached": "Em cache",
+  "index.mapPlaceholder": "id do modelo alvo",
+  "index.mapSave": "Mapear",
+  "index.mapHint": "Só o nosso índice é gravado, nunca o save. Um item mapeado deixa de ser desconhecido.",
+  "index.mappedTitle": "Mapeado à mão",
+  "index.mappedEmpty": "Ainda sem mapeamentos manuais",
+  "index.unmap": "Desfazer",
   "index.back": "Voltar",
   "index.open": "Abrir relatório"
 }
