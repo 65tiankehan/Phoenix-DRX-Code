@@ -125,7 +125,7 @@
       "id": "doc-version-matches-package",
       "say": "交接必读的版本行等于 package.json 版本",
       "doc": "docs/guides/交接-新对话必读.md",
-      "anchor": "已发布至 v0.3.4",
+      "anchor": "- **版本**：",
       "probe": {
         "kind": "doc-version",
         "doc": "docs/guides/交接-新对话必读.md"
