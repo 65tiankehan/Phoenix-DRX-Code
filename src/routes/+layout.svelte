@@ -90,6 +90,9 @@
 
   async function autoCheckup(): Promise<void> {
     if (ckBusy || ckAuto) return
+    // 服务器选择页不弹：那里同时还有公告面板自动弹出，两个 Portal 层一叠，
+    // 用户会把它当成「进不去也关不掉」的那种弹窗（2026-12-06 社区反馈）。
+    if (isThin || bare) return
     ckBusy = true
     try {
       const id = await phxProfile.current()
@@ -122,6 +125,12 @@
         /* 记不住就下次再提示 */
       }
     })
+  }
+
+  /** 上千的条数只报量级：把 7037 这个数字直接甩给玩家，只会让人以为档废了 */
+  function ckNum(n: number): string {
+    if (n < 1000) return String(n)
+    return `≈${(Math.round(n / 100) * 100).toLocaleString('en-US')}`
   }
 
   function ckGoReport(): void {
@@ -169,8 +178,7 @@
     }).then((fn) => {
       unlistenUpdate = fn
     })
-    // 体检自动入口：打开档案就跑一次（不阻塞界面），切档案时重跑
-    void autoCheckup()
+    // 体检自动入口：等用户真进了编辑器的某一屏再跑（服务器选择页上不弹）
     let unlistenSwitch: (() => void) | null = null
     void listen('tray:profile-switched', () => void autoCheckup()).then((fn) => {
       unlistenSwitch = fn
@@ -179,6 +187,13 @@
       unlistenUpdate?.()
       unlistenSwitch?.()
     }
+  })
+
+  /** 进到编辑器任意一屏之后补跑体检（选完档那一刻 autoCheckup 会被 bare 挡回来） */
+  $effect(() => {
+    const path = page.url.pathname
+    if (!path || isThin || bare) return
+    untrack(() => void autoCheckup())
   })
 
   async function splashDone(): Promise<void> {
@@ -214,7 +229,7 @@
       <PhxDialog
         open={true}
         heading={t('checkup.auto.title')}
-        text={t('checkup.auto.text', { n: ckAuto.errors, m: ckAuto.warns })}
+        text={t('checkup.auto.text', { n: ckNum(ckAuto.errors), m: ckNum(ckAuto.warns) })}
         confirmText={t('checkup.auto.view')}
         cancelText={t('checkup.auto.later')}
         onconfirm={ckGoReport}

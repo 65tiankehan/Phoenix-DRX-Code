@@ -6,105 +6,176 @@
       "say": "整理抽屉的格子叠色预览已落地（蓝框=会移动）",
       "doc": "docs/wiki/仓库整理.md",
       "anchor": "蓝框",
-      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "orgMoveIds", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/stash/+page.svelte",
+        "pattern": "orgMoveIds",
+        "expect": "present"
+      }
     },
     {
       "id": "organize-undo",
       "say": "整理抽屉有「撤回这次整理」",
       "doc": "docs/wiki/仓库整理.md",
       "anchor": "撤回这次整理",
-      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "orgUndo", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/stash/+page.svelte",
+        "pattern": "orgUndo",
+        "expect": "present"
+      }
     },
     {
       "id": "organize-shrink-rows",
       "say": "勾上就能收回多余附加行",
       "doc": "docs/wiki/仓库整理.md",
       "anchor": "收掉多余行",
-      "probe": { "kind": "grep", "path": "src-tauri/src/organize.rs", "pattern": "shrink_rows", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/organize.rs",
+        "pattern": "shrink_rows",
+        "expect": "present"
+      }
     },
     {
       "id": "organize-plans",
       "say": "方案能存多套并按名字套用",
       "doc": "docs/wiki/仓库整理.md",
       "anchor": "多套方案",
-      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "ORG_PLANS_KEY", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/stash/+page.svelte",
+        "pattern": "ORG_PLANS_KEY",
+        "expect": "present"
+      }
     },
     {
       "id": "ctx-menu-native-disabled",
       "say": "自绘右键菜单已落地，原生 contextmenu 全站禁用",
       "doc": "docs/design/视觉基线.md",
       "anchor": "已落地 2026-12-05",
-      "probe": { "kind": "grep", "path": "src/routes/stash/+page.svelte", "pattern": "ctxm-mask", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/stash/+page.svelte",
+        "pattern": "ctxm-mask",
+        "expect": "present"
+      }
     },
     {
       "id": "preset-slot-inspect",
       "say": "预设页装备槽内的「检视」不再是占位提示",
       "doc": "docs/guides/交接-卷二-迁移与生产.md",
       "anchor": "已解决 2026-12-04",
-      "probe": { "kind": "grep", "path": "src-tauri/src/inspect.rs", "pattern": "fn inspect_preset", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/inspect.rs",
+        "pattern": "fn inspect_preset",
+        "expect": "present"
+      }
     },
     {
       "id": "traders-write-unlocked",
       "say": "商人写回会写 unlocked 字段（不再是「随批做」）",
       "doc": "docs/guides/交接-卷二-迁移与生产.md",
       "anchor": "traders.rs:275-277",
-      "probe": { "kind": "grep", "path": "src-tauri/src/traders.rs", "pattern": "Value::from\\(row\\.unlocked\\)", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/traders.rs",
+        "pattern": "Value::from\\(row\\.unlocked\\)",
+        "expect": "present"
+      }
     },
     {
       "id": "gap-progress-transfer",
       "say": "进度迁移仍是真缺口（文档说没做，代码也真的没有）",
       "doc": "docs/guides/交接-卷二-迁移与生产.md",
       "anchor": "进度迁移（**仍挂起**",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "ProgressTransfer|save_progress_transfer", "expect": "absent" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "ProgressTransfer|save_progress_transfer",
+        "expect": "absent"
+      }
     },
     {
       "id": "feature-organizer-key-bar",
       "say": "钥匙一键收纳已接：整理抽屉的归箱里选「钥匙包」即可，缺包随补建缺失容器一起建",
       "doc": "docs/guides/交接-卷二-迁移与生产.md",
       "anchor": "整理抽屉「归箱」新增「钥匙包」箱型",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "59fafd4b86f7745ca07e1232", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "59fafd4b86f7745ca07e1232",
+        "expect": "present"
+      }
     },
     {
       "id": "feature-trader-festive-avatars",
       "say": "商人节日头像靠「节日外观」开关接入，实现里有 halloween 目录解析",
       "doc": "docs/guides/交接-新对话必读.md",
       "anchor": "节日外观",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "halloween", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "halloween",
+        "expect": "present"
+      }
     },
     {
       "id": "doc-version-matches-package",
       "say": "交接必读的版本行等于 package.json 版本",
       "doc": "docs/guides/交接-新对话必读.md",
       "anchor": "已发布至 v0.3.4",
-      "probe": { "kind": "doc-version", "doc": "docs/guides/交接-新对话必读.md" }
+      "probe": {
+        "kind": "doc-version",
+        "doc": "docs/guides/交接-新对话必读.md"
+      }
     },
     {
       "id": "release-history-has-latest",
       "say": "发版流程历史表最后一行就是当前版本",
       "doc": "docs/guides/发版流程.md",
       "anchor": "| v0.3.4 |",
-      "probe": { "kind": "release-history", "doc": "docs/guides/发版流程.md" }
+      "probe": {
+        "kind": "release-history",
+        "doc": "docs/guides/发版流程.md"
+      }
     },
     {
       "id": "era-3a-tolerant",
       "say": "纪年书说 3a 容错已闭（体检只读不改）",
       "doc": "docs/design/存档纪年-五纪书.md",
       "anchor": "3a 容错（已闭）",
-      "probe": { "kind": "grep", "path": "src-tauri/src/checkup.rs", "pattern": "pub fn checkup", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/checkup.rs",
+        "pattern": "pub fn checkup",
+        "expect": "present"
+      }
     },
     {
       "id": "era-3b-reversible",
       "say": "纪年书说 3b 可逆已闭（写前必备份）",
       "doc": "docs/design/存档纪年-五纪书.md",
       "anchor": "3b 可逆（已闭）",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "backup_before_write", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "backup_before_write",
+        "expect": "present"
+      }
     },
     {
       "id": "era-3c-gap",
       "say": "纪年书说 3c 迁移未开（没有 ID 重映射、没有语义索引）",
       "doc": "docs/design/存档纪年-五纪书.md",
       "anchor": "3c 迁移（未开）",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "id_remap|remap_orphan|semantic_index|SemanticIndex", "expect": "absent" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "id_remap|remap_orphan|semantic_index|SemanticIndex",
+        "expect": "absent"
+      }
     },
     {
       "id": "semantic-3c-ladder",
@@ -114,7 +185,13 @@
       "probe": {
         "kind": "doc-order",
         "doc": "docs/design/存档语义层.md",
-        "anchors": ["3c 第一格", "3c 第二格", "3c 收口", "第四代", "第四代收口"]
+        "anchors": [
+          "3c 第一格",
+          "3c 第二格",
+          "3c 收口",
+          "第四代",
+          "第四代收口"
+        ]
       }
     },
     {
@@ -122,35 +199,84 @@
       "say": "对外文案承认「认不出 Live 在跑」，不吹识别能力",
       "doc": "docs/wiki/数据安全.md",
       "anchor": "不是对「Live 是否正在运行」的检测",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "\\blive\\b|\\bLive\\b", "expect": "absent" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "\\blive\\b|\\bLive\\b",
+        "expect": "absent"
+      }
     },
     {
       "id": "public-icon-network-declared",
       "say": "对外文案明说图标会连 assets.tarkov.dev",
       "doc": "docs/forge/mod-description.md",
       "anchor": "assets.tarkov.dev",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "assets\\.tarkov\\.dev", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "assets\\.tarkov\\.dev",
+        "expect": "present"
+      }
     },
     {
       "id": "public-write-atomic",
       "say": "对外文案说写盘是原子写，且实现里确实走同目录临时文件改名",
       "doc": "docs/wiki/安装与更新.md",
       "anchor": "写入本身是原子写",
-      "probe": { "kind": "grep", "path": "src-tauri/src", "pattern": "fs::rename\\(&tmp, path\\)", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "fs::rename\\(&tmp, path\\)",
+        "expect": "present"
+      }
     },
     {
       "id": "public-backup-path-hash",
       "say": "备份目录按「文件主名 + 路径哈希」命名（文案与实现一致）",
       "doc": "docs/forge/mod-description.md",
       "anchor": "keyed by the profile file name plus a short hash",
-      "probe": { "kind": "grep", "path": "src-tauri/src/backup.rs", "pattern": "Sha1", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/backup.rs",
+        "pattern": "Sha1",
+        "expect": "present"
+      }
     },
     {
       "id": "public-checkup-scope",
       "say": "对外文案列的体检项就是代码真做的五项",
       "doc": "docs/forge/mod-description.md",
       "anchor": "duplicate ids, orphaned items, overlapping cells",
-      "probe": { "kind": "grep", "path": "src-tauri/src/checkup.rs", "pattern": "pub fn checkup", "expect": "present" }
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/checkup.rs",
+        "pattern": "pub fn checkup",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "gap-updater-line-rotation",
+      "say": "应用内更新链第二步（多线路轮试 + 断点续传）还没做，别在方案文档里写成已闭环",
+      "doc": "docs/plans/自研安装器方案.md",
+      "anchor": "第二步（多线路轮试 + 断点续传）仍未做",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "resume_download|断点续传|线路轮试",
+        "expect": "absent"
+      }
+    },
+    {
+      "id": "semantic-doc-status-unimplemented",
+      "say": "语义层文档仍标着「设计稿，未实现」，实现那天要把它翻成已落地",
+      "doc": "docs/design/存档语义层.md",
+      "anchor": "设计稿，未实现",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src",
+        "pattern": "ProfileDocument|ContentIndex|index\\.json",
+        "expect": "absent"
+      }
     }
   ]
 }

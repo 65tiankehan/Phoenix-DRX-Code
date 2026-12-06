@@ -56,8 +56,16 @@
   })
 
   /** 挂到 body 下，避免被父级 overflow/z-index 裁剪（对齐旧 Teleport 语义） */
-  function portal(node: HTMLElement): void {
+  function portal(node: HTMLElement): { destroy: () => void } {
     document.body.appendChild(node)
+    // 必须显式回收：节点被搬到 body 之后，Svelte 销毁 {#if open} 时按自己的锚点
+    // 找不到它 —— 组件已死、事件处理器已失效，DOM 与遮罩却还留在地上。
+    // 2026-12-06 体检弹窗就是这样变成"看得见点不动、整窗被锁死"的僵尸层。
+    return {
+      destroy() {
+        node.remove()
+      }
+    }
   }
 </script>
 

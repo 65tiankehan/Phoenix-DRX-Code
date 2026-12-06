@@ -100,6 +100,7 @@ UI 上出现的任何开关、按钮、数据，**必须有真实消费链路**�
 - **前端字段名以 Rust serde 序列化输出为准；mock 必须来自真实 Rust 输出。** 判据：新增/修改 IPC 数据结构时，TS 类型与页面绑定的字段名逐一对照 src-tauri 结构体（含 `#[serde(rename_all)]` 后的实际 JSON key）；mock/测试数据从真实命令返回复制。禁止：按前端想象造字段名、用臆造 mock 验证集成。事故：2026-10-18 设置页绑定 `autoCompleteMasterings` 而实际是 `autoAddMasterings`，读到 undefined 后 Svelte 5 `bind:checked={undefined}` 硬错误炸掉整页渲染（真窗口正文空白，见门禁清单事故登记）。
 - **用档案实体 id 当列表 key 前，先证明它唯一。** 判据：任何 `{#each … (x.id)}` / `(x._id)` / `(qid)`，若 key 来自玩家存档（而非我们合成的索引），读侧必须先按 id 去重。正确做法：Rust 侧统一走 `profile.rs::keep_last_by_id` / `stash.rs::dedupe_items`（同 id 保留最后一条），前端只消费已去重的列表。禁止：直接拿存档 id 当 key 并假设干净。事故：2026-12-03 真实档里同一个 qid 出现两次（mod 追加），任务页抛 `each_key_duplicate` → 整页空白、不报错、看着像没加载完（见门禁清单）。
 - **「几何合法 + 过滤器通过」不等于游戏也认。** 判据：凡把物品放进容器 / 槽位的写盘，先问「这件物品的实际占地、实际槽位，运行时会不会变」。正确做法：占地随配件变化的（枪）、槽位语义特殊的（板槽 / 弹药槽 / 内衬），一律保守处理——枪不进箱、板按模板补齐、弹药按单叠上限拆；并给单批操作设上限（如每箱 40 件），把可能的损失限制在一批。禁止：拿模板 `Width/Height` 当运行时真值。事故：2026-12-03 一键整理把 7 把枪塞进物品箱，进游戏被客户端判越界、整件丢进「整理档位」（见门禁清单）。
+- **搬出 Svelte 树的节点，必须自己回收。** 判据：任何 `document.body.appendChild` / `use:portal` 之类的组件，action 必须返回 `destroy()` 并真的 `node.remove()`。正确做法：`function portal(node){ document.body.appendChild(node); return { destroy(){ node.remove() } } }`。禁止：只搬不回收、指望 Svelte 按锚点删掉一个已经被搬走的节点。事故：2026-12-06 `PhxDialog` 的 portal 不回收，体检弹窗与公告面板叠层后按下 Esc / 点「先不管」都无效，留下僵尸遮罩吃掉整页点击，社区原话「这个界面关不掉啊」（见门禁清单）。
 
 ## 五、设计稿先行与视觉基线【领域 · 前端项目适用】
 
