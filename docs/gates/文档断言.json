@@ -135,7 +135,7 @@
       "id": "release-history-has-latest",
       "say": "发版流程历史表最后一行就是当前版本",
       "doc": "docs/guides/发版流程.md",
-      "anchor": "| v0.3.4 |",
+      "anchor": "| v0.4.0 |",
       "probe": {
         "kind": "release-history",
         "doc": "docs/guides/发版流程.md"
@@ -347,6 +347,18 @@
         "kind": "grep",
         "path": "src-tauri/src/migrate.rs",
         "pattern": "pub fn run_chain",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "feature-migrator-real-window-accepted",
+      "say": "迁移页具备预览、应用、撤回、导出四个动作，并在真窗口人工点击完成合成档全链验收",
+      "doc": "docs/design/迁移器-MVP.md",
+      "anchor": "**真窗口验收已完成（2026-12-14）**",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/migrate/+page.svelte",
+        "pattern": "phxMigrate\\.(preview|apply|undo|exportReport)",
         "expect": "present"
       }
     },
