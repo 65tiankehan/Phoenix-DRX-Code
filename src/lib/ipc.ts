@@ -1153,3 +1153,82 @@ export const phxProfileSync = {
   apply: (sourceId: string): Promise<PhxSyncPreview> => invoke('sync_apply', { sourceId }),
   undo: (): Promise<PhxSyncUndo> => invoke('sync_undo')
 }
+
+// —— 跨版本迁移（0.4.x 迁移器 MVP）：物品域 + 护甲插板 + R1/R2 ——
+// 字段名逐个对照 src-tauri/src/migrate.rs 的 #[serde(rename_all = "camelCase")] 结构体。
+export interface PhxMigrateSummary {
+  total: number
+  exact: number
+  renamed: number
+  missing: number
+  platesAdded: number
+  armorZeroed: number
+  errors: number
+  warnings: number
+}
+export interface PhxMigrateEntry {
+  level: string
+  code: string
+  localId: string
+  from: string
+  to: string | null
+  detail: string
+  candidates: string[]
+}
+export interface PhxPlateAdd {
+  armorId: string
+  slot: string
+  tpl: string
+  durability: number
+  maxDurability: number
+}
+export interface PhxInvariantReport {
+  i1UniqueIds: boolean
+  i2ParentChain: boolean
+  i3PlateSlots: boolean
+  i5Stacks: boolean
+  i6Weapons: boolean
+  i7Count: boolean
+  detail: string[]
+  i6Ids: string[]
+}
+export interface PhxMigratePlan {
+  profile: string
+  fromDb: string
+  toDb: string
+  shaBefore: string
+  shaAfter: string | null
+  backup: string | null
+  verified: boolean
+  writesNothing: boolean
+  summary: PhxMigrateSummary
+  entries: PhxMigrateEntry[]
+  plates: PhxPlateAdd[]
+  invariants: PhxInvariantReport
+}
+export interface PhxMigrateUndo {
+  restored: boolean
+  sha: string
+}
+export interface PhxMigrateEnv {
+  currentDb: string | null
+  currentProfile: string | null
+}
+export interface PhxMigrateExport {
+  path: string
+  bytes: number
+}
+
+export const phxMigrate = {
+  /** 当前登记服务器的 database 目录 + 当前档案 id（作为表单默认值） */
+  env: (): Promise<PhxMigrateEnv> => invoke('migrate_env'),
+  /** 只算不写：返回失败清单与「会不会写」 */
+  preview: (fromDb: string, toDb: string): Promise<PhxMigratePlan> => invoke('migrate_preview', { fromDb, toDb }),
+  /** 写当前档案：先自动备份，再原子写，再从磁盘读回复验 */
+  apply: (fromDb: string, toDb: string): Promise<PhxMigratePlan> => invoke('migrate_apply', { fromDb, toDb }),
+  /** 撤回上一次迁移（按备份字节恢复并核对 sha256） */
+  undo: (): Promise<PhxMigrateUndo> => invoke('migrate_undo'),
+  /** 把报告导出成 JSON 到数据目录 migrate-reports/，供用户反馈 */
+  exportReport: (kind: string, report: unknown): Promise<PhxMigrateExport> =>
+    invoke('migrate_export_report', { kind, report })
+}

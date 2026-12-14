@@ -739,6 +739,8 @@ pub fn run() {
             migrate::migrate_apply,
             migrate::migrate_undo,
             migrate::migrate_chain,
+            migrate::migrate_env,
+            migrate::migrate_export_report,
             encyclopedia_catalog,
             scav_load, scav_save,
             inspect_weapon, inspect_preset, builds_global, preset_add, preset_export, weapon_export,

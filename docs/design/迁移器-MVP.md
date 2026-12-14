@@ -1,10 +1,12 @@
 # 0.4.x 迁移器 MVP（物品域 + 插板 + R1/R2）
 
-> 2026-12-14 落地，工作区未提交。范围是「一条能跑通、能回滚、说真话的链」，不是全量迁移器。
+> 2026-12-14 落地，核心随提交 `9f5559a` 入库；同日界面批（`/migrate` 页 + 报告导出）随后补上。范围是「一条能跑通、能回滚、说真话的链」，不是全量迁移器。
 
 ## 一、范围与命令
 
-- 代码：`src-tauri/src/migrate.rs`（预览/应用/撤回/全链四个命令：`migrate_preview`、`migrate_apply`、`migrate_undo`、`migrate_chain`），事实来自 `src-tauri/src/db.rs` 的 `Database`（不另开读库口）。
+- 代码：`src-tauri/src/migrate.rs`（预览/应用/撤回/全链四个命令：`migrate_preview`、`migrate_apply`、`migrate_undo`、`migrate_chain`；界面批另加 `migrate_env`、`migrate_export_report`），事实来自 `src-tauri/src/db.rs` 的 `Database`（不另开读库口）。
+- 界面：`src/routes/migrate/+page.svelte`（设置页「维护」区有入口），只对**当前档案**操作：旧/新库目录（手填或系统文件夹选择器）、三条策略说明、预览、确认后应用、确认后撤回、导出报告；下面列摘要八项、结构复验（I1/I2/I3/I5/I6/I7）、补板表与失败/提醒清单。改动任一目录会立刻作废旧预览；有错误项或复验不过时应用按钮置灰；撤回只认最近一次迁移。
+- 报告导出：`migrate_export_report(kind, report)` 只写应用自己的数据目录 `migrate-reports/migrate-{kind}-{时间}.json`，不碰档案；外层 `{ schema: 1, kind, appVersion, generatedAtMs, report }`，`kind` 仅保留 ASCII 字母数字与 `_`/`-` 并截到 24 位，空报告与超 8 MB 的报告拒绝写出。
 - 只动 `characters.pmc.Inventory.items`。任务、技能、藏身处进度不在这一版。
 - 物品域三件事：
   1. **R1 原号保留**：新库认识 `_tpl` 就一字不改，计入 `exact`。
@@ -32,9 +34,12 @@
 - I6 的口径：**迁移前就存在的** I6 违规不算这次迁移的账（按条目 id 对账豁免）；迁移动作新造出来的照旧拦写盘。
 - 全链：每跳一个版本，失败即停；写过盘就回滚（撤回用备份整份换回），回滚后校验备份 sha；回滚后仍复验结构。失败清单是整条链合并的，带版本号与级别。
 
-## 四、已验证的事实（2026-12-14，离线自检壳）
+## 四、已验证的事实（2026-12-14，离线自检壳 + 真 cargo）
 
-- 单测 8 条全过（含 `full_plate_and_rename`、`dismantled_armor_gets_no_plate`、`stack_clamped_not_silent`、`audit_catches_bad_plate_slot`、`audit_catches_orphan_parent`）。
+- 单测 9 条全过（含 `full_plate_and_rename`、`dismantled_armor_gets_no_plate`、`stack_clamped_not_silent`、`audit_catches_bad_plate_slot`、`audit_catches_orphan_parent`、`export_report_writes_versioned_bundle`）。
+- 真 `cargo check`（本机网络恢复后依赖可下载）：`Finished dev profile`，0 error；余两处 `db.rs` 的 dead_code 警告（`SlotFact.required`、`Database.node_count`）。
+- 真 `cargo test --lib migrate`：6 条全过（`migrate_env`/`migrate_export_report` 依赖 Tauri 运行时，不在单测里；导出核心 `export_report_to` 有单测覆盖）。本机注意：系统 Temp 目录在沙箱里拒绝建目录，跑 Rust 单测要先把 `TEMP`/`TMP` 指到工作区内可写目录（`tools/rustcheck/tmp`）。
+- `npm run gate` 全绿：svelte-check 0 错 0 警、eslint 0、vitest 7 文件 95 用例（i18n 九语键集合/顺序/占位符一致，九语各新增 68 个 `migrate.*` 键）。
 - 真语料全链 `3.5.1 合成档 → 4.1.6`：389 件物品，R1 386 / R2 0 / `tpl_missing` 3；补板 12 块；清零 5 件（含被拆件）；`error` 0 / `warn` 31；五段 step 全 `ok`；回滚后与迁移前逐字节一致。
 - 样本：合成档里护甲的 id 必须在两版都存活（3.5.1 的 240 件护甲里只有 93 件在 4.1.6 仍有插板槽），否则插板这条路整条跑不到。`tools/corpus/refit_armor.py` 把样本护甲挪到这些幸存 id 上并保留原始样本 `.orig.json`；这是夹具修补，不是对真档的结论。
 - 半路抓到并修掉的两个真问题：`db.rs` 旧库数值是字符串（`"armorClass": "6"`）导致等级读成 0；真库槽名挂在 `Slots[]._name` 而不是 `_props._name`。
@@ -42,5 +47,5 @@
 ## 五、硬缺口与没做的事
 
 - **没有 4.0.x 真档**：本次是跨版本直跳 3.5.1 → 4.1.6，`4.0.x → 4.1.x` 这一跳**未经真档验证**；全链只验证了「当前库 → 4.1.6」一跳。拿到 4.0.x 真档后要重跑单跳再定稿。
-- 本机 `cargo check` 不可用（Cargo 依赖缓存缺 313 个源码包 + 系统 TLS `SEC_E_NO_CREDENTIALS` 断了 crates 下载）；Rust 侧验证靠 `tools/rustcheck/out` 的离线 rustc 壳，`lib.rs` 的 `invoke_handler` 注册未经过真 cargo 编译与真窗口调用。
-- 没有做失败清单的前端界面；没有做任务/技能/藏身处迁移；没有做批量多档案。
+- **真窗口验收未做**：`/migrate` 页与两个新命令目前只过了类型/lint/单测与真 cargo 编译，没有在打包后的真 WebView 窗口里由人点一遍（预览 → 应用 → 撤回 → 导出各一次）。
+- 没有做任务/技能/藏身处迁移；没有做批量多档案；没有做迁移历史列表（撤回只认最近一次）；`migrate_chain` 只有命令与单测，界面未暴露（界面面向玩家单次迁移）。

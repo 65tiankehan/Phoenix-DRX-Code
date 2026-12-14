@@ -409,11 +409,6 @@ pub fn migrate_profile(
     let mut plates: Vec<PlateAdd> = Vec::new();
     let cat = PlateCatalog::build(to);
 
-    let pmc_id = out
-        .pointer("/characters/pmc/_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
     let (ids0, dups, _, _, children) = scan_items(&out);
     if !dups.is_empty() {
         for id in dups.iter() {
@@ -965,6 +960,71 @@ pub struct CycleReport {
     pub final_sha: String,
 }
 
+/// 迁移页的默认值来源：当前登记服务器的 database 目录 + 当前选中的档案。
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateEnvironment {
+    pub current_db: Option<String>,
+    pub current_profile: Option<String>,
+}
+
+/// 导出的失败清单文件落在哪儿、多大。
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateReportExport {
+    pub path: String,
+    pub bytes: usize,
+}
+
+/// 报告封套：带上格式号、类型、应用版本与生成时间，收到文件的反馈一眼能对上是哪一次。
+pub fn report_bundle(kind: &str, report: &Value, app_version: &str, at_ms: i64) -> Value {
+    json!({
+        "schema": 1,
+        "kind": kind,
+        "appVersion": app_version,
+        "generatedAtMs": at_ms,
+        "report": report,
+    })
+}
+
+/// 类型只留 ASCII 字母数字与 `_`/`-` 并截到 24 位，防止被拿来拼路径。
+fn safe_kind(kind: &str) -> String {
+    let k: String = kind
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(24)
+        .collect();
+    if k.is_empty() {
+        "report".to_string()
+    } else {
+        k
+    }
+}
+
+/// 把报告写进指定目录（`migrate-<类型>-<时间>.json`），返回路径与字节数。
+/// 纯函数便于离线自检；路径拼接不接受调用方的原始类型串。
+pub fn export_report_to(
+    dir: &Path,
+    kind: &str,
+    report: &Value,
+    app_version: &str,
+    at_ms: i64,
+) -> Result<(PathBuf, usize), String> {
+    if report.is_null() {
+        return Err("没有可导出的报告".to_string());
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("建不了报告目录 {}：{e}", dir.display()))?;
+    let bundle = report_bundle(kind, report, app_version, at_ms);
+    let text = serde_json::to_string_pretty(&bundle).map_err(|e| format!("报告序列化失败：{e}"))?;
+    if text.len() > 8 * 1024 * 1024 {
+        return Err("报告太大，没有写出".to_string());
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let path = dir.join(format!("migrate-{}-{}.json", safe_kind(kind), stamp));
+    write_atomic(&path, text.as_bytes()).map_err(|e| format!("报告写盘失败：{e}"))?;
+    Ok((path, text.len()))
+}
+
 fn db_at(root: &str, ver: &str) -> Result<Database, String> {
     // 语料是 `<版本>/items.json`，真实安装是 `<database>/templates/items.json`；
     // 两种摆法都由 db::Database::load 里的定位器认，这里只负责把版本目录交过去。
@@ -1229,6 +1289,42 @@ pub fn migrate_chain(
     )
 }
 
+/// 迁移页打开时取默认值：目标库默认指向当前登记服务器；没登记服务器就留空让用户自己选。
+#[tauri::command]
+pub fn migrate_env(app: AppHandle) -> MigrateEnvironment {
+    MigrateEnvironment {
+        current_db: crate::character::database_dir(&app),
+        current_profile: get_current_profile_id(&app),
+    }
+}
+
+/// 把预览/应用/全链的报告导出成 JSON 文件，放进数据目录的 `migrate-reports/`。
+/// 只写应用自己的数据目录，不碰档案。
+#[tauri::command]
+pub fn migrate_export_report(
+    app: AppHandle,
+    kind: String,
+    report: Value,
+) -> Result<MigrateReportExport, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("拿不到数据目录：{e}"))?
+        .join("migrate-reports");
+    let version = app.package_info().version.to_string();
+    let (path, bytes) = export_report_to(
+        &dir,
+        &kind,
+        &report,
+        &version,
+        Utc::now().timestamp_millis(),
+    )?;
+    Ok(MigrateReportExport {
+        path: path.display().to_string(),
+        bytes,
+    })
+}
+
 // ──────────────────────────────── 测试 ────────────────────────────────
 
 #[cfg(test)]
@@ -1402,5 +1498,30 @@ mod tests {
         });
         let re = audit_profile(&bad, &to, None, 0);
         assert!(!re.i2_parent_chain);
+    }
+
+    #[test]
+    fn export_report_writes_versioned_bundle() {
+        let dir = std::env::temp_dir().join(format!("phx-export-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let plan = json!({"summary": {"total": 3, "errors": 0}, "entries": [{"code": "tpl_missing"}]});
+        let (path, bytes) = export_report_to(&dir, "preview", &plan, "0.4.0", 1_700_000_000_000).unwrap();
+        assert!(path.exists());
+        assert!(bytes > 0);
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.starts_with("migrate-preview-") && name.ends_with(".json"), "{name}");
+        let text = fs::read_to_string(&path).unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["schema"], 1);
+        assert_eq!(v["kind"], "preview");
+        assert_eq!(v["appVersion"], "0.4.0");
+        assert_eq!(v["generatedAtMs"], 1_700_000_000_000i64);
+        assert_eq!(v["report"]["summary"]["total"], 3);
+        // 路径注入式类型被过滤成安全文件名
+        let (p2, _) = export_report_to(&dir, "../../evil", &plan, "0.4.0", 1).unwrap();
+        assert_eq!(p2.parent(), Some(dir.as_path()));
+        // 空报告拒绝写
+        assert!(export_report_to(&dir, "preview", &Value::Null, "0.4.0", 1).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
