@@ -15,6 +15,7 @@ mod download;
 mod examine;
 mod icons;
 mod modclean;
+mod migrate;
 mod arsenal;
 mod assistant;
 mod auth;
@@ -37,6 +38,7 @@ mod settings;
 mod skills;
 mod stash;
 mod sync;
+mod psync;
 mod traders;
 mod tray;
 mod updater;
@@ -730,6 +732,13 @@ pub fn run() {
             indexer::index_report,
             indexer::index_map,
             indexer::index_unmap,
+            psync::sync_preview,
+            psync::sync_apply,
+            psync::sync_undo,
+            migrate::migrate_preview,
+            migrate::migrate_apply,
+            migrate::migrate_undo,
+            migrate::migrate_chain,
             encyclopedia_catalog,
             scav_load, scav_save,
             inspect_weapon, inspect_preset, builds_global, preset_add, preset_export, weapon_export,

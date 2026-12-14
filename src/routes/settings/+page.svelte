@@ -715,6 +715,7 @@
                 <div class="sdesc">{t('index.hint')}</div>
               </div>
               <a class="mbtn ghost" href={resolve('/index-report')}>{t('index.open')}</a>
+    <a class="mbtn ghost" href={resolve('/sync')}>{t('psync.open')}</a>
             </div>
             <div class="srow">
               <div class="stext">

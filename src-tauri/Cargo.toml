@@ -24,6 +24,7 @@ keyring = { version = "3", features = ["windows-native"] }
 tokio = { version = "1", features = ["time", "fs", "io-util", "rt"] }
 chrono = "0.4"
 sha1 = "0.10"
+sha2 = "0.10"
 futures-util = "0.3"
 
 [target.'cfg(windows)'.dependencies]

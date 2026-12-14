@@ -1114,9 +1114,42 @@ export interface PhxIndexReport {
   path: string
 }
 
+
+/** 档案间同步：预览结果（changes/conflicts 都是纯计算结果，落盘与否看 shaAfter 是否为空） */
+export interface PhxSyncChange {
+  domain: string
+  strategy: string
+  added: number
+  updated: number
+  skipped: number
+}
+export interface PhxSyncConflict {
+  domain: string
+  key: string
+}
+export interface PhxSyncPreview {
+  source: string
+  target: string
+  shaBefore: string
+  shaAfter: string | null
+  backup: string | null
+  changes: PhxSyncChange[]
+  conflicts: PhxSyncConflict[]
+}
+export interface PhxSyncUndo {
+  restored: boolean
+  sha: string
+}
+
 export const phxIndex = {
   report: (): Promise<PhxIndexReport> => invoke('index_report'),
   /** 把库不认识的 tpl 指到一件库认识的模板（只写索引） */
   map: (tpl: string, target: string): Promise<void> => invoke('index_map', { tpl, target }),
   unmap: (tpl: string): Promise<void> => invoke('index_unmap', { tpl })
+}
+
+export const phxProfileSync = {
+  preview: (sourceId: string): Promise<PhxSyncPreview> => invoke('sync_preview', { sourceId }),
+  apply: (sourceId: string): Promise<PhxSyncPreview> => invoke('sync_apply', { sourceId }),
+  undo: (): Promise<PhxSyncUndo> => invoke('sync_undo')
 }

@@ -301,6 +301,78 @@
         "pattern": "fn index_map",
         "expect": "present"
       }
+    },
+    {
+      "id": "feature-db-entry",
+      "say": "物品库只有 db::cached 一个入口",
+      "doc": "docs/plans/0.4.0-工单拆分.md",
+      "anchor": "### T6",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/db.rs",
+        "pattern": "pub fn cached",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "feature-sync-three-domain",
+      "say": "档案间同步三域：物品 / 任务 / 技能，预览→应用→撤回",
+      "doc": "docs/plans/0.4.0-工单拆分.md",
+      "anchor": "### T5",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/psync.rs",
+        "pattern": "pub fn merge_all",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plate-policy-decided",
+      "say": "护甲插板迁移三条策略已定：A 全补 / B 清零 / C 不补并记失败清单",
+      "doc": "docs/design/映射表-护甲插板-v1-R3.md",
+      "anchor": "三条策略的结论",
+      "probe": {
+        "kind": "grep",
+        "path": "tools/corpus/resolve_plates.py",
+        "pattern": "dismantled_by_player",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "feature-migrator-mvp",
+      "say": "0.4.x 迁移器 MVP 已落地：物品域 + 插板 + R1/R2，预览/应用/撤回/全链四命令",
+      "doc": "docs/design/迁移器-MVP.md",
+      "anchor": "## 一、范围与命令",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/migrate.rs",
+        "pattern": "pub fn run_chain",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "gap-no-4-0-real-profile",
+      "say": "硬缺口：没有 4.0.x 真档，4.0.x → 4.1.x 这一跳未经真档验证",
+      "doc": "docs/design/迁移器-MVP.md",
+      "anchor": "**没有 4.0.x 真档**",
+      "probe": {
+        "kind": "grep",
+        "path": "docs/design/迁移器-MVP.md",
+        "pattern": "未经真档验证",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "feature-plate-old-class-string",
+      "say": "旧库 armorClass 是字符串数值，等级基准从旧库读",
+      "doc": "docs/design/迁移器-MVP.md",
+      "anchor": "板的等级基准取**旧库**",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/db.rs",
+        "pattern": "parse::<f64>",
+        "expect": "present"
+      }
     }
   ]
 }

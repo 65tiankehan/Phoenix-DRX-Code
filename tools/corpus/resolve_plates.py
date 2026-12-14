@@ -12,6 +12,7 @@ R3 裁决落地：把「旧护甲/头盔 → 新插板」从模板事实推进�
   R3-c 保真磨损：旧件 r = Durability / MaxDurability（Max=0 当 1）；每块板 Durability = max(1, round(plate.MaxDurability * r))。
   R3-d 本体置零：4.x 语义下护甲本体 Durability/MaxDurability = 0、armorClass = "0"，保护在插板上。
   R3-e 记录：每件产出 plates[] 与 failures[]，失败原因可枚举。
+R3-f 不越权（2026-12-07 用户拍板）：旧件 Durability==0 且 MaxDurability>0 视为「玩家自己拆走了板」，不补，记 dismantled_by_player 进失败清单。
 
 口径提示：这是「候选 + 规则」，不是「已裁决」。v1 里 confidence=rule 的条目可直接执行；
 class_blocked 与 no_candidate 必须人工过一遍再进 0.4.x。
@@ -153,8 +154,21 @@ def main():
         if e["kind"] not in ("plates_added", "plates_grown"):
             continue
         old = old_armor(e["tpl"])
+        # R3-f：耐久 0 但上限还在 = 玩家自己把板拆走了，不替他补（尊重他的配置）
+        dismantled = old["dur"] == 0 and old["max"] > 0
         r = (old["dur"] / old["max"]) if old["max"] else 1.0
         plates, failures = [], []
+        if dismantled:
+            for slot in e["slots_added"]:
+                failures.append({"slot": slot, "zone": zone_of(slot, None),
+                                 "reason": "dismantled_by_player", "filter_size": 0})
+            fails["dismantled_by_player"] = fails.get("dismantled_by_player", 0) + len(e["slots_added"])
+            out.append({
+                "tpl": e["tpl"], "name": e["name"], "category": e["category"],
+                "old": old, "ratio": 0.0, "plates": [], "failures": failures,
+                "confidence": "review",
+            })
+            continue
         for slot in e["slots_added"]:
             zone = zone_of(slot, None)
             filt = slot_filters(e["tpl"], slot)
@@ -184,7 +198,7 @@ def main():
             "confidence": "rule" if plates and not failures else "review",
         })
 
-    json.dump({"from": OLD, "to": NEW, "rules": "R3-a..R3-e",
+    json.dump({"from": OLD, "to": NEW, "rules": "R3-a..R3-f",
                "counts": {"items": len(out), "plates": sum(len(x["plates"]) for x in out),
                           "failures": fails},
                "entries": out},
