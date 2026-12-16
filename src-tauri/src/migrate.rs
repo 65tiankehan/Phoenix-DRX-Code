@@ -268,7 +268,13 @@ fn pick_plate(to: &Database, candidates: &[String], old_class: i64) -> Option<(S
     candidates
         .iter()
         .filter(|t| to.facts.is_plate_tpl(t))
-        .map(|t| (t.clone(), to.facts.armor_class_of(t), to.facts.max_durability_of(t)))
+        .map(|t| {
+            (
+                t.clone(),
+                to.facts.armor_class_of(t),
+                to.facts.max_durability_of(t),
+            )
+        })
         .filter(|(_, class, _)| *class > 0 && *class <= old_class)
         .max_by(|a, b| (a.2, a.1).cmp(&(b.2, b.1)))
 }
@@ -347,8 +353,14 @@ fn scan_items(profile: &Value) -> ItemScan {
             if !p.is_empty() {
                 parent_of.insert(id.to_string(), p.to_string());
                 children.entry(p.to_string()).or_default().push((
-                    it.get("slotId").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                    it.get("_tpl").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    it.get("slotId")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    it.get("_tpl")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string(),
                 ));
             }
         }
@@ -417,7 +429,10 @@ pub fn migrate_profile(
                 "duplicate_id",
                 id,
                 "",
-                format!("档案里同一个 id 出现多次（{} 条），迁移不敢动这份档", dups.len()),
+                format!(
+                    "档案里同一个 id 出现多次（{} 条），迁移不敢动这份档",
+                    dups.len()
+                ),
             ));
         }
     }
@@ -446,221 +461,227 @@ pub fn migrate_profile(
         .map(|a| a.len())
         .unwrap_or(0);
     {
-    // 一次拿到 items 的可变引用：`out[ITEMS_PTR]` 是**指针串**不是键名，
-    // 拿它去 `Index` 只会得到 Null（这个坑在离线自检里被抓出来过一次）。
-    let items = out
-        .pointer_mut(ITEMS_PTR)
-        .and_then(|v| v.as_array_mut())
-        .expect("上一段已经确认 items 是数组");
-    for idx in 0..original_len {
-        let (id, tpl) = {
-            let it = &items[idx];
-            (str_of(it, "_id").to_string(), str_of(it, "_tpl").to_string())
-        };
-        summary.total += 1;
-        if id.is_empty() || tpl.is_empty() {
-            entries.push(entry(
-                "warn",
-                "item_incomplete",
-                &id,
-                &tpl,
-                "条目缺 _id 或 _tpl，迁移跳过（原样留着）".to_string(),
-            ));
-            continue;
-        }
-
-        // ---- R1 / R2 / R4
-        let mut effective = tpl.clone();
-        if to.facts.knows(&tpl) {
-            summary.exact += 1;
-        } else {
-            match r2_match(from, to, &tpl) {
-                Some(target) => {
-                    items[idx]["_tpl"] = json!(target);
-                    summary.renamed += 1;
-                    effective = target.clone();
-                    let name = to.facts.name(&target).unwrap_or("").to_string();
-                    let mut e = entry(
-                        "info",
-                        "renamed",
-                        &id,
-                        &tpl,
-                        format!("换号：新库里同名同占地的是 {target}（{name}）"),
-                    );
-                    e.to = Some(target);
-                    entries.push(e);
-                }
-                None => {
-                    summary.missing += 1;
-                    let cands = r2_candidates(from, to, &tpl);
-                    let mut e = entry(
-                        "warn",
-                        "tpl_missing",
-                        &id,
-                        &tpl,
-                        if cands.is_empty() {
-                            "新库里找不到这件东西，也没有同名同占地的候选；原样保留，等你自己处置".to_string()
-                        } else {
-                            format!("新库里同名同占地的候选有 {} 个，分不清是哪个；原样保留", cands.len())
-                        },
-                    );
-                    e.candidates = cands.into_iter().take(8).collect();
-                    entries.push(e);
-                }
-            }
-        }
-
-        // ---- 插板（只处理新库里「声明了插板槽」的可穿戴件）
-        if !to.facts.is_wearable(&effective) {
-            continue;
-        }
-        let plate_slots: Vec<SlotFact> = to
-            .facts
-            .slots_of(&effective)
-            .iter()
-            .filter(|s| is_plate_slot(&s.name))
-            .cloned()
-            .collect();
-        if plate_slots.is_empty() {
-            continue;
-        }
-
-        let occupied: HashSet<String> = children
-            .get(&id)
-            .map(|v| v.iter().map(|(s, _)| s.clone()).collect())
-            .unwrap_or_default();
-        let (dur, max) = {
-            let upd = items[idx].get("upd");
-            (
-                int_of(upd.and_then(|u| u.get("Durability"))),
-                int_of(upd.and_then(|u| u.get("MaxDurability"))),
-            )
-        };
-        let dismantled = dur == 0 && max > 0;
-        // 等级从**旧库**取：4.x 本体模板的 armorClass 已经是 0，拿它当基准会一块板都补不上。
-        let old_class = from
-            .facts
-            .armor_class_of(&tpl)
-            .max(from.facts.armor_class_of(&effective));
-        let ratio = if max > 0 {
-            (dur as f64) / (max as f64)
-        } else {
-            1.0
-        };
-
-        for slot in plate_slots {
-            if occupied.contains(&slot.name) {
-                continue;
-            }
-            if !opts.fill_plates && zone_of(&slot.name) == "soft" {
-                continue;
-            }
-            if dismantled && opts.skip_dismantled {
+        // 一次拿到 items 的可变引用：`out[ITEMS_PTR]` 是**指针串**不是键名，
+        // 拿它去 `Index` 只会得到 Null（这个坑在离线自检里被抓出来过一次）。
+        let items = out
+            .pointer_mut(ITEMS_PTR)
+            .and_then(|v| v.as_array_mut())
+            .expect("上一段已经确认 items 是数组");
+        for idx in 0..original_len {
+            let (id, tpl) = {
+                let it = &items[idx];
+                (
+                    str_of(it, "_id").to_string(),
+                    str_of(it, "_tpl").to_string(),
+                )
+            };
+            summary.total += 1;
+            if id.is_empty() || tpl.is_empty() {
                 entries.push(entry(
                     "warn",
-                    "dismantled_by_player",
+                    "item_incomplete",
                     &id,
-                    &slot.name,
-                    format!(
-                        "旧件耐久 0/{}：这块板是玩家自己拆掉的，不补（策略 C）",
-                        max
-                    ),
+                    &tpl,
+                    "条目缺 _id 或 _tpl，迁移跳过（原样留着）".to_string(),
                 ));
                 continue;
             }
-            let cands = candidates_for(to, &slot, &cat);
-            match pick_plate(to, &cands, old_class) {
-                None => {
-                    let code = if old_class <= 0 {
-                        "no_old_class"
-                    } else if !slot.filters.is_empty() {
-                        "slot_filter_class_blocked"
-                    } else {
-                        "no_candidate"
-                    };
-                    let mut e = entry(
+
+            // ---- R1 / R2 / R4
+            let mut effective = tpl.clone();
+            if to.facts.knows(&tpl) {
+                summary.exact += 1;
+            } else {
+                match r2_match(from, to, &tpl) {
+                    Some(target) => {
+                        items[idx]["_tpl"] = json!(target);
+                        summary.renamed += 1;
+                        effective = target.clone();
+                        let name = to.facts.name(&target).unwrap_or("").to_string();
+                        let mut e = entry(
+                            "info",
+                            "renamed",
+                            &id,
+                            &tpl,
+                            format!("换号：新库里同名同占地的是 {target}（{name}）"),
+                        );
+                        e.to = Some(target);
+                        entries.push(e);
+                    }
+                    None => {
+                        summary.missing += 1;
+                        let cands = r2_candidates(from, to, &tpl);
+                        let mut e = entry(
+                            "warn",
+                            "tpl_missing",
+                            &id,
+                            &tpl,
+                            if cands.is_empty() {
+                                "新库里找不到这件东西，也没有同名同占地的候选；原样保留，等你自己处置".to_string()
+                            } else {
+                                format!(
+                                    "新库里同名同占地的候选有 {} 个，分不清是哪个；原样保留",
+                                    cands.len()
+                                )
+                            },
+                        );
+                        e.candidates = cands.into_iter().take(8).collect();
+                        entries.push(e);
+                    }
+                }
+            }
+
+            // ---- 插板（只处理新库里「声明了插板槽」的可穿戴件）
+            if !to.facts.is_wearable(&effective) {
+                continue;
+            }
+            let plate_slots: Vec<SlotFact> = to
+                .facts
+                .slots_of(&effective)
+                .iter()
+                .filter(|s| is_plate_slot(&s.name))
+                .cloned()
+                .collect();
+            if plate_slots.is_empty() {
+                continue;
+            }
+
+            let occupied: HashSet<String> = children
+                .get(&id)
+                .map(|v| v.iter().map(|(s, _)| s.clone()).collect())
+                .unwrap_or_default();
+            let (dur, max) = {
+                let upd = items[idx].get("upd");
+                (
+                    int_of(upd.and_then(|u| u.get("Durability"))),
+                    int_of(upd.and_then(|u| u.get("MaxDurability"))),
+                )
+            };
+            let dismantled = dur == 0 && max > 0;
+            // 等级从**旧库**取：4.x 本体模板的 armorClass 已经是 0，拿它当基准会一块板都补不上。
+            let old_class = from
+                .facts
+                .armor_class_of(&tpl)
+                .max(from.facts.armor_class_of(&effective));
+            let ratio = if max > 0 {
+                (dur as f64) / (max as f64)
+            } else {
+                1.0
+            };
+
+            for slot in plate_slots {
+                if occupied.contains(&slot.name) {
+                    continue;
+                }
+                if !opts.fill_plates && zone_of(&slot.name) == "soft" {
+                    continue;
+                }
+                if dismantled && opts.skip_dismantled {
+                    entries.push(entry(
                         "warn",
-                        code,
+                        "dismantled_by_player",
                         &id,
                         &slot.name,
-                        format!(
-                            "槽 {} 里没有等级 ≤ 旧件({old_class}) 的板；补了等于白送防护，留空",
-                            slot.name
-                        ),
-                    );
-                    e.candidates = cands.into_iter().take(8).collect();
-                    entries.push(e);
+                        format!("旧件耐久 0/{}：这块板是玩家自己拆掉的，不补（策略 C）", max),
+                    ));
+                    continue;
                 }
-                Some((ptpl, _class, pmax)) => {
-                    let pid = synthetic_id(&[&id, &slot.name, &ptpl]);
-                    if ids0.contains(&pid) {
-                        continue;
+                let cands = candidates_for(to, &slot, &cat);
+                match pick_plate(to, &cands, old_class) {
+                    None => {
+                        let code = if old_class <= 0 {
+                            "no_old_class"
+                        } else if !slot.filters.is_empty() {
+                            "slot_filter_class_blocked"
+                        } else {
+                            "no_candidate"
+                        };
+                        let mut e = entry(
+                            "warn",
+                            code,
+                            &id,
+                            &slot.name,
+                            format!(
+                                "槽 {} 里没有等级 ≤ 旧件({old_class}) 的板；补了等于白送防护，留空",
+                                slot.name
+                            ),
+                        );
+                        e.candidates = cands.into_iter().take(8).collect();
+                        entries.push(e);
                     }
-                    let dur_new = ((pmax as f64) * ratio).round() as i64;
-                    let dur_new = dur_new.max(1);
-                    items.push(json!({
+                    Some((ptpl, _class, pmax)) => {
+                        let pid = synthetic_id(&[&id, &slot.name, &ptpl]);
+                        if ids0.contains(&pid) {
+                            continue;
+                        }
+                        let dur_new = ((pmax as f64) * ratio).round() as i64;
+                        let dur_new = dur_new.max(1);
+                        items.push(json!({
                         "_id": pid,
                         "_tpl": ptpl,
                         "parentId": id,
                         "slotId": slot.name,
                         "upd": { "Repairable": { "Durability": dur_new, "MaxDurability": pmax } }
                     }));
-                    plates.push(PlateAdd {
-                        armor_id: id.clone(),
-                        slot: slot.name.clone(),
-                        tpl: ptpl,
-                        durability: dur_new,
-                        max_durability: pmax,
-                    });
-                    summary.plates_added += 1;
-                }
-            }
-        }
-
-        // ---- 策略 B：本体那条「等级/耐久」在 4.x 没有消费者，移掉。
-        if opts.zero_legacy_armor {
-            if let Some(upd) = items[idx].get_mut("upd").and_then(|u| u.as_object_mut()) {
-                let mut changed = false;
-                for k in ["Durability", "MaxDurability", "armorClass"] {
-                    if upd.remove(k).is_some() {
-                        changed = true;
+                        plates.push(PlateAdd {
+                            armor_id: id.clone(),
+                            slot: slot.name.clone(),
+                            tpl: ptpl,
+                            durability: dur_new,
+                            max_durability: pmax,
+                        });
+                        summary.plates_added += 1;
                     }
                 }
-                if changed {
-                    summary.armor_zeroed += 1;
+            }
+
+            // ---- 策略 B：本体那条「等级/耐久」在 4.x 没有消费者，移掉。
+            if opts.zero_legacy_armor {
+                if let Some(upd) = items[idx].get_mut("upd").and_then(|u| u.as_object_mut()) {
+                    let mut changed = false;
+                    for k in ["Durability", "MaxDurability", "armorClass"] {
+                        if upd.remove(k).is_some() {
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        summary.armor_zeroed += 1;
+                    }
                 }
             }
         }
-    }
 
-    // ---- 堆叠上限（I5）：超了就夹到上限，并留痕，不静默。
-    let total_now = items.len();
-    for idx in 0..total_now {
-        let (id, tpl) = {
-            let it = &items[idx];
-            (str_of(it, "_id").to_string(), str_of(it, "_tpl").to_string())
-        };
-        let Some(count) = items[idx]
-            .pointer("/upd/StackObjectsCount")
-            .and_then(|v| v.as_f64())
-        else {
-            continue;
-        };
-        if !to.facts.knows(&tpl) {
-            continue;
+        // ---- 堆叠上限（I5）：超了就夹到上限，并留痕，不静默。
+        let total_now = items.len();
+        for idx in 0..total_now {
+            let (id, tpl) = {
+                let it = &items[idx];
+                (
+                    str_of(it, "_id").to_string(),
+                    str_of(it, "_tpl").to_string(),
+                )
+            };
+            let Some(count) = items[idx]
+                .pointer("/upd/StackObjectsCount")
+                .and_then(|v| v.as_f64())
+            else {
+                continue;
+            };
+            if !to.facts.knows(&tpl) {
+                continue;
+            }
+            let cap = to.facts.stack_max_of(&tpl);
+            if count > cap as f64 {
+                items[idx]["upd"]["StackObjectsCount"] = json!(cap);
+                entries.push(entry(
+                    "warn",
+                    "stack_clamped",
+                    &id,
+                    &tpl,
+                    format!("一叠 {} 超过上限 {cap}，已夹到上限", count as i64),
+                ));
+            }
         }
-        let cap = to.facts.stack_max_of(&tpl);
-        if count > cap as f64 {
-            items[idx]["upd"]["StackObjectsCount"] = json!(cap);
-            entries.push(entry(
-                "warn",
-                "stack_clamped",
-                &id,
-                &tpl,
-                format!("一叠 {} 超过上限 {cap}，已夹到上限", count as i64),
-            ));
-        }
-    }
     }
 
     let mut invariants = audit_profile(&out, to, Some(original_len + plates.len()), plates.len());
@@ -858,7 +879,8 @@ pub fn apply_file(
     to: &Database,
     opts: &MigrateOptions,
 ) -> Result<MigratePlan, String> {
-    let blob = fs::read(profile_path).map_err(|e| format!("读不了档案 {}：{e}", profile_path.display()))?;
+    let blob = fs::read(profile_path)
+        .map_err(|e| format!("读不了档案 {}：{e}", profile_path.display()))?;
     let sha_before = sha256_hex(&blob);
     let profile: Value =
         serde_json::from_slice(&blob).map_err(|e| format!("档案不是合法 JSON：{e}"))?;
@@ -891,14 +913,15 @@ pub fn apply_file(
     }
 
     let backup = backup_before_write(app, profile_path)?;
-    let text = serde_json::to_string(&outcome.profile)
-        .map_err(|e| format!("迁移结果序列化失败：{e}"))?;
+    let text =
+        serde_json::to_string(&outcome.profile).map_err(|e| format!("迁移结果序列化失败：{e}"))?;
     write_atomic(profile_path, text.as_bytes()).map_err(|e| format!("写档案失败：{e}"))?;
 
     // 复验：把刚写下去的字节重新读回来，不信任内存里的那份。
     let after = fs::read(profile_path).map_err(|e| format!("复验读不回：{e}"))?;
     plan.sha_after = Some(sha256_hex(&after));
-    let reread: Value = serde_json::from_slice(&after).map_err(|e| format!("写下去的档案解析不了：{e}"))?;
+    let reread: Value =
+        serde_json::from_slice(&after).map_err(|e| format!("写下去的档案解析不了：{e}"))?;
     let expect = outcome
         .profile
         .pointer(ITEMS_PTR)
@@ -920,7 +943,10 @@ pub fn apply_file(
                 at: Utc::now().timestamp_millis(),
             };
             if let Ok(up) = undo_path(app) {
-                let _ = write_atomic(&up, serde_json::to_string(&st).unwrap_or_default().as_bytes());
+                let _ = write_atomic(
+                    &up,
+                    serde_json::to_string(&st).unwrap_or_default().as_bytes(),
+                );
             } else {
                 let _ = bytes;
             }
@@ -1067,10 +1093,7 @@ pub fn run_chain(
         steps.push(CycleStep::new(
             &format!("load {ver}"),
             true,
-            format!(
-                "{} 个模板 / {} 件物品",
-                to.tpl_count, to.item_count
-            ),
+            format!("{} 个模板 / {} 件物品", to.tpl_count, to.item_count),
         ));
         let from_db = prev.as_ref().ok_or("起点库丢了")?;
         let plan = apply_file(app, profile_path, from_db, &to, opts)?;
@@ -1149,10 +1172,10 @@ pub fn run_chain(
                 let db = db_at(to_root, ver)?;
                 let back_val: Value =
                     serde_json::from_slice(&back).map_err(|e| format!("回滚结果解析不了：{e}"))?;
-                   let mut re = audit_profile(&back_val, &db, None, 0);
-                   // 回滚回去的是迁移前那份，它本来就有的 I6 违规不算这次的问题
-                   let base = re.clone();
-                   re.forgive_pre_existing(&base);
+                let mut re = audit_profile(&back_val, &db, None, 0);
+                // 回滚回去的是迁移前那份，它本来就有的 I6 违规不算这次的问题
+                let base = re.clone();
+                re.forgive_pre_existing(&base);
                 steps.push(CycleStep::new(
                     "rollback verify",
                     re.all_ok(),
@@ -1208,6 +1231,7 @@ pub fn migrate_preview(
     opts: Option<MigrateOptions>,
 ) -> Result<MigratePlan, String> {
     let path = resolve_profile(&app, profile_path)?;
+    crate::native::ensure_legacy_path(&app, &path)?;
     let blob = fs::read(&path).map_err(|e| format!("读不了档案 {}：{e}", path.display()))?;
     let profile: Value =
         serde_json::from_slice(&blob).map_err(|e| format!("档案不是合法 JSON：{e}"))?;
@@ -1240,6 +1264,7 @@ pub fn migrate_apply(
     opts: Option<MigrateOptions>,
 ) -> Result<MigratePlan, String> {
     let path = resolve_profile(&app, profile_path)?;
+    crate::native::ensure_legacy_path(&app, &path)?;
     let from = Database::load(&from_db)?;
     let to = Database::load(&to_db)?;
     apply_file(&app, &path, &from, &to, &opts.unwrap_or_default())
@@ -1247,6 +1272,7 @@ pub fn migrate_apply(
 
 #[tauri::command]
 pub fn migrate_undo(app: AppHandle) -> Result<MigrateUndo, String> {
+    crate::native::ensure_legacy_current(&app)?;
     let up = undo_path(&app)?;
     let text = fs::read_to_string(&up).map_err(|_| "没有可撤回的迁移记录".to_string())?;
     let st: MigrateUndoState =
@@ -1254,6 +1280,7 @@ pub fn migrate_undo(app: AppHandle) -> Result<MigrateUndo, String> {
     let backup = st.backup.ok_or("这次迁移没留备份，撤不了")?;
     let blob = fs::read(&backup).map_err(|e| format!("备份文件读不了：{e}"))?;
     let target = PathBuf::from(&st.target);
+    crate::native::ensure_legacy_path(&app, &target)?;
     let now = fs::read(&target).map_err(|e| format!("当前档案读不了：{e}"))?;
     write_atomic(&target, &blob).map_err(|e| format!("撤回写盘失败：{e}"))?;
     let back = fs::read(&target).map_err(|e| format!("撤回后读不回：{e}"))?;
@@ -1277,6 +1304,7 @@ pub fn migrate_chain(
     opts: Option<MigrateOptions>,
 ) -> Result<CycleReport, String> {
     let path = resolve_profile(&app, profile_path)?;
+    crate::native::ensure_legacy_path(&app, &path)?;
     let vers: Vec<&str> = versions.iter().map(|s| s.as_str()).collect();
     run_chain(
         &app,
@@ -1291,11 +1319,12 @@ pub fn migrate_chain(
 
 /// 迁移页打开时取默认值：目标库默认指向当前登记服务器；没登记服务器就留空让用户自己选。
 #[tauri::command]
-pub fn migrate_env(app: AppHandle) -> MigrateEnvironment {
-    MigrateEnvironment {
+pub fn migrate_env(app: AppHandle) -> Result<MigrateEnvironment, String> {
+    crate::native::ensure_legacy_current(&app)?;
+    Ok(MigrateEnvironment {
         current_db: crate::character::database_dir(&app),
         current_profile: get_current_profile_id(&app),
-    }
+    })
 }
 
 /// 把预览/应用/全链的报告导出成 JSON 文件，放进数据目录的 `migrate-reports/`。
@@ -1306,6 +1335,7 @@ pub fn migrate_export_report(
     kind: String,
     report: Value,
 ) -> Result<MigrateReportExport, String> {
+    crate::native::ensure_legacy_current(&app)?;
     let dir = app
         .path()
         .app_data_dir()
@@ -1337,10 +1367,7 @@ mod tests {
 
     fn tmpdir(tag: &str) -> PathBuf {
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let d = std::env::temp_dir().join(format!(
-            "phx-migrate-{tag}-{}-{n}",
-            std::process::id()
-        ));
+        let d = std::env::temp_dir().join(format!("phx-migrate-{tag}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -1424,10 +1451,19 @@ mod tests {
     #[test]
     fn full_plate_and_rename() {
         let (from, to, _root) = setup("full");
-        let out = migrate_profile(&armor_profile(40, 50), &from, &to, &MigrateOptions::default());
+        let out = migrate_profile(
+            &armor_profile(40, 50),
+            &from,
+            &to,
+            &MigrateOptions::default(),
+        );
         assert_eq!(out.summary.renamed, 2, "护甲和枪都该走 R2 换号");
         assert_eq!(out.summary.plates_added, 2, "两个槽各补一块");
-        assert!(!out.writes_nothing, "干净档不该拦写盘：{:?}", out.invariants.detail);
+        assert!(
+            !out.writes_nothing,
+            "干净档不该拦写盘：{:?}",
+            out.invariants.detail
+        );
         assert!(out.invariants.all_ok());
         let items = out.profile.pointer(ITEMS_PTR).unwrap().as_array().unwrap();
         assert_eq!(items.len(), 4);
@@ -1448,7 +1484,12 @@ mod tests {
     #[test]
     fn dismantled_armor_gets_no_plate() {
         let (from, to, _root) = setup("dismantled");
-        let out = migrate_profile(&armor_profile(0, 50), &from, &to, &MigrateOptions::default());
+        let out = migrate_profile(
+            &armor_profile(0, 50),
+            &from,
+            &to,
+            &MigrateOptions::default(),
+        );
         assert_eq!(out.summary.plates_added, 0, "玩家自己拆的板不许补");
         let codes: Vec<&str> = out.entries.iter().map(|e| e.code.as_str()).collect();
         assert!(codes.contains(&"dismantled_by_player"), "{codes:?}");
@@ -1504,12 +1545,17 @@ mod tests {
     fn export_report_writes_versioned_bundle() {
         let dir = std::env::temp_dir().join(format!("phx-export-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let plan = json!({"summary": {"total": 3, "errors": 0}, "entries": [{"code": "tpl_missing"}]});
-        let (path, bytes) = export_report_to(&dir, "preview", &plan, "0.4.0", 1_700_000_000_000).unwrap();
+        let plan =
+            json!({"summary": {"total": 3, "errors": 0}, "entries": [{"code": "tpl_missing"}]});
+        let (path, bytes) =
+            export_report_to(&dir, "preview", &plan, "0.4.0", 1_700_000_000_000).unwrap();
         assert!(path.exists());
         assert!(bytes > 0);
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        assert!(name.starts_with("migrate-preview-") && name.ends_with(".json"), "{name}");
+        assert!(
+            name.starts_with("migrate-preview-") && name.ends_with(".json"),
+            "{name}"
+        );
         let text = fs::read_to_string(&path).unwrap();
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["schema"], 1);

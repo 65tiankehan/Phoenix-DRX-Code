@@ -14,8 +14,8 @@
   import Onboarding from '$lib/components/Onboarding.svelte'
   import { phxApp, phxAnnouncement, phxUpdate, PHX_UPDATE_EVENT } from '$lib/ipc'
   import type { PhxUpdateStatus } from '$lib/ipc'
-  import { phxProfile, phxStash } from '$lib/ipc'
-  import type { PhxCheckupReport } from '$lib/ipc'
+  import { phxProfile, phxStash, phxNative } from '$lib/ipc'
+  import type { PhxCheckupReport, PhxNativeStatus } from '$lib/ipc'
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { navIntent } from '$lib/nav'
@@ -84,6 +84,45 @@
   let ckBusy = $state(false)
   const CK_KEY = 'phx.checkup.seen'
 
+  /* 原生版本闸门：/home 自己渲染只读概览，其余编辑页在加载前先确认是旧版 4.1。
+     5.0 或识别失败时旧页面压根不挂载，避免任何旧读/写命令先跑一轮。 */
+  const needsNativeGuard = $derived(!isThin && !bare && page.route.id !== '/home')
+  let nativeEpoch = $state(0)
+  let nativeStatus = $state<PhxNativeStatus | null>(null)
+  /** 原生仓库页自己按版本分流并只挂原生只读层；其余非 legacy 页面仍由此处拦截。 */
+  const nativeStashOwnView = $derived(
+    page.route.id === '/stash' && nativeStatus?.mode === 'read_only'
+  )
+
+  $effect(() => {
+    const path = page.url.pathname
+    const epoch = nativeEpoch
+    if (!needsNativeGuard) return
+    let cancelled = false
+    nativeStatus = null
+    untrack(() => {
+      void phxNative
+        .status()
+        .then((s) => {
+          if (!cancelled && epoch === nativeEpoch && path === page.url.pathname) nativeStatus = s
+        })
+        .catch(() => {
+          if (!cancelled && epoch === nativeEpoch && path === page.url.pathname) {
+            nativeStatus = {
+              mode: 'blocked',
+              access: 'blocked',
+              versionFamily: null,
+              layout: 'unknown',
+              reason: 'status_check_failed'
+            }
+          }
+        })
+    })
+    return () => {
+      cancelled = true
+    }
+  })
+
   function ckSeenKey(id: string): string {
     return `${CK_KEY}.${id}`
   }
@@ -95,6 +134,8 @@
     if (isThin || bare) return
     ckBusy = true
     try {
+      const status = await phxNative.status()
+      if (status.mode !== 'legacy') return
       const id = await phxProfile.current()
       if (!id) return
       const rep = await phxStash.checkup(id)
@@ -180,7 +221,11 @@
     })
     // 体检自动入口：等用户真进了编辑器的某一屏再跑（服务器选择页上不弹）
     let unlistenSwitch: (() => void) | null = null
-    void listen('tray:profile-switched', () => void autoCheckup()).then((fn) => {
+    void listen('tray:profile-switched', () => {
+      ckAuto = null
+      nativeEpoch += 1
+      void autoCheckup()
+    }).then((fn) => {
       unlistenSwitch = fn
     })
     return () => {
@@ -215,7 +260,40 @@
     <PhxTitlebar />
     {#key page.url.pathname}
       <main class="main" class:bare>
-        {@render children()}
+        {#if needsNativeGuard && nativeStatus?.mode !== 'legacy' && !nativeStashOwnView}
+          <div class="native-gate" aria-live="polite">
+            {#if nativeStatus === null}
+              <div class="ng-card">
+                <span class="ng-badge">{t('native.checking')}</span>
+              </div>
+            {:else}
+              <div class="ng-card">
+                <span class="ng-badge" class:ro={nativeStatus.mode === 'read_only'}>
+                  {nativeStatus.mode === 'read_only' ? t('native.badge.readonly') : t('native.badge.closed')}
+                </span>
+                <h1>
+                  {nativeStatus.mode === 'read_only'
+                    ? t('native.gate.readOnlyTitle')
+                    : nativeStatus.mode === 'empty'
+                      ? t('native.gate.emptyTitle')
+                      : t('native.gate.blockedTitle')}
+                </h1>
+                <p>
+                  {nativeStatus.mode === 'read_only'
+                    ? t('native.gate.readOnlyBody')
+                    : nativeStatus.mode === 'empty'
+                      ? t('native.gate.emptyBody')
+                      : t('native.gate.blockedBody')}
+                </p>
+                <button type="button" class="ng-btn" onclick={() => void goto(resolve('/home'))}>
+                  {t('native.gate.home')}
+                </button>
+              </div>
+            {/if}
+          </div>
+        {:else}
+          {@render children()}
+        {/if}
       </main>
     {/key}
     {#if !bare}
@@ -290,5 +368,71 @@
   /* bare 屏（01 稿图 .content padding 原值 +4 随标题栏 44px） */
   .main.bare {
     padding: 54px 0 26px;
+  }
+
+  .native-gate {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 24px 80px;
+    overflow: auto;
+  }
+  .ng-card {
+    width: min(480px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 28px 30px;
+    border-radius: var(--phx-r-card);
+    background: var(--phx-surface-2);
+    box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong);
+  }
+  .ng-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--phx-orange);
+    background: var(--phx-orange-dim);
+  }
+  .ng-badge.ro {
+    color: var(--phx-green);
+    background: var(--phx-green-dim);
+  }
+  .ng-card h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    color: var(--phx-text);
+  }
+  .ng-card p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--phx-text-2);
+  }
+  .ng-btn {
+    height: 32px;
+    margin-top: 4px;
+    padding: 0 15px;
+    border: none;
+    border-radius: var(--phx-r-btn);
+    background: var(--phx-accent);
+    color: var(--phx-on-accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter var(--phx-dur-fast) var(--phx-ease-out);
+  }
+  .ng-btn:hover {
+    filter: brightness(1.12);
   }
 </style>

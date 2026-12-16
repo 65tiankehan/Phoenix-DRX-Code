@@ -1,0 +1,160 @@
+# SPT 5.0.0BE S1 字段契约与能力表
+
+> **状态**：S1 调研的机器可复算底稿（2026-12-16，只读）；**不是适配器说明，也不是写入白名单**。
+> **样本**：本机 SPT 5.0.0BE 的目标库与两份真实档，只读；文档中的 `profile-1` 是较小的 A 档，`profile-2` 是较大的 B 档。调用方、昵称、账号值、完整物品标识与任何令牌均不入表。
+> **上位文件**：[0.5.0 独立计划书](../plans/0.5.0-5.0.0BE原生适配.md)（阶段硬出口与唯一进展总账）。本表把“看到了什么”与“允许做什么”分开：以下所有域的生产能力仍是 **未适配**。
+
+## 一、证据与复算
+
+| 项 | 结果 |
+| --- | --- |
+| 机器取数工具 | `tools/spt5_survey.py`，Python 标准库，只读输入，不引用业务代码 |
+| 脱敏自检夹具 | `tests/fixtures/spt5/minimal-db/templates/items.json`、`tests/fixtures/spt5/minimal-profile.json` |
+| 自检 | `python tools/spt5_survey.py --selftest` → `{"checks":16,"ok":true}` |
+| 本机完整脱敏报告 | `tools/accept/s1-ilspy/survey.json`，348,617 B，SHA-256 `d0e66a83bdc76c18d09c50aee11ccf27a8710352274b506e849c4ae7f786d931`；仅本机证据，不入库 |
+| 真实库指纹 | `templates/items.json` SHA-256 `8b9f17f621f6e7152a46f3d7c57b710b973e5da5eca00c384ed49394dcd0624a`；6,060 条模板 |
+| 档案指纹 | A：`d02221885b9e820c2f0a50a51789bfcdc4042ff5b304f7e5e0c8a42a0812cb73`；B：`06bc1aec334ce8a2e28b0c111d4d793a92a552c08b716a5b85f2a5589a548976` |
+| 复算命令 | `python tools/spt5_survey.py --database <库根> --profiles-dir <档根> --models <模型导出.json> --out <本机报告.json>`；`--models` 需要先由已安装服务端程序集导出类型声明。 |
+
+报告记录的是字段路径、JSON 类型、出现次数、长度/范围和文件指纹。`spt.version` 原文可能夹带昵称与账号，工具只写匹配出的 `versionFamily`；对象映射中的 24 位标识键折叠为 `<id>`。自检夹具用带“不可入报告”哨兵昵称的合成版本串验证了这一脱敏行为。
+
+## 二、版本识别规则（给 S2 的契约，尚未写成生产逻辑）
+
+1. **库侧正向证据**：目录是 `SPT_Data\database` 形状，`templates\items.json` 是最外层对象字典，记录含 `_id/_name/_parent/_type/_props`（部分带 `_proto`），而非 4.1 的旧根表布局。该文件指纹只固定“这一次样本”，不能写成唯一放行条件。
+2. **档侧正向证据**：最外层含 `characters` 对象，其中 `pmc/scav` 为对象且各自 `Inventory.items` 是数组；`info`、`spt` 为对象。本批两份真实档共有 11 个顶层键（见 §四），但**只凭顶层键齐不齐不能证明可写**。
+3. **版本族只作证据之一**：`spt.version` 的版本族匹配为 `5.0.0`；它可能含可变文案，不能当唯一开关或写进日志原文。服务端文件版本、产品构建、兼容客户端版本仍分开登记，不能写成“服务端=客户端=5.0.0”。
+4. **失败关闭**：库布局/档骨架缺失、半套 `templates`、版本族与布局不一致、JSON 不完整或出现未登记的结构变体 → 结果是未知/混合，不路由到 4.1 修改器，也不打开 5.0 写入口。两份样本不足以枚举所有合法变体，S2 必须先做拒写单测。
+
+## 三、服务端模型声明 vs 两份真实档/库
+
+对照对象是安装的 `SPTarkov.Server.Core.dll` 与 XML 文档导出的模型声明；`[JsonIgnore]` 字段不计作“应出现字段”，但单独记录它是否实际存在。实际类型只按 JSON 词法分类，不按 C# 可空标注推断值一定非空。
+
+| 模型类 | 结果 | 契约结论 |
+| --- | --- | --- |
+| `TemplateItem` | 有效声明 6，实际全中 | 记录键稳定；不能假设 `_proto` 每条都有（实际 5,511/6,060） |
+| `TemplateItemProperties` | 声明 511，真实样本见 493 | 20 个声明字段在本样本未出现；都是未观察，不是可丢字段清单 |
+| `TemplateItemProperties.armorClass` | C# `Int32?`；实际 108 个 int、**903 个 str** | **类型冲突**；读取需兼容两种 JSON 形态，写入保持原类型，不能统一转成整数 |
+| `TemplateItemProperties` 被忽略字段 | `effects_damage`、`effects_health` 实际存在而模型标忽略 | “模型忽略”不等于真实库没有；新适配器不可照抄旧忽略表 |
+| `Item`（物品实例） | 有效声明 7；实际键 `_id,_tpl,parentId,slotId,location,upd`；`desc` 未出现 | 实例是稀疏对象：可缺 `parentId/slotId/location/upd`，不要用强类型重建整棵树 |
+| `Characters` / `Info` | 声明字段均有实际对应 | 名字与基础分类可契约化；`Info` 值仍属玩家敏感数据，不写日志原文 |
+| `Spt` | 10 个声明字段中 9 个实际出现；`pendingPrestige` 未出现 | `mods` 等可为空集合；不能把未出现字段强制补齐 |
+| `SptProfile` | 15 个声明字段中 11 个实际出现 | `dialogueProgress,disabledModdedContent,purchasedShopOffers,purchasedShopStashRows` 未出现，保持可选 |
+| `PmcData` | 有效声明 45，实际 PMC 角色见 42/43 键；无 dataOnly | 6 个声明字段本样本未出现：`CheckedChambers,CheckedMagazines,SurvivorClass,leagueMaxRank,leagueRank,sptIsPmc`；保守保留，不当必填 |
+| `PmcData` 被忽略字段 | `Encyclopedia,Hideout,WishList,savage` 实际存在而模型标忽略 | 再次证明写回不能按模型忽略表删字段；四者均出现在两份 PMC 对象 |
+| `Upd` | 有效声明 28，实际样本只出现 9 种 | 其余 18 种是可选/未观察：`Buff,BuyRestrictionCurrent,BuyRestrictionMax,CultistAmulet,FaceShield,Key,Light,Lockable,Map,OriginalStackObjectsCount,PinLockState,RecodableComponent,RepairKit,SideEffect,Tag,Togglable,UnlimitedCount,sptPresetId`；不能整组重建或按声明值填默认 |
+
+未被模型覆盖的新增实际字段（如 PMC 的 `MetaCustomization` 只在 B 出现、`TaskConditionCounters` 等）应进入“未知但保留”集合；S1 的模型核对不是把实际档裁成模型形状的许可。
+
+## 四、档案骨架与只读盘点
+
+两份顶层键相同且按字典序为：`btrDelivery,characters,customisationUnlocks,dialogues,friends,info,inraid,insurance,spt,traderPurchases,userbuilds`。两份 `info` 均为对象、`spt.mods` 均为空数组。顶层缺省不等于可随意新增，写入必须保留全部未涉及字段的原值和原类型。
+
+| 只读核对项 | 样本 A（`profile-1`） | 样本 B（`profile-2`） |
+| --- | --- | --- |
+| 文件大小 | 66,087 B | 150,323 B |
+| `versionFamily` | `5.0.0` | `5.0.0` |
+| PMC 对象键数 | 42 | 43（多 `MetaCustomization`） |
+| Scav 对象键数 | 23 | 23 |
+| PMC `Inventory.items` | 208 条 | 473 条 |
+| Scav `Inventory.items` | 25 条 | 28 条 |
+| 重复 `_id` / 模板找不到 / 非字符串或缺失 `_id` | 四角色均 0 | 四角色均 0 |
+| 根条目 / 父子边有效 / 孤立或断链 / 自指 | A PMC `7 / 201 / 0 / 0`；Scav `3 / 22 / 0 / 0` | B PMC `7 / 466 / 0 / 0`；Scav `3 / 25 / 0 / 0` |
+| 从根沿 `parentId` 可达 | A PMC `208/208`；Scav `25/25` | B PMC `473/473`；Scav `28/28` |
+
+PMC 角色键（A 的 42 个是 B 去掉 `MetaCustomization`）：`Achievements,BattlePassProgress,BattlePassUniversalDocumentBalance,Bonuses,CarExtractCounts,CompletableItems,CoopExtractCounts,Customization,Encyclopedia,Ending,Health,Hideout,Info,InsuredItems,Inventory,Notes,PDT,Prestige,QuestNotes,Quests,RagfairInfo,ReadQuestData,RepeatableQuests,SeasonalPerkEffectParameters,SeasonalPerks,SeasonalRewards,Skills,Stats,TarCoinBalance,TaskConditionCounters,TradersInfo,UnlockedInfo,UnlockedLocations,Variables,WishList,_id,aid,battlePassDocumentLimitData,karmaValue,moneyTransferLimitData,savage,sessionId`（B 另加 `MetaCustomization`）。Scav 的 23 键：`Bonuses,Customization,Encyclopedia,Health,Hideout,Info,InsuredItems,Inventory,Notes,Prestige,Quests,RagfairInfo,Skills,Stats,TaskConditionCounters,TradersInfo,UnlockedInfo,Variables,WishList,_id,aid,savage,sessionId`。这些是观察到的键集合；不同类型/可选性以模型对照为线索，不能据一次样本把角色差异说成错误。
+
+其他域只取了结构计数/键名：A/B 的 PMC `Quests` 分别 17/23 个对象元素，B 元素多 `completedConditions`；A/B 的 Scav `Quests` 为空。A PMC `Hideout.Areas` 28 项，Scav `Hideout.Areas` 为空。B PMC `Achievements` 非空。两份均有 `Skills/Skills.Common` 列表（A PMC 37 项），B PMC 另有非空 `Mastering`。这些只能支持“元素形状线索”，尚不足以生成任务/技能/藏身处写契约。
+
+## 五、物品树契约（重点）
+
+### 5.1 `Inventory` 锚点与条目
+
+四个角色的 `Inventory` 均见 10 键：`equipment,fastPanel,favoriteItems,hideoutAreaStashes,hideoutCustomizationStashId,items,questRaidItems,questStashItems,sortingTable,stash`。
+
+- PMC：`equipment,stash,sortingTable,questRaidItems,questStashItems,hideoutCustomizationStashId` 为存在的字符串条目 id；`fastPanel` 空对象、`favoriteItems` 空数组、`hideoutAreaStashes` 为对象（A 空、B 非空）。
+- Scav：`stash,questStashItems,hideoutCustomizationStashId` 为 `null`；`equipment,questRaidItems,sortingTable` 为存在的字符串 id；其余容器为空对象/空数组。不能把 Scav 的 `null` 锚点当损坏并补造。
+- `items` 的每条是物品实例，`_tpl` 指向 `items.json` 的模板 id。本样本没有模板缺失或重复 id；这并非通用保证，读侧仍须按 id 去重（项目既有事故纪律）。
+
+### 5.2 实例字段类型与稀疏规则
+
+`_id/_tpl/parentId/slotId` 是字符串；`parentId/slotId/location/upd` 可缺省或为 `null`。`location` 在这四个角色中只见 `null` 或对象，对象字段为整数 `x,y,r`，少数带布尔 `isSearched`；没有字符串坐标或数字数组坐标。`upd` 是对象，其内字段类型并不统一：`SpawnedInSession/Folded` 布尔，`StackObjectsCount/HpResource/HpPercent/Value/FireMode` 为标量/字符串，`Sight` 含数组成员，`Dogtag` 为对象（含账号/身份类字段，禁止写入报告/日志）。
+
+`slotId` 是父容器的上下文名称，不是全局枚举：装备根用 `ArmorVest/Headwear/TacticalVest/FirstPrimaryWeapon/...`；护甲/头盔子件用模板内的槽名；弹匣内子弹为 `cartridges`；容器网格里的物品可以是数字字符串（实际见 PMC/Scav 弹挂内弹匣和医疗品，父模板 `Grids[]._name` 为数字字符串），且带 `{x,y,r}`；仓库子树使用 `hideout`。容器网格内条目用父 id + 数值字符串槽名 + `location` 描述，不能把它们误判成父物品的装备配件。
+
+### 5.3 `upd` 运行期数值（保守读取，不开放写）
+
+- `StackObjectsCount`：四角色出现 47 / 13 / 89 / 11 次（A PMC/Scav、B PMC/Scav，下同），都是正整数且不超过模板 `StackMaxSize`；`nonPositive=0, overTemplateMax=0`。只能说明样本未越界，不能代替运行时堆叠上限规则。
+- `Repairable.{Durability,MaxDurability}` 出现 14 / 2 / 2 / 5 次，全为 int，`Durability≤MaxDurability` 且未见 0 或负值。**耐久可挂在护甲本体，也可挂在独立子件**：A PMC 3 个 PACA 系护甲本体各有 `Repairable`；B Scav 的头盔本体没有，而三个软内衬子件各有 `Repairable`；B PMC 的装甲本体/子件没有，只有两件别的物品带 `Repairable`。因此“护甲耐久只存本体”或“只存子件”都不成立。
+- 其它实际见到的 `upd`：`MedKit.HpResource`、`FoodDrink.HpPercent`、`Resource.Value`、`FireMode.FireMode`、`Foldable.Folded`、`Sight.ScopesCurrentCalibPointIndexes/ScopesSelectedModes/SelectedScope`、`Dogtag.*`、`SpawnedInSession`。每份样本的域、形状与次数见报告；未观察到的 18 种不得臆造。
+- 模型里声明为浮点的数值在真实 JSON 可能写成 int；解析要宽化数值，保存未改字段要保持原 lexical/number 类型（不能因反序列化把 `60` 写成 `60.0`）。
+
+### 5.4 护甲、插板与子件
+
+数据库有 199 个模板含 `_isPlateSlot: true` 的槽（`Slots`）；`_required` 才是必补条件，不能把可选空槽当缺板。两份真实角色档案的只读汇总：
+
+| 角色 | 护甲容器 | 直接子件 | 模板声明板槽 | 必填板槽 | 已填板槽/必填 | 本体带 `Repairable` | 子件带 `Repairable` | 缺必填 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A PMC | 3 | 12 | 12 | 12 | 12 / 12 | 3 | 0 | 0 |
+| A Scav | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 |
+| B PMC | 11 | 44 | 46 | 34 | 44 / 34 | 0 | 0 | 0 |
+| B Scav | 1 | 3 | 3 | 3 | 3 / 3 | 0 | 3 | 0 |
+
+B PMC 的 46 个声明板槽中 44 个已填、2 个空槽均非必填（`missingRequiredSlots=0`）。这是合法原生状态，不是缺板故障。子件是独立 `items` 记录，`parentId` 指向承载物 id，`slotId` 精确匹配模板槽名；实际大小写并不统一（如 `Front_plate` 与 `front_plate`、`Soft_armor_front` 与 `soft_armor_front`、`Helmet_top` 与 `helmet_top`），不能做大小写无关匹配或统一改写。部分子件无 `upd`，部分有 `SpawnedInSession` 或 `Repairable`。5.0 的写规则必须重新设计，不能直接搬 0.4 的补板策略。
+
+## 六、模板结构要点（禁止把 Dict/List 写反）
+
+`items.json` 是 id→记录的对象字典，6,060 条：`Item` 5,902、`Node` 158；`_id,_name,_parent,_type,_props` 每条都有，`_proto` 5,511 条。`_props` 实际字段 493 种；其中 `armorClass` 双类型见 §三，`StackMaxSize` 等用数值。六个物品子结构均为**数组**，字段在模板出现不代表非空（例如 `Grids` 字段可在 4,308 个模板上看到，但非空元素合计只有 1,604 个）：
+
+| 字段 | 库内出现该数组的模板数 | 元素内已核实的形态 |
+| --- | ---: | --- |
+| `Grids` | 4,308 个模板含字段；1,604 个元素 | 元素 `_id,_name,_parent,_proto` 字符串、`_props` 对象；`_props.cellsH/cellsV/minCount/maxCount/maxWeight` int、`isSortingTable` bool、`filters[]` 下 `Filter[]`/`ExcludedFilter[]` 为字符串数组 |
+| `Slots` | 4,308 个模板含字段；4,881 个元素 | `_isPatronSlot,_isPlateSlot,_mergeSlotWithChildren,_required` bool；`_props.filters[]` 直接有 `Filter[]`、`Shift:int`、`locked:bool`、`Plate:str`、`armorColliders[]/armorPlateColliders[]:str[]`、`bluntDamageReduceFromSoftArmor:bool` 等；不是把 filters 当字典 |
+| `Chambers` | 200 个模板含字段；162 个元素 | 类似槽位；`_props.filters[].Filter[]:str[]`，另见 `MaxStackCount:int` |
+| `StackSlots` | 230 个模板含字段；229 个元素 | `_max_count:int`；`_props.filters[].Filter[]:str[]` |
+| `Cartridges` | 238 个模板含字段；235 个元素 | `_max_count:int`；`_props.filters[].Filter[]:str[]` |
+| `ConflictingItems` | 6,059 个模板含字段；元素总数未统计 | 元素是纯字符串 id，不是对象；空数组/缺省视模板而定 |
+
+模型枚举名不能直接当 JSON 数字枚举使用；真实档/库中实际是字符串或数值字符串。S1 只确认已观察字段的形态，未把所有 `_props` 的语义与继承覆盖关系宣称为完备。
+
+## 七、逐域能力表（截至 S1 自验）
+
+状态词固定：`未开始` → `进行中` → `已自验` → `已复验` → `已收口`。**能力词**沿用计划书：`未适配 / 只读可用 / 原生可写待验证 / 原生可写已验收`。S1 只登记契约证据，没有生产适配器，因此生产能力均为“未适配”；表中“未开放”是写入口事实。
+
+| 域 | S1 证据状态 | 当前生产读能力 | 原生写 | 依据 / 未开放原因与下一步 |
+| --- | --- | --- | --- | --- |
+| 版本/环境识别 | 已自验（只读） | 未适配 | 不适用 | §二规则与布局证据；S2 才写识别与拒写测试 |
+| 数据库模板/语言包 | 已自验（`items.json` 结构） | 未适配 | 不适用 | 26 张表仅对 items 做全量字段形态；名称解析/语言包表尚未逐张核对 |
+| 档案身份与 `spt` 元数据 | 已自验（只读） | 未适配 | 未开放 | 顶层骨架、模型可选字段、脱敏规则已定；身份值敏感，不能开放裸写 |
+| PMC / Scav 基础与属性 | 部分·已自验 | 未适配 | 未开放 | 角色键集合/差异已录；Health/Stats 等子结构未全量契约化 |
+| 物品模板 `_props` 与继承树 | 已自验（字段形态） | 未适配 | 不适用 | §三/§六；`armorClass` 双形态、模型忽略字段风险已登记 |
+| 仓库/装备/容器物品树 | 已自验（只读） | 未适配 | 未开放 | §五；可作 S2 首个只读视图；移动/叠数/旋转规则尚未验证，写保持关闭 |
+| 护甲、插板及子件 | 已自验（只读） | 未适配 | 未开放 | 原生耐久/子件位置与大小写敏感已取证；无任何写入许可，不复用迁移补板 |
+| 任务与成就 | 部分·已自验 | 未适配 | 未开放 | 仅列表元素键与数量线索；状态机/条件结构未核对 |
+| 技能/专精/生命等成长数据 | 未开始 | 未适配 | 未开放 | 只见到键/列表长度；不能写 |
+| 商人、交易、Ragfair | 未开始 | 未适配 | 未开放 | 未盘点，保持关闭 |
+| 藏身处与生产 | 未开始 | 未适配 | 未开放 | 只知 Areas 列表计数；配方/生产/区域等级未核对 |
+| 预设/外观/百科/统计等余域 | 未开始 | 未适配 | 未开放 | 只知顶层存在；不能写 |
+
+## 八、进入 S2 / S3 的建议（待用户拍板，不是既定实现）
+
+- **S2 第一笔只读纵切**：版本/布局识别 + `templates/items.json` 字典按需读取 + 单个角色的 `Inventory` 只读视图（根/父子/模板名称/堆叠/板槽统计）。这些有可复算真档数字（208/25/473/28 等）可做对照；其余域不开放读写，不要为了铺页面猜字段。只读副本验收应再次确认原档/库指纹不变。
+- **S3 第一笔原生写入候选**：单个已拥有医疗物品实例的 `upd.MedKit.HpResource`（或等价 `FoodDrink.HpPercent`/`Resource.Value` 单标量）。理由：值是普通 int、有实例 id 可精确定位、不触碰容器几何/模板继承/经济换算、在编辑器中可直接重读核对。它仍是**候选**：样本只证明字段存在与范围，目标服务端/客户端加载后是否重算/钳制/回写须在隔离测试档按 S3 八步实测；若被推翻，在计划书回填原因再选，不硬写。
+- **明确后置**：移动/旋转物品、拆分合并叠数、嵌套容器、护甲板/子件写、任务状态、商人/经济。没有目标实机证据与能力闸门前，后端保持拒绝、界面如实只读。
+
+## 九、未收口与限制
+
+- 样本只有两套真实档与一个 5.0 库版本；字段“未出现”不等于非法或不存在，未出现的 `Upd`/模型字段需在后续真样本或目标运行时继续核对。
+- 服务端模型对照停留在类型声明/忽略标记/JSON 词法覆盖；业务不变量（例如哪些数值服务器会重算、槽位锁定规则、任务条件）未验证。
+- 真实副本的编辑器隔离写入、目标服务端/客户端加载保存、撤回逐字节还原均未开始；本表没有任何 E2/E3 结论。
+- 本轮仅新增调研工具、自检夹具与本底稿并回填计划书；没有生产源码改动，没有改真实库/档/配置，没有 commit/push。
+
+---
+
+## 十、后续生产实现索引（2026-12-16 追加；不追改 S1 历史底稿）
+
+> 本文件第二至九节保留 S1 取样时口径；其中“候选／未写成生产逻辑／不开放写”等是当时状态。现行实现、风险边界与证据以 [0.5.0 独立计划书 §一、§五、§九](../plans/0.5.0-5.0.0BE原生适配.md) 为准。
+
+- **S2 已收口**：`src-tauri/src/native.rs` 原生分类/失败关闭与只读概览；未知、混合、半套、坏档不交给 4.1 修改器；新构建真窗口与两真实档隔离副本已复验。
+- **S3 已收口**：`src-tauri/src/native_write.rs` 只开放已有医疗包 `upd.MedKit.HpResource` 单标量实验写；编辑器 E2 与隔离副本目标 5.0.0BE 服务端/客户端加载保存退出再读 E3 均已验，不外推到其他字段或正式真实档。
+- **S4 进行中（部分验证）**：`src-tauri/src/native_stash.rs` 开放保守白名单中同占地两件仓库根普通物品的 `location.x/y` 互换，目前只过编辑器隔离 E2。`src-tauri/src/native_stack.rs` 开放保守白名单中已有仓库根普通堆叠的 `upd.StackObjectsCount` 原地修改（1 到有效上限，上限取模板 `StackMaxSize` 与 1,000,000 较小者），编辑器 E2 与隔离副本目标 5.0.0BE 服务端/客户端 E4 已验：真实游戏货币显示 `$1 234`，正常保存退出后盘上仍为 `1234`；该实机结论只适用于该计数字段与实验副本。堆叠撤回点按目标路径分槽，`undoAvailable` 据真实归档、哈希与备份完整性计算；写前/回滚/撤回的安全失败单独告警，不谎称原档未动。`src-tauri/src/native_move.rs` 开放同角色仓库根普通叶、模板 `StackMaxSize==1` 且实际数量1、固定占地的单件 `location.x/y` 移动，只到编辑器隔离 E2：真实保存副本列表 67 源，相邻非空目标被拒，`(9,29)→(0,51)` 写入仅变两位坐标数字、备份等于基线、撤回逐字节还原。空位证明对合法复杂阻挡物用包含全部可达子件 ExtraSize 的方形包络，恶形整档拒绝；这是保守上界，不是运行时外形完备证明，也没有目标游戏回环证据。拆叠/合并、移动或增删容器、装备/插板子件、其他 `_props`/运行期字段仍不开放。Scav `Inventory.stash:null` 是合法样本形态，只跳过该角色写入候选，不补造容器。
+- **S5 未开始**：0.5.0 仍是 0.4.0 发布线之后的未发布开发树，以上实验能力不等于整份 5.0 档案可编辑。

@@ -67,14 +67,13 @@ fn read_encyclopedia(root: &Value) -> Map<String, Value> {
 }
 
 fn count_examined(enc: &Map<String, Value>) -> usize {
-    enc.values()
-        .filter(|v| v.as_bool() == Some(true))
-        .count()
+    enc.values().filter(|v| v.as_bool() == Some(true)).count()
 }
 
 /// 读取：总数 / 已检视 / 剩余
 #[tauri::command]
 pub async fn examine_status(app: AppHandle) -> Result<ExamineData, String> {
+    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let target = profile_target(&app)?;
         let enc = read_encyclopedia(&target.root);
@@ -94,6 +93,7 @@ pub async fn examine_status(app: AppHandle) -> Result<ExamineData, String> {
 /// 写入：把所有缺失的物品 tpl 补成 true，返回备份路径
 #[tauri::command]
 pub async fn examine_all(app: AppHandle) -> Result<Option<String>, String> {
+    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut target = profile_target(&app)?;
         let tpls = item_tpls(&app)?;

@@ -62,6 +62,401 @@ export const phxProfile = {
   use: (id: string): Promise<void> => invoke('profile_use', { id })
 }
 
+// —— 原生 SPT 5.0 只读底座（0.5.0 第一段）：版本/布局联合识别，未适配的旧命令由 Rust 前置门阻断 ——
+// 字段名逐个对照 src-tauri/src/native.rs 的 #[serde(rename_all = "camelCase")] 结构体。
+export type PhxNativeMode = 'legacy' | 'read_only' | 'blocked' | 'empty'
+export type PhxNativeAccess = 'legacy41' | 'spt5_read_only' | 'blocked' | 'none'
+export type PhxNativeLayout = 'legacy_root' | 'native5_templates' | 'unknown'
+
+export interface PhxNativeStatus {
+  mode: PhxNativeMode
+  access: PhxNativeAccess
+  versionFamily: string | null
+  layout: PhxNativeLayout
+  reason: string
+}
+
+export interface PhxNativeDatabase {
+  layout: string
+  templateCount: number
+  itemTemplates: number
+  nodeTemplates: number
+  otherTemplates: number
+  language: string
+  namedTemplates: number
+}
+
+/** 仓库直属物品的只读预览；不带实例 id，不是完整仓库写模型 */
+export interface PhxNativeItemRow {
+  templateId: string
+  name: string
+  count: number
+}
+
+export interface PhxNativeRole {
+  key: string
+  inventoryRecords: number
+  uniqueIds: number
+  topLevelItems: number
+  stashDirectItems: number
+  danglingParents: number
+  missingTemplates: number
+  quests: number
+  questStatus: Record<string, number>
+  hideoutAreas: number
+  skillsCommon: number
+  skillsMastering: number
+  stashPreview: PhxNativeItemRow[]
+}
+
+export interface PhxNativeCapability {
+  domain: string
+  read: boolean
+  write: boolean
+  /** read_only（可只读预览）/ isolated_copy_verified（已在隔离副本走通目标游戏回环）/ pending_game_validation（隔离档写入链已验，待游戏复验）/ unadapted（未适配） */
+  state: string
+  note: string
+}
+
+export interface PhxNativeOverview {
+  mode: string
+  access: string
+  versionFamily: string | null
+  database: PhxNativeDatabase
+  roles: PhxNativeRole[]
+  capabilities: PhxNativeCapability[]
+}
+
+// —— 原生 SPT 5.0 写入第一项：只改既有医疗包的中资源数值（upd.MedKit.HpResource） ——
+// 字段名逐个对照 src-tauri/src/native_write.rs 的 #[serde(rename_all = "camelCase")] 结构体。
+export interface PhxNativeScalarCandidate {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  field: string
+  value: number
+  maxValue: number
+}
+
+export interface PhxNativeScalarInventory {
+  profileSha256: string
+  field: string
+  candidates: PhxNativeScalarCandidate[]
+}
+
+export interface PhxNativeScalarPreview {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  field: string
+  nativePath: string
+  oldValue: number
+  newValue: number
+  maxValue: number
+  beforeSha256: string
+  afterSha256: string
+}
+
+export interface PhxNativeScalarApplyResult {
+  preview: PhxNativeScalarPreview
+  backupPath: string
+}
+
+export interface PhxNativeScalarUndoResult {
+  role: string
+  itemId: string
+  field: string
+  restoredValue: number
+  profileSha256: string
+}
+
+export const phxNative = {
+  /** 只做版本/布局识别；旧 4.1 才返回 legacy */
+  status: (): Promise<PhxNativeStatus> => invoke('native_status'),
+  /** 5.0 原生只读概览：只算不写，Rust 按真实路径重新判定访问级别 */
+  overview: (id: string): Promise<PhxNativeOverview> => invoke('native_overview', { id }),
+  /** 可改的既有医疗包条目；只返回带整数耐久字段的真实记录 */
+  scalarList: (id: string): Promise<PhxNativeScalarInventory> => invoke('native_scalar_list', { id }),
+  /** 只算新值、改动范围与前后校验码，不写盘 */
+  scalarPreview: (id: string, role: string, itemId: string, newValue: number): Promise<PhxNativeScalarPreview> =>
+    invoke('native_scalar_preview', { id, role, itemId, newValue }),
+  /** 确认后调用；expectedBeforeSha256 不符时整次拒绝，不产生备份或写入 */
+  scalarApply: (
+    id: string,
+    role: string,
+    itemId: string,
+    newValue: number,
+    expectedBeforeSha256: string
+  ): Promise<PhxNativeScalarApplyResult> =>
+    invoke('native_scalar_apply', { id, role, itemId, newValue, expectedBeforeSha256 }),
+  /** 用保留的迁移前备份整份换回并校验；目标有后续变化时拒绝覆盖 */
+  scalarUndo: (id: string): Promise<PhxNativeScalarUndoResult> => invoke('native_scalar_undo', { id })
+}
+
+// —— 原生 SPT 5.0 物品写入：等占地普通物品换位（只换 location.x / location.y 四个整数） ——
+// 字段名逐个对照 src-tauri/src/native_stash.rs 的 #[serde(rename_all = "camelCase")] 结构体。
+export interface PhxNativeStashCandidate {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  width: number
+  height: number
+  x: number
+  y: number
+  stackCount: number
+}
+
+export interface PhxNativeStashInventory {
+  profileSha256: string
+  field: string
+  rule: string
+  candidates: PhxNativeStashCandidate[]
+}
+
+export interface PhxNativeStashSwapPreview {
+  role: string
+  itemA: string
+  itemB: string
+  templateIdA: string
+  templateIdB: string
+  itemNameA: string
+  itemNameB: string
+  width: number
+  height: number
+  aFromX: number
+  aFromY: number
+  aToX: number
+  aToY: number
+  bFromX: number
+  bFromY: number
+  bToX: number
+  bToY: number
+  field: string
+  beforeSha256: string
+  afterSha256: string
+}
+
+export interface PhxNativeStashApplyResult {
+  preview: PhxNativeStashSwapPreview
+  backupPath: string
+}
+
+export interface PhxNativeStashUndoResult {
+  role: string
+  itemA: string
+  itemB: string
+  field: string
+  restoredAX: number
+  restoredAY: number
+  restoredBX: number
+  restoredBY: number
+  profileSha256: string
+}
+
+export const phxNativeStash = {
+  /** 列出仓库根下满足保守换位条件的普通物品；纯只读，不写盘 */
+  list: (id: string): Promise<PhxNativeStashInventory> => invoke('native_stash_list', { id }),
+  /** 只在内存中算两件等占地物品换位后的四个坐标与前后校验码 */
+  preview: (id: string, role: string, itemA: string, itemB: string): Promise<PhxNativeStashSwapPreview> =>
+    invoke('native_stash_preview', { id, role, itemA, itemB }),
+  /** 确认后调用；expectedBeforeSha256 不符时整次拒绝，不备份、不写入 */
+  apply: (
+    id: string,
+    role: string,
+    itemA: string,
+    itemB: string,
+    expectedBeforeSha256: string
+  ): Promise<PhxNativeStashApplyResult> =>
+    invoke('native_stash_apply', { id, role, itemA, itemB, expectedBeforeSha256 }),
+  /** 用本次换位前保留的备份整份换回并校验；目标有后续变化时拒绝覆盖 */
+  undo: (id: string): Promise<PhxNativeStashUndoResult> => invoke('native_stash_undo', { id })
+}
+
+// —— 原生 SPT 5.0 物品写入：原地修改已有仓库堆叠的 StackObjectsCount（不拆叠、不合并） ——
+// 字段名逐个对照 src-tauri/src/native_stack.rs 的 #[serde(rename_all = "camelCase")] 结构体。
+export interface PhxNativeStackCandidate {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  count: number
+  maxCount: number
+}
+
+export interface PhxNativeStackInventory {
+  profileSha256: string
+  field: string
+  rule: string
+  countCap: number
+  candidates: PhxNativeStackCandidate[]
+  /** 当前档案是否仍有匹配本模块 journal、写后哈希与备份的真实撤回点 */
+  undoAvailable: boolean
+}
+
+export interface PhxNativeStackPreview {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  countBefore: number
+  countAfter: number
+  maxCount: number
+  field: string
+  beforeSha256: string
+  afterSha256: string
+}
+
+export interface PhxNativeStackApplyResult {
+  preview: PhxNativeStackPreview
+  backupPath: string
+}
+
+export interface PhxNativeStackUndoResult {
+  role: string
+  itemId: string
+  field: string
+  restoredCount: number
+  profileSha256: string
+}
+
+export const phxNativeStack = {
+  /** 列出仓库根下已有合法叠数的受限普通堆叠；纯只读，不写盘 */
+  list: (id: string): Promise<PhxNativeStackInventory> => invoke('native_stack_list', { id }),
+  /** 只在内存中算改一个整数后的数量与前后校验码；不拆叠、不合并 */
+  preview: (id: string, role: string, itemId: string, newCount: number): Promise<PhxNativeStackPreview> =>
+    invoke('native_stack_preview', { id, role, itemId, newCount }),
+  /** 确认后调用；expectedBeforeSha256 不符时整次拒绝，不备份、不写入 */
+  apply: (
+    id: string,
+    role: string,
+    itemId: string,
+    newCount: number,
+    expectedBeforeSha256: string
+  ): Promise<PhxNativeStackApplyResult> =>
+    invoke('native_stack_apply', { id, role, itemId, newCount, expectedBeforeSha256 }),
+  /** 用本次修改前保留的备份整份换回并校验；目标有后续变化时拒绝覆盖 */
+  undo: (id: string): Promise<PhxNativeStackUndoResult> => invoke('native_stack_undo', { id })
+}
+
+// —— 原生 SPT 5.0 单件固定占地移动：只改已证固定占地的普通单件的 location.x/y ——
+// 字段名逐个对照 src-tauri/src/native_move.rs 的 #[serde(rename_all = "camelCase")] 输出。
+export interface PhxNativeMoveCandidate {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  width: number
+  height: number
+  x: number
+  y: number
+}
+
+export interface PhxNativeMoveInventory {
+  profileSha256: string
+  field: string
+  rule: string
+  candidates: PhxNativeMoveCandidate[]
+}
+
+export interface PhxNativeMovePreview {
+  role: string
+  itemId: string
+  templateId: string
+  itemName: string
+  width: number
+  height: number
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  field: string
+  beforeSha256: string
+  afterSha256: string
+}
+
+export interface PhxNativeMoveApplyResult {
+  preview: PhxNativeMovePreview
+  backupPath: string
+}
+
+export interface PhxNativeMoveUndoResult {
+  role: string
+  itemId: string
+  field: string
+  restoredX: number
+  restoredY: number
+  profileSha256: string
+}
+
+export const phxNativeMove = {
+  /** 列出仓库根下可证明固定占地的单件普通物品；纯只读，不写盘 */
+  list: (id: string): Promise<PhxNativeMoveInventory> => invoke('native_move_list', { id }),
+  /** 只在内存中校验目标位置并返回前后校验码；不写盘 */
+  preview: (id: string, role: string, itemId: string, toX: number, toY: number): Promise<PhxNativeMovePreview> =>
+    invoke('native_move_preview', { id, role, itemId, toX, toY }),
+  /** 确认后调用；expectedBeforeSha256 不符时拒绝，不备份、不写入 */
+  apply: (
+    id: string,
+    role: string,
+    itemId: string,
+    toX: number,
+    toY: number,
+    expectedBeforeSha256: string
+  ): Promise<PhxNativeMoveApplyResult> =>
+    invoke('native_move_apply', { id, role, itemId, toX, toY, expectedBeforeSha256 }),
+  /** 用本次移动前保留的备份整份换回并核对；目标有后续变化时拒绝覆盖 */
+  undo: (id: string): Promise<PhxNativeMoveUndoResult> => invoke('native_move_undo', { id })
+}
+
+export interface PhxNativeWarehouseIssue {
+  code: string
+  itemId: string | null
+}
+
+export interface PhxNativeWarehouseItem {
+  itemId: string
+  templateId: string
+  name: string
+  nameResolved: boolean
+  slotId: string
+  x: number | null
+  y: number | null
+  rotation: number | null
+  templateWidth: number | null
+  templateHeight: number | null
+  stackCount: number | null
+  maxCount: number | null
+  countMissing: boolean
+  renderable: boolean
+  issueCodes: string[]
+}
+
+export interface PhxNativeWarehouseRole {
+  role: 'pmc' | 'scav' | string
+  state: 'ready' | 'no_stash' | 'malformed' | string
+  containerId: string | null
+  containerTemplateId: string | null
+  containerName: string | null
+  cols: number | null
+  rows: number | null
+  items: PhxNativeWarehouseItem[]
+  issues: PhxNativeWarehouseIssue[]
+}
+
+export interface PhxNativeWarehouseView {
+  schemaVersion: number
+  profileSha256: string
+  roles: PhxNativeWarehouseRole[]
+}
+
+export const phxNativeWarehouse = {
+  /** 纯只读投影：只返回仓库根模板网格与直属物品，不授予写权限 */
+  view: (id: string): Promise<PhxNativeWarehouseView> => invoke('native_warehouse_view', { id })
+}
+
 /** 应用级标志（启动页/引导页首启编排） */
 export interface PhxAppFlags {
   splashSeen: boolean

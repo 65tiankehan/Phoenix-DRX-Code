@@ -90,13 +90,19 @@ fn collect_used(root: &serde_json::Value) -> (HashMap<String, usize>, HashMap<St
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut parent_of: HashMap<String, String> = HashMap::new();
 
-    fn walk(v: &serde_json::Value, counts: &mut HashMap<String, usize>, parent_of: &mut HashMap<String, String>) {
+    fn walk(
+        v: &serde_json::Value,
+        counts: &mut HashMap<String, usize>,
+        parent_of: &mut HashMap<String, String>,
+    ) {
         match v {
             serde_json::Value::Object(map) => {
                 if let Some(tpl) = map.get("_tpl").and_then(|x| x.as_str()) {
                     *counts.entry(tpl.to_string()).or_insert(0) += 1;
                     if let Some(p) = map.get("parentId").and_then(|x| x.as_str()) {
-                        parent_of.entry(tpl.to_string()).or_insert_with(|| p.to_string());
+                        parent_of
+                            .entry(tpl.to_string())
+                            .or_insert_with(|| p.to_string());
                     }
                 }
                 for child in map.values() {
@@ -130,8 +136,14 @@ fn dup_candidates(db: &serde_json::Value) -> Vec<DupCandidate> {
         if name.is_empty() {
             continue;
         }
-        let w = entry.pointer("/_props/Width").and_then(|x| x.as_i64()).unwrap_or(1);
-        let h = entry.pointer("/_props/Height").and_then(|x| x.as_i64()).unwrap_or(1);
+        let w = entry
+            .pointer("/_props/Width")
+            .and_then(|x| x.as_i64())
+            .unwrap_or(1);
+        let h = entry
+            .pointer("/_props/Height")
+            .and_then(|x| x.as_i64())
+            .unwrap_or(1);
         groups
             .entry((name.to_string(), w, h))
             .or_default()
@@ -167,7 +179,8 @@ fn build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, String> {
     let (used, parent_of) = collect_used(&profile);
 
     let overrides = load_overrides(app);
-    let (unknown, mapped) = split_unknown(&used, &parent_of, &overrides, &|t: &str| db.tpl.knows(t));
+    let (unknown, mapped) =
+        split_unknown(&used, &parent_of, &overrides, &|t: &str| db.tpl.knows(t));
 
     let path = index_dir(app)
         .map(|d| d.join(format!("{profile_id}.json")))
@@ -218,7 +231,6 @@ fn load_or_build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, Strin
     write_atomic(&path, json).map_err(|e| format!("写索引失败：{e}"))?;
     Ok(report)
 }
-
 
 /// 把「库里不认识」的集合拆成两块：用户指定过且目标真在库里的算 mapped，其余才是 unknown。
 fn split_unknown(
@@ -284,6 +296,7 @@ fn drop_index(app: &AppHandle) {
 /// 手工指定：把 `tpl` 指到库里存在的 `target`。只写索引，不碰档案。
 #[tauri::command]
 pub fn index_map(app: AppHandle, tpl: String, target: String) -> Result<(), String> {
+    crate::native::ensure_legacy_current(&app)?;
     let tpl = tpl.trim();
     let target = target.trim();
     if tpl.is_empty() || target.is_empty() {
@@ -303,6 +316,7 @@ pub fn index_map(app: AppHandle, tpl: String, target: String) -> Result<(), Stri
 /// 撤回一条手工指定。
 #[tauri::command]
 pub fn index_unmap(app: AppHandle, tpl: String) -> Result<(), String> {
+    crate::native::ensure_legacy_current(&app)?;
     let mut map = load_overrides(&app);
     if map.remove(tpl.trim()).is_none() {
         return Ok(());
@@ -315,6 +329,7 @@ pub fn index_unmap(app: AppHandle, tpl: String) -> Result<(), String> {
 /// 前端入口：当前档案的内容索引报告（只读）。
 #[tauri::command]
 pub fn index_report(app: AppHandle) -> Result<IndexReport, String> {
+    crate::native::ensure_legacy_current(&app)?;
     let id = get_current_profile_id(&app).ok_or("未选择存档")?;
     let r = load_or_build(&app, &id);
     r

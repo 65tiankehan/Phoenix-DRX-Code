@@ -8,7 +8,7 @@
       "anchor": "蓝框",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/+page.svelte",
+        "path": "src/routes/stash/StashLegacyView.svelte",
         "pattern": "orgMoveIds",
         "expect": "present"
       }
@@ -20,7 +20,7 @@
       "anchor": "撤回这次整理",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/+page.svelte",
+        "path": "src/routes/stash/StashLegacyView.svelte",
         "pattern": "orgUndo",
         "expect": "present"
       }
@@ -44,7 +44,7 @@
       "anchor": "多套方案",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/+page.svelte",
+        "path": "src/routes/stash/StashLegacyView.svelte",
         "pattern": "ORG_PLANS_KEY",
         "expect": "present"
       }
@@ -56,7 +56,7 @@
       "anchor": "已落地 2026-12-05",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/+page.svelte",
+        "path": "src/routes/stash/StashLegacyView.svelte",
         "pattern": "ctxm-mask",
         "expect": "present"
       }
@@ -383,6 +383,116 @@
         "kind": "grep",
         "path": "src-tauri/src/db.rs",
         "pattern": "parse::<f64>",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-full-version-migration-roadmap",
+      "say": "顶层《全版本存档迁移路线》按 5.0.0BE 实装校准：0.5.0 先做 5.0 原生编辑，0.6.0–0.8.0 留给真实 4.1.x→5.0.0BE 的迁移主线，旧的声明式扩展 / 存储同步 / 存档库顺延到 0.9.0–0.11.0",
+      "doc": "docs/plans/全版本存档迁移路线.md",
+      "anchor": "旧路线重排：0.5.0 先给 5.0 原生编辑，迁移主线占 0.6.0–0.8.0",
+      "probe": {
+        "kind": "doc-order",
+        "doc": "docs/plans/全版本存档迁移路线.md",
+        "anchors": [
+          "| **0.5.0** P0 |",
+          "| **0.6.0** M1 |",
+          "| **0.7.0** M2 |",
+          "| **0.8.0** M3 |",
+          "| **0.9.0** 暂定 |",
+          "| **0.10.0** 暂定 |",
+          "| **0.11.0** 暂定 |"
+        ]
+      }
+    },
+    {
+      "id": "plan-050-spt5-native-editor",
+      "say": "0.5.0 的 5.0.0BE 原生适配独立计划书已立：S0 只读取样 → S1 字段契约与能力表 → S2 只读底座与失败关闭 → S3 单点原生写全链 → S4 逐域扩展 → S5 收口；每轮结束在进展总账回填",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "0.5.0 的独立执行计划书与**唯一进展总账**",
+      "probe": {
+        "kind": "doc-order",
+        "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+        "anchors": [
+          "### S1 · 契约、覆盖表与版本识别规则（仍不改档）",
+          "### S2 · 只读底座与失败关闭（第一批生产代码）",
+          "### S3 · 第一条原生写入纵切（单点）",
+          "### S4 · 物品仓库原生写与逐域扩展",
+          "### S5 · 0.5.0 候选收口与发布前检查",
+          "## 八、每轮工作结束的回填格式",
+          "## 九、进展总账"
+        ]
+      }
+    },
+    {
+      "id": "plan-050-s3-closed-e3-game-verified",
+      "say": "0.5.0 S3 已收口：医疗包剩余耐久的单标量写仅作为隔离副本实验能力，编辑器隔离链与目标 5.0.0BE 服务端/客户端真实加载、保存、再读回环均已取得证据",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "**状态：已收口。** E2 在隔离副本完成写入、复验与逐字节撤回；E3 随后在隔离副本上用真实目标 5.0.0BE 服务端/客户端走通原始状态加载保存→编辑器写入→重启加载修改档→正常退出保存→编辑器再读保持。",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_write.rs",
+        "pattern": "native_write:value_out_of_range",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-stash-swap-editor-verified",
+      "say": "0.5.0 S4 进行中：仓库等占地普通物品换位已取得编辑器隔离链证据，目标游戏回环、阶段收口与发布均未完成",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "同角色、同固定占地、未旋转无子件的保守白名单两件普通物品",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_stash.rs",
+        "pattern": "native_stash:footprint_mismatch",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-stack-count-editor-verified",
+      "say": "0.5.0 S4 原地修改已有仓库堆叠数量已实装并通过编辑器隔离链与目标 5.0.0BE 隔离副本 E4；范围仍限保守白名单与有效上限，不等同完整仓库可写或已发布",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "有效上限取模板上限与 1,000,000 的较小者",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_stack.rs",
+        "pattern": "const COUNT_CAP: i64 = 1_000_000;",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-stack-target-save-verified",
+      "say": "0.5.0 S4 堆叠数量的目标实机结果已回填：隔离副本中真实 5.0.0BE 客户端显示 Dollars 1234，正常保存退出后盘上仍为 1234，且结论不外推其他字段",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "真实客户端进入 PvE、角色界面右上货币显示 `$1 234`",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_stack.rs",
+        "pattern": "undo_available: bool",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-single-move-editor-only-verified",
+      "say": "0.5.0 S4 单件固定占地移动已过真实保存隔离副本的编辑器链：保守空位模型拒绝相邻占用位置，合法空位写入仅改坐标并可逐字节撤回；尚未做目标游戏回环，不等同整仓可写或已发布",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "列表显示 67 源",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_move.rs",
+        "pattern": "native_move:target_occupied",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-native-warehouse-readonly-delivered",
+      "say": "0.5.0 S4 原生仓库只读视图 /stash 已交付并真窗口复验：只展示投影、不提供编辑或写命令，Scav 空缺仓库诚实说明，不扩大任何写能力边界",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "原生仓库只读视图落地：/stash 只投影并展示同角色仓库根物品，不提供位置、数量或耐久编辑。",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_warehouse.rs",
+        "pattern": "pub async fn native_warehouse_view",
         "expect": "present"
       }
     }
