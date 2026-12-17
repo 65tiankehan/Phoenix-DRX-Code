@@ -798,7 +798,7 @@
     },
     {
       "id": "plan-050-s4-split-ui-ipc-wired",
-      "say": "0.5.0 S4 拆叠已接 TypeScript IPC 封装、错误解析并接入最小实验卡片，编辑器与目标实机验收仍待集中进行",
+      "say": "0.5.0 S4 拆叠已接 TypeScript IPC 封装、错误解析并接入最小实验卡片，并在 E8 完成隔离编辑器与目标 5.0.0BE 单样本回环验收",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
       "anchor": "新增 TypeScript IPC 封装、纯状态机、无 DOM 控制器与首页原生实验区最小拆叠卡片",
       "probe": {
@@ -817,6 +817,30 @@
         "kind": "grep",
         "path": "tests/native-split-card.test.ts",
         "pattern": "NativeSplitCardController|splitCandidatesLastWins|迟到真实计划",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-e8-editor-roundtrip",
+      "say": "0.5.0 S4 E8 在隔离编辑器对固定 1×1 M855 完成真实两轮拆叠：预览不写盘，首次拆 17 后来源 43、撤回回 60，再拆 11 后来源 49/新叠 11；最终账本 APPLIED 且两份排他备份均等于写前档",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "隔离编辑器 E8 中预览只读不改变原档字节（写前 SHA-256 `bf252996…`，151,460 B，无备份、无新账本）",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/components/PhxNativeSplit.svelte",
+        "pattern": "function applyConfirmed|function undoConfirmed|confirmApply\\(true\\)|confirmUndo\\(true\\)",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-e8-target-restart",
+      "say": "0.5.0 S4 E8 隔离目标 SPT 5.0.0BE 真实加载拆叠后的 UNHEARD/PvE，仓库悬停显示 M855 来源 49、第 11 行第 1 列新叠 11；两次正常退出并重启后仍保持，仅证该隔离单样本",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "库存网格与逐个悬停提示显示 `5.56x45毫米 M855` 来源 49，第 11 行第 1 列新叠 11。",
+      "probe": {
+        "kind": "grep",
+        "path": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+        "pattern": "Game exited with code 0x00000000 after 00:06:01|Game exited with code 0x00000000 after 00:03:15",
         "expect": "present"
       }
     }
