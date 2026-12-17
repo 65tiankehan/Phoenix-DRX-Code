@@ -717,7 +717,7 @@ export const phxNativeSplit = {
     })
 }
 
-// —— 原生 SPT 5.0 单件固定占地移动：只改已证固定占地的普通单件的 location.x/y ——
+// —— 原生 SPT 5.0 整叠固定占地迁移：只改已证固定占地的普通整叠或叠内单件的 location.x/y ——
 // 字段名逐个对照 src-tauri/src/native_move.rs 的 #[serde(rename_all = "camelCase")] 输出。
 export interface PhxNativeMoveCandidate {
   role: string
@@ -728,6 +728,8 @@ export interface PhxNativeMoveCandidate {
   height: number
   x: number
   y: number
+  /** 整叠原样迁移的件数；只读展示，不是可编辑的新数量 */
+  stackCount: number
 }
 
 export interface PhxNativeMoveInventory {
@@ -750,6 +752,7 @@ export interface PhxNativeMovePreview {
   fromY: number
   toX: number
   toY: number
+  stackCount: number
   field: string
   beforeSha256: string
   afterSha256: string
@@ -770,7 +773,7 @@ export interface PhxNativeMoveUndoResult {
 }
 
 export const phxNativeMove = {
-  /** 列出仓库根下可证明固定占地的单件普通物品；纯只读，不写盘 */
+  /** 列出仓库根下可证明固定占地的普通整叠（含叠内单件）；纯只读，不写盘 */
   list: (id: string): Promise<PhxNativeMoveInventory> => invoke('native_move_list', { id }),
   /** 只在内存中校验目标位置并返回前后校验码；不写盘 */
   preview: (id: string, role: string, itemId: string, toX: number, toY: number): Promise<PhxNativeMovePreview> =>

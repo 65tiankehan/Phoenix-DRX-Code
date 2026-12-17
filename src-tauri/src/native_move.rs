@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 pub const FIELD: &str = "location.x/y";
+/// 规则带版本号：v2 在原单件移动上开放整叠原样移动，便于夹具和审计区分历史单件契约。
+pub const RULE: &str = "fixed_footprint_upright_top_level_whole_stack_to_proven_empty_v2";
 const JOURNAL_PREFIX: &str = "native-move-journal-";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -35,6 +37,8 @@ pub struct MoveSource {
     pub height: i64,
     pub x: i64,
     pub y: i64,
+    /// 整叠原样迁移的件数；只读展示，补丁不改这个数。
+    pub stack_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -61,6 +65,7 @@ pub struct MovePreview {
     pub from_y: i64,
     pub to_x: i64,
     pub to_y: i64,
+    pub stack_count: i64,
     pub field: String,
     pub before_sha256: String,
     pub after_sha256: String,
@@ -307,11 +312,9 @@ fn blocker_envelope(
     Some((side, side))
 }
 
-/// 候选必须仍是 native_stash 所收的普通叶物品，并再收紧成固定占地的单个物品。
-fn single_fixed(found: &native_stash::Found, items: &Map<String, Value>) -> bool {
-    if found.stack_count != 1 {
-        return false;
-    }
+/// 候选须是 native_stash 所收的普通仓库根叠，并再收紧为模板固定、直立、无额外占地的整叠。
+/// v2 把原来的单件来源扩为整叠：数量只参与合法性核验，后续补丁不写数量或 `upd`。
+fn whole_fixed_stack(found: &native_stash::Found, items: &Map<String, Value>) -> bool {
     let Some(props) = items
         .get(&found.template_id)
         .and_then(|tpl| tpl.get("_props"))
@@ -319,7 +322,16 @@ fn single_fixed(found: &native_stash::Found, items: &Map<String, Value>) -> bool
     else {
         return false;
     };
-    props.get("StackMaxSize").and_then(Value::as_i64) == Some(1)
+    // 与 native_stash 的缺省一致：没有 StackMaxSize 视为 1；显式值必须为正整数。
+    let Some(max_count) = props
+        .get("StackMaxSize")
+        .map(|value| value.as_i64().filter(|n| *n > 0))
+        .unwrap_or(Some(1))
+    else {
+        return false;
+    };
+    found.stack_count > 0
+        && found.stack_count <= max_count
         && fixed_footprint(props).is_some()
         && flag_absent_or_false(props, "QuestItem")
         && flag_absent_or_false(props, "UnlimitedCount")
@@ -333,7 +345,7 @@ fn resolve_candidate(
     item_id: &str,
 ) -> Result<native_stash::Found, String> {
     let found = native_stash::resolve(board, items, locale, item_id).map_err(stash_error)?;
-    if !single_fixed(&found, items) {
+    if !whole_fixed_stack(&found, items) {
         return Err("native_move:unsupported_item".to_string());
     }
     Ok(found)
@@ -451,7 +463,7 @@ fn inventory_loaded(
             let Ok(found) = native_stash::resolve(&b, &items, &locale, id) else {
                 continue;
             };
-            if !single_fixed(&found, &items) {
+            if !whole_fixed_stack(&found, &items) {
                 continue;
             }
             candidates.push(MoveSource {
@@ -463,13 +475,14 @@ fn inventory_loaded(
                 height: found.height,
                 x: found.x,
                 y: found.y,
+                stack_count: found.stack_count,
             });
         }
     }
     Ok(MoveInventory {
         profile_sha256: crate::native_write::sha256_hex(raw),
         field: FIELD.to_string(),
-        rule: "single_fixed_footprint_upright_top_level_to_proven_empty_v1".to_string(),
+        rule: RULE.to_string(),
         candidates,
         // 纯内存清单不知道应用数据目录；Tauri list 命令在锁内按目标槽实算覆盖。
         undo_available: false,
@@ -614,6 +627,7 @@ fn prepare(
             from_y: found.y,
             to_x,
             to_y,
+            stack_count: found.stack_count,
             field: FIELD.to_string(),
             before_sha256: crate::native_write::sha256_hex(raw),
             after_sha256: crate::native_write::sha256_hex(&patched),
@@ -1121,19 +1135,16 @@ mod tests {
     }
 
     #[test]
-    fn list_returns_only_single_fixed_top_level_sources_and_skips_scav_null() {
+    fn list_returns_only_fixed_top_level_whole_stacks_and_skips_scav_null() {
         let root = scratch("list");
         let db = make_db(&root);
         let raw = raw_profile("");
         let inv = inspect_inventory(&db, &raw, "en").unwrap();
         assert_eq!(inv.field, FIELD);
         assert_eq!(inv.profile_sha256, rc(&raw));
-        assert_eq!(
-            inv.rule,
-            "single_fixed_footprint_upright_top_level_to_proven_empty_v1"
-        );
+        assert_eq!(inv.rule, RULE);
         let ids: Vec<_> = inv.candidates.iter().map(|c| c.item_id.as_str()).collect();
-        assert_eq!(ids, vec!["move1", "wide1"]);
+        assert_eq!(ids, vec!["move1", "wide1", "stack1"]);
         assert_eq!(
             (
                 &inv.candidates[0].role,
@@ -1147,11 +1158,18 @@ mod tests {
             (&"pmc".to_string(), "B_TPL", "Test ration", 1, 2, 1, 2)
         );
         assert_eq!((inv.candidates[1].width, inv.candidates[1].height), (2, 2));
-        // 非白名单固定阻挡物可证明占地，但不是可搬源；可叠加模板即使只放一件也不是单件源。
-        assert!(inv
-            .candidates
-            .iter()
-            .all(|c| c.item_id != "plain2" && c.item_id != "stack1"));
+        assert_eq!(
+            (
+                inv.candidates[2].template_id.as_str(),
+                inv.candidates[2].width,
+                inv.candidates[2].height,
+                inv.candidates[2].x,
+                inv.candidates[2].y
+            ),
+            ("A_TPL", 1, 2, 6, 0)
+        );
+        // 非白名单固定阻挡物可证明占地，但不是可搬源；合法多件叠已按整叠列入。
+        assert!(inv.candidates.iter().all(|c| c.item_id != "plain2"));
         let json = serde_json::to_value(&inv).unwrap();
         for key in [
             "profileSha256",
@@ -1193,7 +1211,12 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            vec![("pmc", "move1"), ("pmc", "wide1"), ("scav", "s1")]
+            vec![
+                ("pmc", "move1"),
+                ("pmc", "wide1"),
+                ("pmc", "stack1"),
+                ("scav", "s1")
+            ]
         );
         let malformed = base.replace("\"stash\": \"st1\"", "\"stash\": 123");
         assert_eq!(
@@ -1207,7 +1230,7 @@ mod tests {
                 .unwrap()
                 .candidates
                 .len(),
-            2
+            3
         );
         assert_eq!(
             preview(&sized_blocker, &db, "move1", 8, 8).unwrap_err(),
@@ -1218,7 +1241,7 @@ mod tests {
                 .unwrap()
                 .candidates
                 .len(),
-            2
+            3
         );
         let _ = fs::remove_dir_all(root);
     }
@@ -1389,7 +1412,7 @@ mod tests {
     }
 
     #[test]
-    fn whitelist_single_item_contract_rejects_nonfixed_or_non_single_sources() {
+    fn whitelist_contract_rejects_uncertain_sources_and_admits_valid_stacks() {
         let root = scratch("candidate-rules");
         let db = make_db(&root);
         let extra = ",\n      {\"_id\":\"stack_single\",\"_tpl\":\"A_TPL\",\"parentId\":\"st1\",\"slotId\":\"hideout\",\"location\":{\"x\":8,\"y\":8,\"r\":0},\"upd\":{\"StackObjectsCount\":1}},\
@@ -1405,7 +1428,8 @@ mod tests {
                      \n      {\"_id\":\"no_tpl\",\"parentId\":\"st1\",\"slotId\":\"hideout\",\"location\":{\"x\":9,\"y\":8,\"r\":0}}";
         let raw = raw_profile(extra);
         for (id, expected) in [
-            ("stack_single", "native_move:unsupported_item"),
+            // v2 接受合法叠源；本组合档里的另一件超上限叠使占用整体不可证，仍不写。
+            ("stack_single", "native_move:occupancy_unproven"),
             ("overfull", "native_move:unsupported_item"),
             ("fold", "native_move:unsupported_item"),
             ("box", "native_move:unsupported_item"),
@@ -1429,7 +1453,7 @@ mod tests {
             preview(&raw, &db, &too_long, 2, 0).unwrap_err(),
             "native_move:item_id_invalid"
         );
-        // 单独验证模板 MaxStackSize>1、实际仅1时也不能作为固定单件源。
+        // 可叠模板里的合法单件也按整叠处理；不会因为它暂时只有一件而漏掉。
         let stack_one = raw_profile(",\n      {\"_id\":\"stack_single\",\"_tpl\":\"A_TPL\",\"parentId\":\"st1\",\"slotId\":\"hideout\",\"location\":{\"x\":8,\"y\":8,\"r\":0},\"upd\":{\"StackObjectsCount\":1}}");
         let inv = inspect_inventory(&db, &stack_one, "en").unwrap();
         assert_eq!(
@@ -1437,12 +1461,11 @@ mod tests {
                 .iter()
                 .map(|c| c.item_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["move1", "wide1"]
+            vec!["move1", "wide1", "stack1", "stack_single"]
         );
-        assert_eq!(
-            preview(&stack_one, &db, "stack_single", 2, 0).unwrap_err(),
-            "native_move:unsupported_item"
-        );
+        let p = preview(&stack_one, &db, "stack_single", 2, 0).unwrap();
+        assert_eq!((p.from_x, p.from_y, p.to_x, p.to_y), (8, 8, 2, 0));
+        assert_eq!(p.stack_count, 1);
         // 合法但非白名单的固定叶仍可作为阻挡物；目标不得覆盖它。
         let plain_extra = raw_profile(",\n      {\"_id\":\"pad\",\"_tpl\":\"PLAIN_TPL\",\"parentId\":\"st1\",\"slotId\":\"hideout\",\"location\":{\"x\":8,\"y\":8,\"r\":0}}");
         assert_eq!(
@@ -1453,6 +1476,249 @@ mod tests {
             preview(&plain_extra, &db, "move1", 8, 8).unwrap_err(),
             "native_move:target_occupied"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn whole_stack_v2_moves_only_location_and_preserves_quantity_across_apply_and_undo() {
+        let root = scratch("whole-stack-v2");
+        let db = make_db(&root);
+        let raw = raw_profile("");
+        let raw_hash = rc(&raw);
+        let target = root.join("work/profile.json");
+        let data = root.join("appdata");
+        write(&target, &raw);
+
+        let inv = inspect_inventory(&db, &raw, "en").unwrap();
+        let listed = inv
+            .candidates
+            .iter()
+            .find(|c| c.item_id == "stack1")
+            .expect("legal multi-unit stack must be listed");
+        assert_eq!(
+            (
+                listed.template_id.as_str(),
+                listed.width,
+                listed.height,
+                listed.x,
+                listed.y,
+                listed.stack_count
+            ),
+            ("A_TPL", 1, 2, 6, 0, 3)
+        );
+
+        // 预览只在内存计算，目标与既有备份都保持原样。
+        let p = preview(&raw, &db, "stack1", 4, 0).unwrap();
+        assert_eq!((p.from_x, p.from_y, p.to_x, p.to_y), (6, 0, 4, 0));
+        assert_eq!((p.width, p.height), (1, 2));
+        assert_eq!(p.stack_count, 3);
+        assert_eq!(p.item_id, "stack1");
+        assert_eq!(p.template_id, "A_TPL");
+        assert_eq!(p.item_name, "Test bandage");
+        assert_eq!(p.field, FIELD);
+        assert_eq!(p.before_sha256, raw_hash);
+        assert_eq!(fs::read(&target).unwrap(), raw);
+        assert!(!root.join("appdata").exists());
+
+        // 整树比对：除源记录的 location.x/y 外，id、模板、parent/slot、堆叠数量、
+        // 转义、未知域与其他所有记录逐值不变；不写 upd，也不新增/删除记录。
+        let value = crate::native_write::decode_profile(&raw).unwrap();
+        let prepared = prepare(&raw, &value, &db, "pmc", "stack1", 4, 0).unwrap();
+        assert_eq!(prepared.preview, p);
+        let mut expected = value.clone();
+        let items = expected
+            .pointer_mut("/characters/pmc/Inventory/items")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+        let source = items
+            .iter_mut()
+            .find(|it| it.get("_id").and_then(Value::as_str) == Some("stack1"))
+            .unwrap();
+        let upd_before = source.get("upd").cloned().unwrap();
+        source["location"]["x"] = Value::from(4);
+        source["location"]["y"] = Value::from(0);
+        let after = crate::native_write::decode_profile(&prepared.patched).unwrap();
+        assert_eq!(after, expected);
+        let moved = after["characters"]["pmc"]["Inventory"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|it| it["_id"] == "stack1")
+            .unwrap();
+        assert_eq!(moved["upd"], upd_before);
+        assert_eq!(moved["upd"]["StackObjectsCount"], 3);
+        assert_eq!(
+            after["characters"]["pmc"]["Inventory"]["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            value["characters"]["pmc"]["Inventory"]["items"]
+                .as_array()
+                .unwrap()
+                .len()
+        );
+        assert_eq!(
+            prepared
+                .patched
+                .iter()
+                .zip(&raw)
+                .filter(|(a, b)| a != b)
+                .count(),
+            1,
+            "only the x token digit changes in this fixture"
+        );
+
+        let applied =
+            apply_at(&target, &db, &data, "pmc", "stack1", 4, 0, &p.before_sha256).unwrap();
+        assert_eq!(applied.preview, p);
+        assert_eq!(applied.preview.after_sha256, rc(&prepared.patched));
+        assert_eq!(fs::read(&target).unwrap(), prepared.patched);
+        let backup = PathBuf::from(&applied.backup_path);
+        assert_eq!(fs::read(&backup).unwrap(), raw);
+        assert!(journal_path(&data, &target).is_file());
+        let mounted = crate::native_write::decode_profile(&fs::read(&target).unwrap()).unwrap();
+        let moved = mounted["characters"]["pmc"]["Inventory"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|it| it["_id"] == "stack1")
+            .unwrap();
+        assert_eq!(
+            (mounted["characters"]["pmc"]["Inventory"]["items"]
+                .as_array()
+                .unwrap()
+                .len()),
+            5
+        );
+        assert_eq!(moved["location"], serde_json::json!({"x":4,"y":0,"r":0}));
+        assert_eq!(moved["upd"], upd_before);
+
+        let undone = undo_at(&target, &data).unwrap();
+        assert_eq!(
+            (
+                undone.role.as_str(),
+                undone.item_id.as_str(),
+                undone.field.as_str(),
+                undone.restored_x,
+                undone.restored_y
+            ),
+            ("pmc", "stack1", FIELD, 6, 0)
+        );
+        assert_eq!(undone.profile_sha256, raw_hash);
+        assert_eq!(fs::read(&target).unwrap(), raw);
+        assert_eq!(fs::read(&backup).unwrap(), raw);
+        assert!(!journal_path(&data, &target).exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn whole_stack_v2_contract_rejects_bad_counts_and_uncertain_templates() {
+        let root = scratch("whole-stack-v2-reject");
+        let db = make_db(&root);
+        let entry = |id: &str, tpl: &str, upd: &str, loc: &str| {
+            format!(
+                ",\n      {{\"_id\":\"{id}\",\"_tpl\":\"{tpl}\",\"parentId\":\"st1\",\"slotId\":\"hideout\",\"location\":{loc}{upd}}}"
+            )
+        };
+        // 合法源（数量 3/3）本身可搬；非法数量、非整数、超上限、非可叠模板仍拒绝。
+        let raw = raw_profile(&format!(
+            "{}\n{}",
+            entry(
+                "good_stack",
+                "A_TPL",
+                ",\"upd\":{\"StackObjectsCount\":3,\"SpawnedInSession\":true}",
+                "{\"x\":8,\"y\":8,\"r\":0}"
+            ),
+            entry(
+                "bad_zero",
+                "A_TPL",
+                ",\"upd\":{\"StackObjectsCount\":0}",
+                "{\"x\":9,\"y\":8,\"r\":0}"
+            )
+        ));
+        // 任一非法库存成员使整张库存的占用/资格不可证；先验证合法环境下正例。
+        assert_eq!(
+            preview(&raw, &db, "good_stack", 4, 0).unwrap_err(),
+            "native_move:occupancy_unproven"
+        );
+        let good_only = raw_profile(&entry(
+            "good_stack",
+            "A_TPL",
+            ",\"upd\":{\"StackObjectsCount\":3,\"SpawnedInSession\":true}",
+            "{\"x\":8,\"y\":8,\"r\":0}",
+        ));
+        let prepared = prepare(
+            &good_only,
+            &crate::native_write::decode_profile(&good_only).unwrap(),
+            &db,
+            "pmc",
+            "good_stack",
+            4,
+            0,
+        )
+        .unwrap();
+        let after = crate::native_write::decode_profile(&prepared.patched).unwrap();
+        let moved = after["characters"]["pmc"]["Inventory"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|it| it["_id"] == "good_stack")
+            .unwrap();
+        assert_eq!(moved["location"], serde_json::json!({"x":4,"y":0,"r":0}));
+        assert_eq!(
+            moved["upd"],
+            serde_json::json!({"StackObjectsCount":3,"SpawnedInSession":true})
+        );
+        assert_eq!(
+            preview(&good_only, &db, "good_stack", 0, 0).unwrap_err(),
+            "native_move:target_occupied"
+        );
+        assert_eq!(
+            preview(&good_only, &db, "good_stack", 8, 7).unwrap_err(),
+            "native_move:target_overlaps_source"
+        );
+        for (id, upd) in [
+            ("zero", ",\"upd\":{\"StackObjectsCount\":0}"),
+            ("negative", ",\"upd\":{\"StackObjectsCount\":-1}"),
+            ("overflow", ",\"upd\":{\"StackObjectsCount\":4}"),
+            ("string_count", ",\"upd\":{\"StackObjectsCount\":\"3\"}"),
+            ("fraction", ",\"upd\":{\"StackObjectsCount\":3.0}"),
+            (
+                "unknown_upd",
+                ",\"upd\":{\"StackObjectsCount\":2,\"Extra\":1}",
+            ),
+            (
+                "sis_string",
+                ",\"upd\":{\"StackObjectsCount\":2,\"SpawnedInSession\":\"false\"}",
+            ),
+        ] {
+            let one = raw_profile(&entry(id, "A_TPL", upd, "{\"x\":8,\"y\":8,\"r\":0}"));
+            assert_eq!(
+                preview(&one, &db, id, 4, 0).unwrap_err(),
+                "native_move:unsupported_item",
+                "{id}"
+            );
+        }
+        for (id, tpl) in [
+            ("fold", "FOLD_TPL"),
+            ("container", "CONTAINER_TPL"),
+            ("gun", "GUN_TPL"),
+            ("plain", "PLAIN_TPL"),
+            ("bad_extra", "BAD_EXTRA_TPL"),
+        ] {
+            let one = raw_profile(&entry(
+                id,
+                tpl,
+                ",\"upd\":{\"StackObjectsCount\":2}",
+                "{\"x\":8,\"y\":8,\"r\":0}",
+            ));
+            assert_eq!(
+                preview(&one, &db, id, 4, 0).unwrap_err(),
+                "native_move:unsupported_item",
+                "{id}"
+            );
+        }
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1473,7 +1739,7 @@ mod tests {
         ] {
             assert_eq!(
                 inspect_inventory(&db, &raw, "en").unwrap().candidates.len(),
-                2
+                3
             );
         }
         let plain_single = at(
@@ -1485,7 +1751,7 @@ mod tests {
                 .unwrap()
                 .candidates
                 .len(),
-            3
+            4
         );
         for raw in [
             at("FOLD_TPL", ""),
@@ -1508,7 +1774,7 @@ mod tests {
             ));
             assert_eq!(
                 inspect_inventory(&db, &raw, "en").unwrap().candidates.len(),
-                2
+                3
             );
             assert_eq!(
                 preview(&raw, &db, "move1", 8, 8).unwrap_err(),
@@ -1526,7 +1792,7 @@ mod tests {
                 .unwrap()
                 .candidates
                 .len(),
-            2
+            3
         );
         assert_eq!(
             preview(&nested, &db, "move1", 9, 10).unwrap_err(),

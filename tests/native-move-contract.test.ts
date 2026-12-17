@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 /**
- * 原生单件固定占地移动的前端契约守卫（纯静态，不挂载组件、不调用 Tauri）。
+ * 原生整叠固定占地移动的前端契约守卫（纯静态，不挂载组件、不调用 Tauri）。
  * 精确字节事务与游戏外验证边界由 Rust 单测及发布门禁负责；这里锁住界面不绕过它们。
  */
-describe('原生单件固定占地移动：独立实验卡只提交可核验的预览', () => {
+describe('原生整叠固定占地移动：独立实验卡只提交可核验的预览', () => {
   const component = readFileSync('src/lib/components/PhxNativeMove.svelte', 'utf8')
   // 顶部集成旁注不是可执行代码；避免旁注里的接口签名让下面断言误通过。
   const code = component.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -103,10 +103,14 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
     expect(code).toContain('confirmText={t(\'native.move.confirmApply\')}')
     expect(code).toContain('danger')
     expect(code).toContain("t('native.write.testBadge')")
-    expect(component).toContain('native.move.confirmBody: 将把「{name}」从（{fromX}, {fromY}）移到（{toX}, {toY}），模板固定占地 {width} × {height}。只改该物品的 location.x/y 两个整数坐标，不改占地、旋转、堆叠数量、内容或其他物品。')
-    expect(component).toContain('已在隔离副本通过 SPT 5.0.0 服务端与客户端加载、界面核对、正常退出保存和重读验证；原正式真实档仍只读')
-    expect(component).toContain('native.move.note: 只移动同一角色仓库根内一件未旋转、无子件且模板固定占地的普通单件物品')
+    expect(component).toContain('native.move.confirmBody: 将把「{name}」的整叠 {count} 件从（{fromX}, {fromY}）移到（{toX}, {toY}），模板固定占地 {width} × {height}。只改该叠的 location.x/y 两个整数坐标，不改物品编号、占地、旋转、堆叠数量、内容或其他物品。写入前自动备份原档，写入后重新读取核对。')
+    expect(component).toContain('本版整叠迁移目前只通过隔离函数测试，尚未经过目标游戏实机验收；原正式真实档仍只读，请只在隔离副本上试用。')
+    expect(component).toContain('native.move.note: 只移动同一角色仓库根内一叠未旋转、无子件且模板固定占地的普通整叠（也可只有一件），整叠原样迁移。')
+    expect(code).toContain('count: preview.stackCount')
+    expect(code).toContain('count: c.stackCount')
+    expect(code).not.toContain('c.stackCount === 1')
     expect(rust).toContain('pub const FIELD: &str = "location.x/y";')
+    expect(rust).toContain('pub const RULE: &str = "fixed_footprint_upright_top_level_whole_stack_to_proven_empty_v2";')
   })
 
   it('危险错误优先且不谎称回滚成功；写入/撤回失败后不会偷偷沿用旧预览或撤回资格', () => {
@@ -168,7 +172,7 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
     expect(code).not.toContain('<style global')
   })
 
-  it('组件使用的全部 native.move 键与集成旁注的文案清单一一对应（待主代理补九语）', () => {
+  it('组件使用的全部 native.move 键与已同步九语的集成旁注清单一一对应', () => {
     const expected = [
       'title', 'note', 'loading', 'loadFailed', 'retry', 'empty', 'pickSource', 'picked', 'sourceAt',
       'targetTitle', 'targetHint', 'targetX', 'targetY', 'targetXLabel', 'targetYLabel', 'nearTitle',

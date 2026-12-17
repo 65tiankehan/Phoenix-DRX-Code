@@ -843,6 +843,42 @@
         "pattern": "Game exited with code 0x00000000 after 00:06:01|Game exited with code 0x00000000 after 00:03:15",
         "expect": "present"
       }
+    },
+    {
+      "id": "plan-050-s4-whole-stack-core-v2",
+      "say": "0.5.0 S4 整叠迁移 v2 的 Rust 规则/核心函数与 TS 契约已从单件扩为固定占地整叠并在合成夹具通过",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "`native_move::RULE` 升为 `fixed_footprint_upright_top_level_whole_stack_to_proven_empty_v2`",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_move.rs",
+        "pattern": "fixed_footprint_upright_top_level_whole_stack_to_proven_empty_v2",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-whole-stack-ui-v2",
+      "say": "0.5.0 S4 首页移动实验卡的确认/结果计数消费整叠 stackCount，九语文案与 v2 保持一致",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "`PhxNativeMove.svelte` 的标题、说明、确认文案、结果字段改用实际整叠数 `stackCount`",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/components/PhxNativeMove.svelte",
+        "pattern": "count: preview\\.stackCount|count: c\\.stackCount",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-whole-stack-v2-real-boundary",
+      "say": "0.5.0 S4 整叠迁移 v2 目前只过合成/核心/纯状态测试，尚未进行本版真实编辑器或目标 5.0.0BE 实机验收，旧 E5/E8 不冒充 v2",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "尚未进行本版真实编辑器与目标 5.0.0BE 实机验收",
+      "probe": {
+        "kind": "grep",
+        "path": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+        "pattern": "尚未进行本版真实编辑器与目标 5.0.0BE 实机验收",
+        "expect": "present"
+      }
     }
   ]
 }

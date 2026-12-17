@@ -1,19 +1,19 @@
 <script lang="ts">
   /**
-   * 原生单件固定占地移动：独立前端纵切（由主代理负责接入 ipc.ts、首页和九语词典）。
+   * 原生固定占地整叠迁移：同一组确认、备份、复验与撤回链路，v2 将来源从单件扩为整叠。
    *
    * 需要的 src/lib/ipc.ts 导出（字段逐一对应 native_move.rs 的 camelCase serde 输出）：
    *
    * export interface PhxNativeMoveCandidate {
    *   role: string; itemId: string; templateId: string; itemName: string
-   *   width: number; height: number; x: number; y: number
+   *   width: number; height: number; x: number; y: number; stackCount: number
    * }
    * export interface PhxNativeMoveInventory {
    *   profileSha256: string; field: string; rule: string; candidates: PhxNativeMoveCandidate[]
    * }
    * export interface PhxNativeMovePreview {
    *   role: string; itemId: string; templateId: string; itemName: string
-   *   width: number; height: number
+   *   width: number; height: number; stackCount: number
    *   fromX: number; fromY: number; toX: number; toY: number
    *   field: string; beforeSha256: string; afterSha256: string
    * }
@@ -36,18 +36,18 @@
    *     invoke('native_move_undo', { id })
    * }
    *
-   * 九语待补的 native.move 键（以下为 zh-CN 文案；另复用现有 native.write.testBadge/backupAt/previewTag/
+   * 已同步九语的 native.move 键（以下为 zh-CN 文案；另复用现有 native.write.testBadge/backupAt/previewTag/
    * notWritten/askApply/cancel、native.role.pmc/scav，不新增开关）：
    *
-   * native.move.title: 仓库单件固定占地移动（实验）
-   * native.move.note: 只移动同一角色仓库根内一件未旋转、无子件且模板固定占地的普通单件物品，只改它的位置坐标，不交换，不拆分或合并，不改数量、内容、旋转或占地。写入前自动备份原档，写入后重新读取核对。已在隔离副本通过 SPT 5.0.0 服务端与客户端加载、界面核对、正常退出保存和重读验证；原正式真实档仍只读，请只在隔离副本上试用。
-   * native.move.loading: 正在读取可移动的单件普通物品…
+   * native.move.title: 仓库整叠固定占地移动（实验）
+   * native.move.note: 只移动同一角色仓库根内一叠未旋转、无子件且模板固定占地的普通整叠（也可只有一件），整叠原样迁移。只改它的位置坐标，保留物品编号、叠内数量、内容、旋转和占地，不交换、不拆分、不合并。写入前自动备份原档，写入后重新读取核对。本版整叠迁移目前只通过隔离函数测试，尚未经过目标游戏实机验收；原正式真实档仍只读，请只在隔离副本上试用。
+   * native.move.loading: 正在读取可移动的固定占地整叠…
    * native.move.loadFailed: 读取可移动物品清单未成功。
    * native.move.retry: 重新读取
-   * native.move.empty: 当前角色仓库根下没有满足固定占地、单件、未旋转条件的普通物品。
+   * native.move.empty: 当前角色仓库根下没有满足固定占地、未旋转条件的普通整叠。
    * native.move.pickSource: 选作移动源
    * native.move.picked: 已选为移动源
-   * native.move.sourceAt: 当前位置（{x}, {y}）· 模板固定占地 {width} × {height}
+   * native.move.sourceAt: 当前位置（{x}, {y}）· 模板固定占地 {width} × {height} · 整叠 {count} 件
    * native.move.targetTitle: 目标位置
    * native.move.targetHint: 输入仓库根网格中目标左上角的 x、y 坐标。占地沿用模板固定尺寸且不旋转；下方邻位只是快捷坐标，是否越界、与源重叠或被阻挡物占用，最终以后端预览为准。
    * native.move.targetX: 目标 x
@@ -62,14 +62,14 @@
    * native.move.preview: 预览移动
    * native.move.planTitle: 待确认的移动计划
    * native.move.planMove: 「{name}」：（{fromX}, {fromY}） → （{toX}, {toY}）
-   * native.move.planSize: 模板固定占地 {width} × {height}，不旋转
+   * native.move.planSize: 模板固定占地 {width} × {height}，不旋转 · 整叠 {count} 件原样保留
    * native.move.fieldLabel: 唯一改动字段
    * native.move.beforeHash: 写入前内容校验值
    * native.move.afterHash: 写入后内容校验值
-   * native.move.confirmTitle: 确认移动这件物品的位置？
-   * native.move.confirmBody: 将把「{name}」从（{fromX}, {fromY}）移到（{toX}, {toY}），模板固定占地 {width} × {height}。只改该物品的 location.x/y 两个整数坐标，不改占地、旋转、堆叠数量、内容或其他物品。写入前自动备份原档，写入后重新读取核对。
+   * native.move.confirmTitle: 确认移动这一整叠的位置？
+   * native.move.confirmBody: 将把「{name}」的整叠 {count} 件从（{fromX}, {fromY}）移到（{toX}, {toY}），模板固定占地 {width} × {height}。只改该叠的 location.x/y 两个整数坐标，不改物品编号、占地、旋转、堆叠数量、内容或其他物品。写入前自动备份原档，写入后重新读取核对。
    * native.move.confirmApply: 确认移动
-   * native.move.applied: 已写入并重新读取核对成功：「{name}」（{fromX}, {fromY}） → （{toX}, {toY}）。
+   * native.move.applied: 已写入并重新读取核对成功：「{name}」整叠 {count} 件：（{fromX}, {fromY}） → （{toX}, {toY}）。
    * native.move.undone: 已撤回上次移动，重新读取核对成功；位置恢复为（{x}, {y}）。
    * native.move.undo: 撤回上次移动
    * native.move.undoTitle: 撤回上次移动？
@@ -88,7 +88,7 @@
    * native.move.err.occupancyUnproven: 仓库里还有无法证明运行时固定占地的物品，本次移动已停止。
    * native.move.err.rolledBack: 写入、复核或记录撤回点时没有完成，已按备份恢复并核对原档。请重新读取后再试。
    * native.move.err.writeFailed: 写入没有生效，原档内容与写入前一致。请重新读取后再试。
-   * native.move.err.unsupported: 当前物品或位置不满足条件：须为同一角色仓库根下的普通单件、未旋转、无子件且模板固定占地的物品。
+   * native.move.err.unsupported: 当前物品或位置不满足条件：须为同一角色仓库根下的普通整叠（可为叠内单件）、未旋转、无子件、模板固定占地且数量合法。
    * native.move.err.blocked: 这份存档或数据库没有通过版本识别，已停止写入。
    * native.move.err.backupFailed: 原档备份没有成功，本次没有写入。
    * native.move.err.busy: 另一个写入或撤回操作正在进行，请稍后再试。
@@ -143,8 +143,9 @@
           fromY: preview.fromY,
           toX: preview.toX,
           toY: preview.toY,
-          width: preview.width,
-          height: preview.height
+           width: preview.width,
+           height: preview.height,
+           count: preview.stackCount
         })
       : ''
   )
@@ -486,7 +487,8 @@
         fromX: applied.preview.fromX,
         fromY: applied.preview.fromY,
         toX: applied.preview.toX,
-        toY: applied.preview.toY
+        toY: applied.preview.toY,
+        count: applied.preview.stackCount
       })}</b>
       <span>{t('native.write.backupAt')}</span>
       <code>{applied.backupPath}</code>
@@ -534,7 +536,8 @@
                   x: c.x,
                   y: c.y,
                   width: c.width,
-                  height: c.height
+                  height: c.height,
+                  count: c.stackCount
                 })}</span>
                 <span class="item-id">{c.itemId}</span>
               </span>
@@ -628,7 +631,7 @@
           toX: preview.toX,
           toY: preview.toY
         })}</b>
-        <span>{t('native.move.planSize', { width: preview.width, height: preview.height })}</span>
+        <span>{t('native.move.planSize', { width: preview.width, height: preview.height, count: preview.stackCount })}</span>
       </div>
       <dl class="digest-list">
         <div class="digest-line">
