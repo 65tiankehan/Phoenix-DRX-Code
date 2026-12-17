@@ -35,6 +35,8 @@ pub mod native_merge_txn;
 mod native_merge_cmd;
 mod native_move;
 pub mod native_split;
+mod native_split_cmd;
+pub mod native_split_error;
 pub mod native_split_txn;
 mod native_stack;
 mod native_stash;
@@ -818,6 +820,10 @@ pub fn run() {
             native_merge_cmd::native_merge_preview,
             native_merge_cmd::native_merge_apply,
             native_merge_cmd::native_merge_undo,
+            native_split_cmd::native_split_status,
+            native_split_cmd::native_split_preview,
+            native_split_cmd::native_split_apply,
+            native_split_cmd::native_split_undo,
             char_load,
             char_options,
             char_save,

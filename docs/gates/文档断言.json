@@ -735,6 +735,78 @@
         "pattern": "pub fn inspect_ledger|fn sealed_recovery|DiskStatus::External|LedgerState::NeedsRecovery",
         "expect": "present"
       }
+    },
+    {
+      "id": "plan-050-s4-split-cmd-registration",
+      "say": "0.5.0 S4 拆叠命令适配已在 lib.rs 注册 status/preview/apply/undo 四个 Tauri 命令并通过编译注册检查",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "`lib.rs` 的 `generate_handler` 已注册 `native_split_status/preview/apply/undo` 四个 Tauri 命令",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/lib.rs",
+        "pattern": "native_split_cmd::native_split_status|native_split_cmd::native_split_preview|native_split_cmd::native_split_apply|native_split_cmd::native_split_undo",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-cmd-os-id-retry",
+      "say": "0.5.0 S4 拆叠预览由 OS 随机数生成 24 位小写 hex 新叠 ID，只对全档碰撞做有限重试，生成失败或其他计划拒绝立即返回",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "每次预览用 OS 随机生成 12 字节新 ID 并仅对全档碰撞最多重试 8 次",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split_cmd.rs",
+        "pattern": "getrandom::getrandom\\(&mut bytes\\)|fn plan_for_preview|Err\\(error\\) if error == \"native_split:new_id_collision\"|NEW_ID_ATTEMPTS: usize = 8",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-cmd-bound-preview",
+      "say": "0.5.0 S4 拆叠确认写先核对写前哈希、当前模板指纹与计划摘要，任何过期或操作 ID 重用均在备份和账本写入前拒绝",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "拆叠确认写先核对写前哈希、当前模板指纹与计划摘要，任一变化在备份或账本落盘前拒绝",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split_txn.rs",
+        "pattern": "pub fn apply_split_transaction_bound|native_split:stale_preview|native_split:template_changed|native_split:plan_mismatch|native_split_txn:operation_reused",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-cmd-structured-errors",
+      "say": "0.5.0 S4 拆叠命令返回 camelCase 结构化错误 code/disposition/stage/operationId/message/context，写阶段未知或歧义错误保守归 W3",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "拆叠命令统一返回 camelCase 结构化错误 `{code,disposition,stage,operationId,message,context}`，写阶段未知或歧义错误保守归 W3",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split_error.rs",
+        "pattern": "pub struct SplitError |pub struct SplitErrorContext|pub fn from_internal|Disposition::W3",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-cmd-ipc-contracts",
+      "say": "0.5.0 S4 拆叠命令用合成 IPC 契约夹具与定向测试守卫状态、预览、写入、撤回和结构化错误的精确字段及新 ID 分配重试",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "新增合成夹具 `ipc-contract.json` 以 JSON 键集合守卫 status/preview/apply/undo/error 的 camelCase 契约",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split_cmd.rs",
+        "pattern": "ipc-contract.json|status_json_contract_is_exact_camel_case|preview_apply_and_undo_json_contracts_use_camel_case|structured_error_json_contract_uses_contract_keys|generated_new_ids_are_lowercase_hex_and_distinct",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-cmd-no-frontend-yet",
+      "say": "0.5.0 S4 拆叠命令层已编译注册，但尚未接 TypeScript 封装、卡片或编辑器/目标实机验收",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "拆叠尚未接 TypeScript 封装、卡片或编辑器/目标实机验收",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/ipc.ts",
+        "pattern": "native_split_status|native_split_preview|native_split_apply|native_split_undo",
+        "expect": "absent"
+      }
     }
   ]
 }

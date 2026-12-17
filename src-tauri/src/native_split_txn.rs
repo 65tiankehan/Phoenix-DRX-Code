@@ -507,8 +507,37 @@ fn sealed_recovery(
     sealed
 }
 
+/// 命令层必须把用户已确认的预览三摘要原样交回；核心执行前绑定原档、模板和完整计划。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitApplyBinding<'a> {
+    pub before_sha256: &'a str,
+    pub template_fingerprint: &'a str,
+    pub plan_digest: &'a str,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn binding_matches_manifest(
+    binding: SplitApplyBinding<'_>,
+    manifest: &ManifestBody,
+    role: &str,
+    source_id: &str,
+    new_id: &str,
+    new_count: i64,
+) -> bool {
+    binding.before_sha256 == manifest.before_sha256
+        && binding.template_fingerprint == manifest.template_fingerprint
+        && binding.plan_digest == manifest.plan_digest
+        && manifest.role == role
+        && manifest.source_id == source_id
+        && manifest.new_id == new_id
+        && manifest.new_count == new_count
+}
+
 /// 在调用方独占写门内执行一次拆叠：排他备份 → 持久 COMMITTING → 原子替换 →
 /// 完整复验 → 持久 APPLIED。同一 `operation_id` 对已提交结果幂等重放。
+///
+/// 此入口保留给不经过预览的库内测试与维护调用；Tauri 命令必须使用
+/// `apply_split_transaction_bound`，防止模板或请求变化后按旧预览执行另一笔拆叠。
 pub fn apply_split_transaction(
     target: &Path,
     data_dir: &Path,
@@ -520,6 +549,62 @@ pub fn apply_split_transaction(
     operation_id: &str,
     now_ms: i64,
 ) -> Result<SplitApplyOutcome, String> {
+    apply_split_transaction_inner(
+        target,
+        data_dir,
+        db,
+        role,
+        source_id,
+        new_id,
+        new_count,
+        operation_id,
+        now_ms,
+        None,
+    )
+}
+
+/// 绑定预览执行拆叠：先核对写入前哈希、模板指纹、整份计划及请求字段，再进入备份与替换。
+/// 同一 `operation_id` 仅能重放原请求；改数量、换新 ID 或换预览后复用旧 ID 均被拒绝。
+#[allow(clippy::too_many_arguments)]
+pub fn apply_split_transaction_bound(
+    target: &Path,
+    data_dir: &Path,
+    db: &Path,
+    role: &str,
+    source_id: &str,
+    new_id: &str,
+    new_count: i64,
+    operation_id: &str,
+    now_ms: i64,
+    binding: SplitApplyBinding<'_>,
+) -> Result<SplitApplyOutcome, String> {
+    apply_split_transaction_inner(
+        target,
+        data_dir,
+        db,
+        role,
+        source_id,
+        new_id,
+        new_count,
+        operation_id,
+        now_ms,
+        Some(binding),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_split_transaction_inner(
+    target: &Path,
+    data_dir: &Path,
+    db: &Path,
+    role: &str,
+    source_id: &str,
+    new_id: &str,
+    new_count: i64,
+    operation_id: &str,
+    now_ms: i64,
+    binding: Option<SplitApplyBinding<'_>>,
+) -> Result<SplitApplyOutcome, String> {
     if !target.is_absolute() || !data_dir.is_absolute() || !db.is_absolute() {
         return Err(bad("absolute_paths_required"));
     }
@@ -529,17 +614,42 @@ pub fn apply_split_transaction(
             let LedgerState::Committed(manifest) = state else {
                 return Err(bad("ledger_state_inconsistent"));
             };
+            if let Some(binding) = binding {
+                if !binding_matches_manifest(
+                    binding,
+                    &manifest.body,
+                    role,
+                    source_id,
+                    new_id,
+                    new_count,
+                ) {
+                    return Err(bad("operation_reused"));
+                }
+            }
             return Ok(outcome(&manifest, true, false));
         }
         Ok(ApplyAction::Proceed) => {}
         Err(code) => return Err(bad(code)),
     }
     let raw = fs::read(target).map_err(|_| bad("profile_unreadable"))?;
+    let before_sha256 = crate::native_write::sha256_hex(&raw);
+    if let Some(binding) = binding {
+        if binding.before_sha256 != before_sha256 {
+            return Err(bad("stale_preview"));
+        }
+    }
     let prepared = prepare_split(db, &raw, role, source_id, new_id, new_count)?;
     let plan: SplitPlan = prepared.preview;
-    let before_sha256 = crate::native_write::sha256_hex(&raw);
     if plan.before_sha256 != before_sha256 {
         return Err(bad("plan_before_hash_mismatch"));
+    }
+    if let Some(binding) = binding {
+        if binding.template_fingerprint != plan.template_fingerprint {
+            return Err(bad("template_changed"));
+        }
+        if binding.plan_digest != plan.plan_digest {
+            return Err(bad("plan_mismatch"));
+        }
     }
     let backup = crate::native_write::backup_original_exclusive(data_dir, target, &raw)
         .map_err(|_| bad("backup_failed"))?;
@@ -1054,5 +1164,126 @@ mod tests {
         assert!(s.backups().is_empty());
         assert_eq!(read_ledger(&s.data, &s.target), LedgerRead::Missing);
         assert_eq!(s.apply("bad id").unwrap_err(), bad("operation_id_invalid"));
+    }
+
+    #[test]
+    fn bound_apply_rejects_stale_preview_template_change_and_plan_mismatch_before_any_write() {
+        let s = Scratch::new("binding");
+        let prepared = prepare_split(&s.db, &s.raw, "pmc", "ammo_source", NEW_ID, 20).unwrap();
+        let plan = prepared.preview;
+        let good = SplitApplyBinding {
+            before_sha256: &plan.before_sha256,
+            template_fingerprint: &plan.template_fingerprint,
+            plan_digest: &plan.plan_digest,
+        };
+        let bound = |count: i64, binding: SplitApplyBinding<'_>, db: &Path| {
+            apply_split_transaction_bound(
+                &s.target,
+                &s.data,
+                db,
+                "pmc",
+                "ammo_source",
+                NEW_ID,
+                count,
+                OP,
+                NOW,
+                binding,
+            )
+        };
+        let assert_untouched = || {
+            assert_eq!(fs::read(&s.target).unwrap(), s.raw);
+            assert!(s.backups().is_empty());
+            assert_eq!(read_ledger(&s.data, &s.target), LedgerRead::Missing);
+        };
+
+        // 原档已变化：在执行规划、备份和 COMMITTING 之前拒绝旧预览。
+        let zero = "0".repeat(64);
+        let stale = SplitApplyBinding {
+            before_sha256: &zero,
+            ..good
+        };
+        assert_eq!(bound(20, stale, &s.db).unwrap_err(), bad("stale_preview"));
+        assert_untouched();
+
+        // 原档未变，但模板的合法 StackMaxSize 由 80 改为 100：不得沿用旧计划。
+        let changed_db = s.root.join("changed-db");
+        let templates = changed_db.join("templates");
+        fs::create_dir_all(&templates).unwrap();
+        let fixture_items = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("native-split")
+            .join("db")
+            .join("templates")
+            .join("items.json");
+        let text = String::from_utf8(fs::read(fixture_items).unwrap()).unwrap();
+        let changed = text.replace("\"StackMaxSize\": 80", "\"StackMaxSize\": 100");
+        assert_ne!(text, changed);
+        fs::write(templates.join("items.json"), changed).unwrap();
+        let new_plan =
+            prepare_split(&changed_db, &s.raw, "pmc", "ammo_source", NEW_ID, 20).unwrap();
+        assert_ne!(
+            new_plan.preview.template_fingerprint,
+            plan.template_fingerprint
+        );
+        assert_eq!(new_plan.preview.max_count, 100);
+        assert_eq!(
+            bound(20, good, &changed_db).unwrap_err(),
+            bad("template_changed")
+        );
+        assert_untouched();
+
+        // 模板未变而请求数量不同：旧 planDigest 必须拒绝新计划。
+        assert_eq!(bound(25, good, &s.db).unwrap_err(), bad("plan_mismatch"));
+        assert_untouched();
+
+        let wrong_digest = SplitApplyBinding {
+            plan_digest: &zero,
+            ..good
+        };
+        assert_eq!(
+            bound(20, wrong_digest, &s.db).unwrap_err(),
+            bad("plan_mismatch")
+        );
+        assert_untouched();
+
+        let applied = bound(20, good, &s.db).unwrap();
+        assert!(!applied.already_applied);
+        assert_eq!(applied.after_sha256, prepared.after_sha256);
+        assert_eq!(fs::read(&s.target).unwrap(), prepared.patched);
+        let replay = bound(20, good, &s.db).unwrap();
+        assert!(replay.already_applied);
+        assert_eq!(replay.backup_path, applied.backup_path);
+        assert_eq!(s.backups().len(), 1);
+
+        // 已提交后同一操作 ID 仅重放原请求；换数量、换新叠 ID 或换摘要都拒绝。
+        assert_eq!(bound(21, good, &s.db).unwrap_err(), bad("operation_reused"));
+        assert_eq!(
+            bound(20, wrong_digest, &s.db).unwrap_err(),
+            bad("operation_reused")
+        );
+        let other_id = "dddddddddddddddddddddddd";
+        assert_eq!(
+            apply_split_transaction_bound(
+                &s.target,
+                &s.data,
+                &s.db,
+                "pmc",
+                "ammo_source",
+                other_id,
+                20,
+                OP,
+                NOW,
+                good,
+            )
+            .unwrap_err(),
+            bad("operation_reused")
+        );
+        assert_eq!(fs::read(&s.target).unwrap(), prepared.patched);
+        assert_eq!(s.backups().len(), 1);
+
+        s.undo(UNDO, Some(&applied.after_sha256)).unwrap();
+        assert_eq!(bound(20, good, &s.db).unwrap_err(), bad("operation_reused"));
+        assert_eq!(fs::read(&s.target).unwrap(), s.raw);
     }
 }
