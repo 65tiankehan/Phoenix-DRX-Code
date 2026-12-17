@@ -76,9 +76,7 @@ fn known_tpls(app: &AppHandle) -> Result<HashSet<String>, String> {
 /// 数据库已知任务 id 全集
 fn known_quests(app: &AppHandle) -> Result<HashSet<String>, String> {
     let db = database_dir(app).ok_or("未找到服务器数据库目录")?;
-    let path = std::path::Path::new(&db)
-        .join("templates")
-        .join("quests.json");
+    let path = std::path::Path::new(&db).join("templates").join("quests.json");
     let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let map: Map<String, Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     Ok(map.keys().cloned().collect())
@@ -94,11 +92,7 @@ fn modded_item_ids(inv_items: &[Value], known: &HashSet<String>) -> Vec<String> 
                 .map(|tpl| !known.contains(tpl))
                 .unwrap_or(false)
         })
-        .filter_map(|it| {
-            it.get("_id")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
+        .filter_map(|it| it.get("_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
         .collect()
 }
 
@@ -163,7 +157,6 @@ fn quests_of<'a>(root: &'a Value, who: &str) -> &'a [Value] {
 /// 扫描：返回四类计数 + 前 8 条样本（`tpl` / `qid` / 预设 id）
 #[tauri::command]
 pub async fn mods_scan(app: AppHandle) -> Result<ModCleanData, String> {
-    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let target = profile_target(&app)?;
         let known = known_tpls(&app)?;
@@ -195,11 +188,7 @@ pub async fn mods_scan(app: AppHandle) -> Result<ModCleanData, String> {
 
         let pmc_quests = modded_quest_ids(quests_of(&target.root, "pmc"), &known_q);
         let scav_quests = modded_quest_ids(quests_of(&target.root, "scav"), &known_q);
-        let quest_ids: Vec<String> = pmc_quests
-            .iter()
-            .chain(scav_quests.iter())
-            .cloned()
-            .collect();
+        let quest_ids: Vec<String> = pmc_quests.iter().chain(scav_quests.iter()).cloned().collect();
 
         let builds = target
             .root
@@ -208,11 +197,9 @@ pub async fn mods_scan(app: AppHandle) -> Result<ModCleanData, String> {
             .unwrap_or_default();
 
         for id in item_ids.iter().take(4) {
-            if let Some(it) = pmc_items
-                .iter()
-                .chain(scav_items.iter())
-                .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(id.as_str()))
-            {
+            if let Some(it) = pmc_items.iter().chain(scav_items.iter()).find(|it| {
+                it.get("_id").and_then(|v| v.as_str()) == Some(id.as_str())
+            }) {
                 let tpl = it.get("_tpl").and_then(|v| v.as_str()).unwrap_or("?");
                 samples.push(format!("{} · {}", tpl, id));
             }
@@ -245,7 +232,6 @@ pub async fn mods_scan(app: AppHandle) -> Result<ModCleanData, String> {
 /// 清理：四类全部移除，返回删除条数与备份路径
 #[tauri::command]
 pub async fn mods_clean(app: AppHandle) -> Result<ModCleanResult, String> {
-    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut target = profile_target(&app)?;
         let known = known_tpls(&app)?;
@@ -268,11 +254,10 @@ pub async fn mods_clean(app: AppHandle) -> Result<ModCleanResult, String> {
             .unwrap_or_default();
 
         // 3) 任务里 qid 缺失的条目
-        let quest_drop: HashSet<String> =
-            modded_quest_ids(quests_of(&target.root, "pmc"), &known_q)
-                .into_iter()
-                .chain(modded_quest_ids(quests_of(&target.root, "scav"), &known_q))
-                .collect();
+        let quest_drop: HashSet<String> = modded_quest_ids(quests_of(&target.root, "pmc"), &known_q)
+            .into_iter()
+            .chain(modded_quest_ids(quests_of(&target.root, "scav"), &known_q))
+            .collect();
 
         // 4) 含缺失物品的预设
         let build_drop: Vec<(String, String)> = target
@@ -291,11 +276,7 @@ pub async fn mods_clean(app: AppHandle) -> Result<ModCleanResult, String> {
         }
 
         // 落盘前先改内存里的 JSON（借用分离：先算完再改）
-        if let Some(chars) = target
-            .root
-            .get_mut("characters")
-            .and_then(|v| v.as_object_mut())
-        {
+        if let Some(chars) = target.root.get_mut("characters").and_then(|v| v.as_object_mut()) {
             for who in ["pmc", "scav"] {
                 if let Some(ch) = chars.get_mut(who).and_then(|v| v.as_object_mut()) {
                     if let Some(items) = ch
@@ -332,11 +313,7 @@ pub async fn mods_clean(app: AppHandle) -> Result<ModCleanResult, String> {
         }
 
         if !build_drop.is_empty() {
-            if let Some(ub) = target
-                .root
-                .get_mut("userbuilds")
-                .and_then(|v| v.as_object_mut())
-            {
+            if let Some(ub) = target.root.get_mut("userbuilds").and_then(|v| v.as_object_mut()) {
                 for (kind, id) in &build_drop {
                     if let Some(list) = ub.get_mut(kind).and_then(|v| v.as_array_mut()) {
                         list.retain(|b| b.get("_id").and_then(|v| v.as_str()) != Some(id.as_str()));

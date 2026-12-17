@@ -85,7 +85,6 @@ fn write_profile(app: &AppHandle, root: &Value) -> Result<Option<String>, String
 /// 读取：套装目录 + 已拥有 + 头型/语音候选与当前值
 #[tauri::command]
 pub async fn clothing_load(app: AppHandle) -> Result<ClothingData, String> {
-    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || clothing_load_sync(&app))
         .await
         .map_err(|e| e.to_string())?
@@ -109,10 +108,8 @@ fn clothing_load_sync(app: &AppHandle) -> Result<ClothingData, String> {
 
     let db = database_dir(app).ok_or("未找到服务器数据库目录")?;
     // 名字表：跟随游戏语言（Game.ini），en 兜底 —— 与 character / assistant 同一口径
-    let names: Map<String, Value> = crate::server::locale_names(app, Some(&root))
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+    let names: Map<String, Value> =
+        crate::server::locale_names(app, Some(&root)).as_object().cloned().unwrap_or_default();
 
     // 套装目录：traders/*/suits.json，按 suiteId 去重（后写跳过，对齐参考实现）
     let mut suits: Vec<PhxSuit> = Vec::new();
@@ -154,22 +151,11 @@ fn clothing_load_sync(app: &AppHandle) -> Result<ClothingData, String> {
         .to_string();
     let (heads, voices) = load_look_options(&db, &names, &side);
 
-    let cust = root
-        .pointer("/characters/pmc/Customization")
-        .cloned()
-        .unwrap_or(Value::Null);
+    let cust = root.pointer("/characters/pmc/Customization").cloned().unwrap_or(Value::Null);
     Ok(ClothingData {
         owned_count: owned.len(),
-        current_head: cust
-            .get("Head")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-        current_voice: cust
-            .get("Voice")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
+        current_head: cust.get("Head").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        current_voice: cust.get("Voice").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         suits,
         heads,
         voices,
@@ -261,7 +247,6 @@ pub async fn clothing_save(
     head: String,
     voice: String,
 ) -> Result<Option<String>, String> {
-    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut root = read_profile(&app)?;
         let mut unlocks = root
@@ -334,9 +319,6 @@ mod tests {
         let hn: Vec<&str> = heads.iter().map(|o| o.name.as_str()).collect();
         assert!(hn.contains(&"Taylor"), "heads={hn:?}");
         assert_eq!(heads.len(), 8, "heads={hn:?}");
-        assert!(
-            heads.iter().all(|o| !o.name.trim().is_empty()),
-            "heads 有空名项：{hn:?}"
-        );
+        assert!(heads.iter().all(|o| !o.name.trim().is_empty()), "heads 有空名项：{hn:?}");
     }
 }

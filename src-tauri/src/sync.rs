@@ -158,7 +158,11 @@ fn emit_done(app: &AppHandle, ok: bool, direction: &str) {
 // ---------------------------------------------------------------------------
 
 /// 单个 Gist 读取；404 返回 Ok(None)（远端已删，调用方清存 id）
-async fn get_gist(cli: &reqwest::Client, token: &str, id: &str) -> Result<Option<GhGist>, String> {
+async fn get_gist(
+    cli: &reqwest::Client,
+    token: &str,
+    id: &str,
+) -> Result<Option<GhGist>, String> {
     let url = format!("{GISTS_API}/{id}");
     let resp = cli
         .get(&url)
@@ -345,8 +349,7 @@ async fn push_inner(settings: SyncSettings) -> Result<(), String> {
         updated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         settings,
     };
-    let content =
-        serde_json::to_string(&payload).map_err(|e| format!("同步数据序列化失败：{e}"))?;
+    let content = serde_json::to_string(&payload).map_err(|e| format!("同步数据序列化失败：{e}"))?;
     let body = upsert_body(&content);
 
     let id = match gist_id_get()? {

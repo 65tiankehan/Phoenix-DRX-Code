@@ -284,10 +284,9 @@ pub fn load_char(app: &AppHandle, id: &str) -> Option<CharData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value = serde_json::from_str(
-        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
-    )
-    .ok()?;
+    let raw: Value =
+        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
+            .ok()?;
     let pmc = raw.pointer("/characters/pmc");
     let info = pmc.and_then(|p| p.get("Info"));
     Some(CharData {
@@ -310,10 +309,7 @@ pub fn load_char(app: &AppHandle, id: &str) -> Option<CharData> {
         game_version: raw
             .pointer("/spt/version")
             .and_then(|v| v.as_str())
-            .or_else(|| {
-                info.and_then(|i| i.get("GameVersion"))
-                    .and_then(|v| v.as_str())
-            })
+            .or_else(|| info.and_then(|i| i.get("GameVersion")).and_then(|v| v.as_str()))
             .unwrap_or("")
             .to_string(),
         prestige_max: prestige_max(app),
@@ -520,24 +516,23 @@ pub fn load_options(app: &AppHandle) -> CharOptions {
             if let Some(items) = v.as_object() {
                 let mut pockets: Vec<CharPocketItem> = items
                     .values()
-                    .filter(|it| it.get("_parent").and_then(|p| p.as_str()) == Some(POCKETS_PARENT))
+                    .filter(|it| {
+                        it.get("_parent").and_then(|p| p.as_str()) == Some(POCKETS_PARENT)
+                    })
                     .filter_map(|it| {
                         let id = it.get("_id").and_then(|i| i.as_str())?;
                         let slots = slots_count(it);
                         let special = special_slots_count(it);
-                        let local = names
-                            .as_ref()
-                            .and_then(|n| n.get(format!("{} Name", id)))
-                            .and_then(|x| x.as_str())
-                            .unwrap_or(id)
-                            .to_string();
+                        let local =
+                            names
+                                .as_ref()
+                                .and_then(|n| n.get(format!("{} Name", id)))
+                                .and_then(|x| x.as_str())
+                                .unwrap_or(id)
+                                .to_string();
                         let mut name = format!("{} ({})", local, slots);
                         if special > 0 {
-                            name += &format!(
-                                " + {} ({})",
-                                special_slots_header(names.as_ref()),
-                                special
-                            );
+                            name += &format!(" + {} ({})", special_slots_header(names.as_ref()), special);
                         }
                         Some(CharPocketItem {
                             id: id.to_string(),
@@ -574,15 +569,22 @@ fn num_like(original: Option<&Value>, v: f64) -> Value {
 /// 数值一律强转整数。
 fn write_side(side: Option<&mut Value>, data: &CharSideData, is_pmc: bool) {
     let Some(side) = side else { return };
-    let Some(info) = side.get_mut("Info") else {
-        return;
-    };
+    let Some(info) = side.get_mut("Info") else { return };
     // 阵营：仅 PMC 写 Info.Side（Scav 固定 Savage，不触碰）
     if is_pmc && !data.side.is_empty() {
         info["Side"] = json!(data.side);
     }
-    info["Nickname"] = json!(data.nickname);
-    info["LowerNickname"] = json!(data.nickname.to_lowercase());
+    // 只有昵称真的改变时才重算小写副本。原版页面保存会同时提交 PMC/Scav
+    // 两份表单；SPT 5.0 的 Scav 昵称已存在而 LowerNickname 为空，若编辑其他
+    // 字段也顺手改写它，就把「保存一次能量」变成了额外的角色字段修改。
+    let nickname_changed =
+        info.get("Nickname").and_then(Value::as_str) != Some(data.nickname.as_str());
+    if nickname_changed {
+        info["Nickname"] = json!(data.nickname);
+        info["LowerNickname"] = json!(data.nickname.to_lowercase());
+    } else if info.get("LowerNickname").is_none() {
+        info["LowerNickname"] = json!(data.nickname.to_lowercase());
+    }
     // 等级最低 1（C# CharacterInfo.Level setter 同样把非法值挡在 1 以上；
     // 写 0 会让客户端读档时按经验反推出 0 级并卡住）
     info["Level"] = json!(data.level.max(1));
@@ -607,12 +609,8 @@ fn write_side(side: Option<&mut Value>, data: &CharSideData, is_pmc: bool) {
         }
     }
 
-    let Some(health) = side.get_mut("Health") else {
-        return;
-    };
-    let Some(body) = health.get_mut("BodyParts") else {
-        return;
-    };
+    let Some(health) = side.get_mut("Health") else { return };
+    let Some(body) = health.get_mut("BodyParts") else { return };
     for (key, vital) in [
         ("Head", data.health.head),
         ("Chest", data.health.chest),
@@ -824,9 +822,7 @@ mod tests {
             .and_then(|x| x.as_array())
             .expect("预设缺 _items");
         assert!(
-            items
-                .iter()
-                .any(|i| i.get("_id").and_then(|x| x.as_str()) == Some(root)),
+            items.iter().any(|i| i.get("_id").and_then(|x| x.as_str()) == Some(root)),
             "_parent 不在 _items 里"
         );
     }
@@ -848,6 +844,38 @@ mod tests {
             })
             .collect();
         assert_eq!(a, vec![0, 1000, 3017]);
+    }
+
+    #[test]
+    fn unchanged_nickname_keeps_existing_lowercase_copy() {
+        let mut side = json!({
+            "Info": { "Nickname": "Архипп Угол", "LowerNickname": "" },
+            "Health": { "BodyParts": {}, "Energy": { "Current": 95, "Maximum": 100 } }
+        });
+        let data = CharSideData {
+            nickname: "Архипп Угол".to_string(),
+            health: CharHealth {
+                energy: CharVital { current: 95.0, maximum: 100.0 },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        write_side(Some(&mut side), &data, false);
+        assert_eq!(side.pointer("/Info/Nickname"), Some(&json!("Архипп Угол")));
+        assert_eq!(side.pointer("/Info/LowerNickname"), Some(&json!("")));
+        assert_eq!(side.pointer("/Health/Energy/Current"), Some(&json!(95)));
+    }
+
+    #[test]
+    fn changed_nickname_refreshes_lowercase_copy() {
+        let mut side = json!({ "Info": { "Nickname": "OldName", "LowerNickname": "oldname" } });
+        let data = CharSideData {
+            nickname: "NewName".to_string(),
+            ..Default::default()
+        };
+        write_side(Some(&mut side), &data, true);
+        assert_eq!(side.pointer("/Info/Nickname"), Some(&json!("NewName")));
+        assert_eq!(side.pointer("/Info/LowerNickname"), Some(&json!("newname")));
     }
 
     /// 本机真实库自检（默认忽略）：exp_table 必须解析出 79 档（上限 78 级）
@@ -917,9 +945,8 @@ mod tests {
     #[test]
     #[ignore = "需要本机 SPT 安装 E:\\EFT"]
     fn real_prestige_template_has_four_tiers() {
-        let txt =
-            fs::read_to_string(r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\prestige.json")
-                .expect("读 prestige.json 失败");
+        let txt = fs::read_to_string(r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\prestige.json")
+            .expect("读 prestige.json 失败");
         assert_eq!(parse_prestige_max(&txt), 4, "转生档位数不对");
         let v: Value = serde_json::from_str(&txt).expect("解析失败");
         let ids: Vec<&str> = v["elements"]

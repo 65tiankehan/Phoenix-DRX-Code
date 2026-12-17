@@ -9,6 +9,7 @@
   import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
   import { phxProfile, phxSkills, type PhxSkillRow, type PhxSkillsSaveRow } from '$lib/ipc'
+  import { changedSkillRows, markSkillRowsSaved, snapshotSkillProgress } from '$lib/skillsPatch'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
   import PhxSegmented from '$lib/components/PhxSegmented.svelte'
   import { playSound } from '$lib/sound'
@@ -54,6 +55,8 @@
   /** 自动保存防抖（非渲染态） */
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let dirty = false
+  /** 上次成功读回或写入的界面点数；只用于找出真正改过的行，避免回写未动行的小数进度。 */
+  let savedProgress = new Map<string, number>()
 
   const sideOf = (): { common: PhxSkillRow[]; mastering: PhxSkillRow[] } =>
     seg === 'pmc' ? pmc : scav
@@ -136,35 +139,32 @@
     scheduleSave()
   }
 
-  /** 800ms 防抖全量自动保存；切档（refresh）时丢弃未落盘的防抖 */
+  /** 800ms 防抖自动保存；切档（refresh）时丢弃未落盘的防抖 */
   function scheduleSave(): void {
     dirty = true
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => void doSave(), 800)
   }
 
-  /** 保存载荷：双侧全量行（side + group + id + progress），Rust 侧定点替换 */
-  function allRows(): PhxSkillsSaveRow[] {
-    const out: PhxSkillsSaveRow[] = []
-    for (const [side, d] of [
-      ['pmc', pmc],
-      ['scav', scav]
-    ] as const) {
-      for (const r of d.common) out.push({ side, group: 'Common', id: r.id, progress: r.progress })
-      for (const r of d.mastering)
-        out.push({ side, group: 'Mastering', id: r.id, progress: r.progress })
-    }
-    return out
+  /** 保存载荷：只含相对上次读回/写入真正变化的行，其余 Progress（含小数）原样留在档案。 */
+  function pendingRows(): PhxSkillsSaveRow[] {
+    return changedSkillRows(pmc, scav, savedProgress)
   }
 
   async function doSave(): Promise<void> {
     saveTimer = undefined
     if (!dirty || !currentId) return
     const id = currentId
+    const rows = pendingRows()
+    if (!rows.length) {
+      dirty = false
+      return
+    }
     dirty = false
     saving = true
     try {
-      await phxSkills.save(id, { rows: allRows() })
+      await phxSkills.save(id, { rows })
+      markSkillRowsSaved(rows, savedProgress)
       toast.success(t('skills.toast.saved'))
       playSound('success')
     } catch {
@@ -184,6 +184,7 @@
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = undefined
     dirty = false
+    savedProgress = new Map()
     panelOpen = false
     search = ''
     seg = 'pmc'
@@ -203,6 +204,7 @@
     }
     pmc = data.pmc
     scav = data.scav
+    savedProgress = snapshotSkillProgress(pmc, scav)
     loaded = true
     booting = false
   }

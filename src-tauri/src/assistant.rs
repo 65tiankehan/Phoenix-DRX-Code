@@ -15,16 +15,12 @@ use crate::clothing::{clothing_load, clothing_save};
 use crate::profile::{get_current_profile_id, profiles_dir};
 use crate::quests::{save_quests, QuestsSaveData};
 use crate::skills::{load_skills, save_skills, SkillsSaveData, SkillsSaveRow};
-use crate::traders::{load_traders, save_traders, TraderSaveRow, TradersSaveData};
+use crate::traders::{load_traders, save_traders, TradersSaveData, TraderSaveRow};
 
 // ----- 白名单操作定义（前端预览卡 ↔ 执行器共用） -----
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum AiOp {
     /// 全部战斗与身体素质技能设为 N 级（1..=51，Progress=N*100 夹 cap；跳过 bot 技能）
     SkillsAll { level: i64 },
@@ -33,21 +29,11 @@ pub enum AiOp {
     /// 按任务 qid 完成任务（save_quests 全量差分，含配方联动与备份）
     QuestsComplete { qids: Vec<String> },
     /// 货币调整到目标值（叠加/削减现有堆；目标可为任意正数）
-    MoneySet {
-        rub: Option<i64>,
-        eur: Option<i64>,
-        usd: Option<i64>,
-    },
+    MoneySet { rub: Option<i64>, eur: Option<i64>, usd: Option<i64> },
     /// 服装全解锁（可选同时换头型/语音）
-    ClothingUnlockAll {
-        head: Option<String>,
-        voice: Option<String>,
-    },
+    ClothingUnlockAll { head: Option<String>, voice: Option<String> },
     /// 换形象（头型/语音，不动服装）
-    SetLook {
-        head: Option<String>,
-        voice: Option<String>,
-    },
+    SetLook { head: Option<String>, voice: Option<String> },
     /// 应用军械库套装
     ArsenalApply { set_id: String, weapon_only: bool },
 }
@@ -86,7 +72,6 @@ pub struct AssistantContext {
 
 #[tauri::command]
 pub async fn assistant_context(app: AppHandle) -> Result<AssistantContext, String> {
-    crate::native::ensure_legacy_current(&app)?;
     {
         let id = profile_id(&app)?;
         let version = env!("CARGO_PKG_VERSION").to_string();
@@ -130,36 +115,19 @@ pub async fn assistant_context(app: AppHandle) -> Result<AssistantContext, Strin
         let voices = suits_data.voices.iter().map(|v| v.name.clone()).collect();
 
         let arsenal_sets: Vec<ArsenalSet> = arsenal_load(app.clone()).await?;
-        let arsenal = arsenal_sets
-            .iter()
-            .map(|s| (s.id.clone(), s.name.clone()))
-            .collect();
+        let arsenal = arsenal_sets.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
 
-        Ok(AssistantContext {
-            version,
-            skills,
-            traders,
-            quests,
-            suits,
-            arsenal,
-            heads,
-            voices,
-        })
+        Ok(AssistantContext { version, skills, traders, quests, suits, arsenal, heads, voices })
     }
 }
 
 /// 执行白名单操作批次：逐条执行，任何一条失败不中断其余（结果逐条回传前端回执）
 #[tauri::command]
 pub async fn assistant_execute(app: AppHandle, ops: Vec<AiOp>) -> Result<Vec<OpResult>, String> {
-    crate::native::ensure_legacy_current(&app)?;
     let mut results = Vec::with_capacity(ops.len());
     for (i, op) in ops.into_iter().enumerate() {
         let r = run_op(&app, &op).await;
-        results.push(OpResult {
-            index: i,
-            ok: r.is_ok(),
-            error: r.err(),
-        });
+        results.push(OpResult { index: i, ok: r.is_ok(), error: r.err() });
     }
     Ok(results)
 }
@@ -205,10 +173,7 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
             save_traders(
                 app,
                 &id,
-                &TradersSaveData {
-                    traders,
-                    ragfair: data.ragfair.rating,
-                },
+                &TradersSaveData { traders, ragfair: data.ragfair.rating },
             )?;
             Ok(())
         }
@@ -216,27 +181,15 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
             if qids.is_empty() {
                 return Err("任务列表为空".into());
             }
-            let rows = qids
-                .iter()
-                .map(|q| crate::quests::QuestSaveRow {
-                    qid: q.clone(),
-                    status: "Success".into(),
-                })
-                .collect();
+            let rows = qids.iter().map(|q| crate::quests::QuestSaveRow { qid: q.clone(), status: "Success".into() }).collect();
             save_quests(app, &id, &QuestsSaveData { rows })?;
             Ok(())
         }
         AiOp::MoneySet { rub, eur, usd } => {
             let mut ops: Vec<(&str, i64)> = Vec::new();
-            if let Some(v) = rub {
-                ops.push(("5449016a4bdc2d6f028b456f", (*v).max(0)));
-            }
-            if let Some(v) = eur {
-                ops.push(("569668774bdc2da229b4568", (*v).max(0)));
-            }
-            if let Some(v) = usd {
-                ops.push(("5696686a4bdc2da3298b456a", (*v).max(0)));
-            }
+            if let Some(v) = rub { ops.push(("5449016a4bdc2d6f028b456f", (*v).max(0))); }
+            if let Some(v) = eur { ops.push(("569668774bdc2da229b4568", (*v).max(0))); }
+            if let Some(v) = usd { ops.push(("5696686a4bdc2da3298b456a", (*v).max(0))); }
             if ops.is_empty() {
                 return Err("没有要调整的货币".into());
             }
@@ -262,12 +215,7 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
             if head.is_none() && voice.is_none() {
                 return Err("头型与语音都为空".into());
             }
-            let owned: Vec<String> = d
-                .suits
-                .iter()
-                .filter(|s| s.owned)
-                .map(|s| s.suite_id.clone())
-                .collect();
+            let owned: Vec<String> = d.suits.iter().filter(|s| s.owned).map(|s| s.suite_id.clone()).collect();
             clothing_save(
                 app.clone(),
                 owned,
@@ -277,10 +225,7 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
             .await?;
             Ok(())
         }
-        AiOp::ArsenalApply {
-            set_id,
-            weapon_only,
-        } => {
+        AiOp::ArsenalApply { set_id, weapon_only } => {
             crate::arsenal::arsenal_apply(app.clone(), set_id.clone(), *weapon_only).await?;
             Ok(())
         }
@@ -314,10 +259,8 @@ fn set_money(app: &AppHandle, tpl: &str, target: i64) -> Result<(), String> {
     // 首堆设为目标，其余堆清零（0 堆删除，保持库存干净）
     let first = money_idx[0];
     let obj = items[first].as_object_mut().ok_or("货币堆结构异常")?;
-    obj.entry("upd")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or("货币堆结构异常")?
+    obj.entry("upd").or_insert_with(|| json!({}))
+        .as_object_mut().ok_or("货币堆结构异常")?
         .insert("StackObjectsCount".into(), json!(target));
     for &i in &money_idx[1..] {
         items[i] = json!({ "__drop__": true });
@@ -345,14 +288,12 @@ mod tests {
     /// enum 必须 rename_all_fields，否则报 `missing field 'set_id'`。
     #[test]
     fn arsenal_apply_op_accepts_camel_case_fields() {
-        let op: AiOp =
-            serde_json::from_str(r#"{"kind":"arsenalApply","setId":"mid","weaponOnly":true}"#)
-                .expect("camelCase setId/weaponOnly 应能反序列化");
+        let op: AiOp = serde_json::from_str(
+            r#"{"kind":"arsenalApply","setId":"mid","weaponOnly":true}"#,
+        )
+        .expect("camelCase setId/weaponOnly 应能反序列化");
         match op {
-            AiOp::ArsenalApply {
-                set_id,
-                weapon_only,
-            } => {
+            AiOp::ArsenalApply { set_id, weapon_only } => {
                 assert_eq!(set_id, "mid");
                 assert!(weapon_only);
             }

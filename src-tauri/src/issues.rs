@@ -281,10 +281,7 @@ fn load_ctx(app: &AppHandle, language: &str) -> IssuesCtx {
 
     // locales/global/{language}.json，缺失回退 en.json
     for lang in [language, "en"] {
-        let path = db
-            .join("locales")
-            .join("global")
-            .join(format!("{}.json", lang));
+        let path = db.join("locales").join("global").join(format!("{}.json", lang));
         let Ok(Value::Object(map)) =
             serde_json::from_str::<Value>(&fs::read_to_string(path).unwrap_or_default())
         else {
@@ -412,9 +409,7 @@ fn scan_issues(raw: &Value, ctx: &IssuesCtx) -> Vec<IssueRow> {
         for (tid, info) in tmap {
             loyalty_of.insert(
                 tid.as_str(),
-                info.get("loyaltyLevel")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0),
+                info.get("loyaltyLevel").and_then(|v| v.as_i64()).unwrap_or(0),
             );
             standing_of.insert(
                 tid.as_str(),
@@ -518,10 +513,8 @@ fn scan_issues(raw: &Value, ctx: &IssuesCtx) -> Vec<IssueRow> {
                         continue;
                     }
                     if status_num(&tstatus) < status_num(req) {
-                        let mut r = issue(
-                            &format!("quest-status:{}:{}", qid, target_qid),
-                            "quest-status",
-                        );
+                        let mut r =
+                            issue(&format!("quest-status:{}:{}", qid, target_qid), "quest-status");
                         r.quest_name = Some(quest_name.clone());
                         r.quest_trader_name = Some(quest_trader.clone());
                         r.target_quest_name = Some(quest_display_name(ctx, target_qid));
@@ -729,11 +722,7 @@ fn remove_duplicated_items(items: &mut Vec<Value>) -> bool {
 
 /// 修复选中问题：读档 → 重扫定位 → 按 id 匹配应用 → 备份写盘 → 重扫剩余。
 /// required 参数直接取检测时算好的 required_text；无修复不改盘（remaining = 当前全部）
-pub fn issues_fix(
-    app: &AppHandle,
-    id: &str,
-    issue_ids: &[String],
-) -> Result<IssuesFixResult, String> {
+pub fn issues_fix(app: &AppHandle, id: &str, issue_ids: &[String]) -> Result<IssuesFixResult, String> {
     if !is_safe_id(id) || issue_ids.is_empty() {
         return Ok(IssuesFixResult {
             remaining: Vec::new(),
@@ -742,9 +731,8 @@ pub fn issues_fix(
     }
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
-    let mut raw: Value =
-        serde_json::from_str(&fs::read_to_string(&path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+    let mut raw: Value = serde_json::from_str(&fs::read_to_string(&path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
     let language = crate::server::data_language(app, Some(&raw));
     let mut ctx = load_ctx(app, &language);
     if let Some(pmc) = raw.pointer("/characters/pmc") {
@@ -764,10 +752,7 @@ pub fn issues_fix(
         match row.kind.as_str() {
             // PMCLevelIssue / QuestLevelIssue：同走 PMC 等级联动（等级 + 经验对齐）
             "trader-level" | "quest-level" => {
-                let Some(req) = row
-                    .required_text
-                    .as_deref()
-                    .and_then(|s| s.parse::<i64>().ok())
+                let Some(req) = row.required_text.as_deref().and_then(|s| s.parse::<i64>().ok())
                 else {
                     continue;
                 };
@@ -824,10 +809,7 @@ pub fn issues_fix(
                 let Some(tid) = row.id.rsplit(':').next().map(|s| s.to_string()) else {
                     continue;
                 };
-                let Some(req) = row
-                    .required_text
-                    .as_deref()
-                    .and_then(|s| s.parse::<i64>().ok())
+                let Some(req) = row.required_text.as_deref().and_then(|s| s.parse::<i64>().ok())
                 else {
                     continue;
                 };
@@ -850,10 +832,7 @@ pub fn issues_fix(
                 let Some(tid) = row.id.rsplit(':').next().map(|s| s.to_string()) else {
                     continue;
                 };
-                let Some(req) = row
-                    .required_text
-                    .as_deref()
-                    .and_then(|s| s.parse::<f64>().ok())
+                let Some(req) = row.required_text.as_deref().and_then(|s| s.parse::<f64>().ok())
                 else {
                     continue;
                 };

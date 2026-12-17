@@ -81,14 +81,8 @@ fn parse_items(raw: &RawPayload) -> Vec<AnnouncementItem> {
                 body: body.to_string(),
                 kind,
                 until: v.get("until").and_then(|x| x.as_str()).map(str::to_string),
-                action_label: v
-                    .get("actionLabel")
-                    .and_then(|x| x.as_str())
-                    .map(str::to_string),
-                action_url: v
-                    .get("actionUrl")
-                    .and_then(|x| x.as_str())
-                    .map(str::to_string),
+                action_label: v.get("actionLabel").and_then(|x| x.as_str()).map(str::to_string),
+                action_url: v.get("actionUrl").and_then(|x| x.as_str()).map(str::to_string),
             })
         })
         .collect()

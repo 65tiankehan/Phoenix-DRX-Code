@@ -8,7 +8,7 @@
       "anchor": "蓝框",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/StashLegacyView.svelte",
+        "path": "src/routes/stash/+page.svelte",
         "pattern": "orgMoveIds",
         "expect": "present"
       }
@@ -20,7 +20,7 @@
       "anchor": "撤回这次整理",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/StashLegacyView.svelte",
+        "path": "src/routes/stash/+page.svelte",
         "pattern": "orgUndo",
         "expect": "present"
       }
@@ -44,7 +44,7 @@
       "anchor": "多套方案",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/StashLegacyView.svelte",
+        "path": "src/routes/stash/+page.svelte",
         "pattern": "ORG_PLANS_KEY",
         "expect": "present"
       }
@@ -56,7 +56,7 @@
       "anchor": "已落地 2026-12-05",
       "probe": {
         "kind": "grep",
-        "path": "src/routes/stash/StashLegacyView.svelte",
+        "path": "src/routes/stash/+page.svelte",
         "pattern": "ctxm-mask",
         "expect": "present"
       }
@@ -387,496 +387,98 @@
       }
     },
     {
-      "id": "plan-full-version-migration-roadmap",
-      "say": "顶层《全版本存档迁移路线》按 5.0.0BE 实装校准：0.5.0 先做 5.0 原生编辑，0.6.0–0.8.0 留给真实 4.1.x→5.0.0BE 的迁移主线，旧的声明式扩展 / 存储同步 / 存档库顺延到 0.9.0–0.11.0",
-      "doc": "docs/plans/全版本存档迁移路线.md",
-      "anchor": "旧路线重排：0.5.0 先给 5.0 原生编辑，迁移主线占 0.6.0–0.8.0",
-      "probe": {
-        "kind": "doc-order",
-        "doc": "docs/plans/全版本存档迁移路线.md",
-        "anchors": [
-          "| **0.5.0** P0 |",
-          "| **0.6.0** M1 |",
-          "| **0.7.0** M2 |",
-          "| **0.8.0** M3 |",
-          "| **0.9.0** 暂定 |",
-          "| **0.10.0** 暂定 |",
-          "| **0.11.0** 暂定 |"
-        ]
-      }
-    },
-    {
-      "id": "plan-050-spt5-native-editor",
-      "say": "0.5.0 的 5.0.0BE 原生适配独立计划书已立：S0 只读取样 → S1 字段契约与能力表 → S2 只读底座与失败关闭 → S3 单点原生写全链 → S4 逐域扩展 → S5 收口；每轮结束在进展总账回填",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "0.5.0 的独立执行计划书与**唯一进展总账**",
-      "probe": {
-        "kind": "doc-order",
-        "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-        "anchors": [
-          "### S1 · 契约、覆盖表与版本识别规则（仍不改档）",
-          "### S2 · 只读底座与失败关闭（第一批生产代码）",
-          "### S3 · 第一条原生写入纵切（单点）",
-          "### S4 · 物品仓库原生写与逐域扩展",
-          "### S5 · 0.5.0 候选收口与发布前检查",
-          "## 八、每轮工作结束的回填格式",
-          "## 九、进展总账"
-        ]
-      }
-    },
-    {
-      "id": "plan-050-s3-closed-e3-game-verified",
-      "say": "0.5.0 S3 已收口：医疗包剩余耐久的单标量写仅作为隔离副本实验能力，编辑器隔离链与目标 5.0.0BE 服务端/客户端真实加载、保存、再读回环均已取得证据",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "**状态：已收口。** E2 在隔离副本完成写入、复验与逐字节撤回；E3 随后在隔离副本上用真实目标 5.0.0BE 服务端/客户端走通原始状态加载保存→编辑器写入→重启加载修改档→正常退出保存→编辑器再读保持。",
+      "id": "rules-progress-is-user-capability",
+      "say": "项目铁律明确唯一进度单位是用户在正常入口直接完成的新编辑，内部阶段、测试数、账本、文档长度与自造百分比不计交付",
+      "doc": "AGENTS.md",
+      "anchor": "唯一进度单位是用户能直接完成的新编辑，不是内部证明",
       "probe": {
         "kind": "grep",
-        "path": "src-tauri/src/native_write.rs",
-        "pattern": "native_write:value_out_of_range",
+        "path": "AGENTS.md",
+        "pattern": "唯一进度单位是用户能直接完成的新编辑，不是内部证明|只有核心函数、事务账本、测试通过、实验卡片或提交数量，不计作用户能力交付",
         "expect": "present"
       }
     },
     {
-      "id": "plan-050-s4-stash-swap-editor-verified",
-      "say": "0.5.0 S4 仓库等占地普通物品换位已取得编辑器隔离 E2 与目标 5.0.0BE 真实加载、界面可见、正常退出保存、再读保持 E6；只限隔离副本白名单普通堆叠，S4整体未收口、未发布",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "同角色、同固定占地、未旋转无子件的保守白名单两件普通物品",
+      "id": "rules-reuse-base-and-batch-end-verification",
+      "say": "项目铁律要求已验事务/备份/撤回底座一次复用，日常以 JSON 夹具、核心函数、纯状态测试为主，编辑器/实机/全量门禁集中在批次末必要验收",
+      "doc": "AGENTS.md",
+      "anchor": "安全底座建一次后复用，验证与汇报按批次末收口",
       "probe": {
         "kind": "grep",
-        "path": "src-tauri/src/native_stash.rs",
-        "pattern": "native_stash:footprint_mismatch",
+        "path": "AGENTS.md",
+        "pattern": "安全底座建一次后复用，验证与汇报按批次末收口|日常以 JSON 夹具、核心函数和纯状态测试为主循环，编辑器真窗口、目标 5.0.0BE 实机、全量门禁集中在批次末必要验收",
         "expect": "present"
       }
     },
     {
-      "id": "plan-050-s4-stack-count-editor-verified",
-      "say": "0.5.0 S4 原地修改已有仓库堆叠数量已实装并通过编辑器隔离链与目标 5.0.0BE 隔离副本 E4；范围仍限保守白名单与有效上限，不等同完整仓库可写或已发布",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "有效上限取模板上限与 1,000,000 的较小者",
+      "id": "rebuild-original-pages-sole-product",
+      "say": "唯一产品载体是 4.1.6 原版完整页面，实验页不得顶替入口；重建设计与领域铁律一致",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "**唯一要交付的产品，是 4.1.6 已经全面成型的那套 Phoenix 原版页面。**",
       "probe": {
         "kind": "grep",
-        "path": "src-tauri/src/native_stack.rs",
-        "pattern": "const COUNT_CAP: i64 = 1_000_000;",
+        "path": "AGENTS.md",
+        "pattern": "原版完整页面是唯一产品载体",
         "expect": "present"
       }
     },
     {
-      "id": "plan-050-s4-stack-target-save-verified",
-      "say": "0.5.0 S4 堆叠数量的目标实机结果已回填：隔离副本中真实 5.0.0BE 客户端显示 Dollars 1234，正常保存退出后盘上仍为 1234，且结论不外推其他字段",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "真实客户端进入 PvE、角色界面右上货币显示 `$1 234`",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_stack.rs",
-        "pattern": "undo_available: bool",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-single-move-editor-and-e5-verified",
-      "say": "0.5.0 S4 单件固定占地移动既过编辑器隔离链，也有目标真实 5.0.0BE 服务端/客户端加载、正常退出保存后盘上与编辑器再读保持的 E5 实证；只限隔离副本中保守白名单单件，不等同整仓可写或已发布",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "真实界面“确认移动”后显示写入并重读成功、位置 `(0,51)`，并备份原档",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_move.rs",
-        "pattern": "native_move:target_occupied",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-native-warehouse-readonly-delivered",
-      "say": "0.5.0 S4 原生仓库只读视图 /stash 已交付并真窗口复验：只展示投影、不提供编辑或写命令，Scav 空缺仓库诚实说明，不扩大任何写能力边界",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "原生仓库只读视图落地：/stash 只投影并展示同角色仓库根物品，不提供位置、数量或耐久编辑。",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_warehouse.rs",
-        "pattern": "pub async fn native_warehouse_view",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-four-chain-hardening-verified",
-      "say": "0.5.0 S4 医疗包、换位、堆叠、移动四链均完成按目标分槽 journal、真实 undoAvailable、所有权条件回滚、严重失败告警与迟到应答防护；仍是应用内防护而非跨进程 CAS，S4 未整体收口",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "恢复/并发/严重告警/迟到应答防护已推广到医疗包、换位、堆叠、移动四链",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_write.rs",
-        "pattern": "fn undo_available_for",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-preview-and-write-core",
-      "say": "0.5.0 S4 拆叠/合并已有同模板两叠溢出补满目标且来源留正数的只读候选核、事务化确认写/撤回内核和命令适配；只改已有数量，不新增 id、不删记录、不拆叠；最小合并卡片另在 E7 完成隔离编辑器与目标 5.0.0BE 实机回环",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "同模板两叠溢出计数合并已有只读预览核 `native_merge::preview_merge`、事务化确认写/撤回 `apply_merge_transaction`/`undo_merge_transaction` 与命令适配",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_merge.rs",
-        "pattern": "pub fn preview_merge|pub fn apply_merge_transaction|pub fn undo_merge_transaction",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-command-adapter",
-      "say": "0.5.0 S4 合并适配层在 lib.rs 注册 status/preview/apply/undo 四个 Tauri 命令，薄适配仅加锁、校验当前档案并调用既有核心",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "新增 `src-tauri/src/native_merge_cmd.rs` 并在 `lib.rs` 注册 `native_merge_status`、`native_merge_preview`、`native_merge_apply`、`native_merge_undo`。",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/lib.rs",
-        "pattern": "native_merge_cmd::native_merge_(status|preview|apply|undo)",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-card-mounted",
-      "say": "0.5.0 S4 最小合并卡片已挂原生实验区并由 DOM 控制器调用 phxNativeMerge 四命令；在 E7 修复预览入口状态缺陷并完成隔离编辑器与目标 5.0.0BE 实机回环",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "最小合并卡片已挂在原生实验区并在 E7 修复无当前预览时预览键被误禁用，完成隔离编辑器预览→确认写→撤回→再写，以及目标 SPT 5.0.0BE 真实加载显示目标 80/来源 40、正常退出再启动保持。",
-      "probe": {
-        "kind": "grep",
-        "path": "src",
-        "pattern": "phxNativeMerge\\.(status|preview|apply|undo)\\(",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-confirmed-write-chain",
-      "say": "0.5.0 S4 合并确认写先绑定执行计划并排他备份，再密封提交意图、原子写与复验；撤回先落独立意图并保留墓碑，异常按盘面与备份分类后 W3 锁闭",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "确认写依次绑定执行计划→排他创建备份并核验→写前复核→持久化密封 `COMMITTING`→原子写→复验→`APPLIED`/审计待确认",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_merge_txn.rs",
-        "pattern": "pub enum Phase|Committing|Applied|Undoing|Undone",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-execution-binding",
-      "say": "0.5.0 S4 合并预览输出当前模板指纹与带版本域的计划摘要，确认写在备份与写入前重算并绑定；模板或计划过期直接拒绝",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "预览输出现行模板指纹与完整计划摘要，apply 在备份前重算并绑定",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_merge.rs",
-        "pattern": "template_changed|plan_mismatch",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-write-outcome-reread",
-      "say": "0.5.0 S4 合并写错后复读盘面：完整原字节确定未写、完整新字节继续复验，其他盘面或补偿失败进入 W3 恢复锁闭并保留现场",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "坏账本、坏备份、第三种盘面或补偿失败保守进入 W3 恢复锁闭",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_merge.rs",
-        "pattern": "write_result_unknown|mark_recovery",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-pure-state-guards",
-      "say": "0.5.0 S4 合并 TS 纯状态机同步消费结构化错误与恢复锁闭、待续做撤回 ID，以 Rust 夹具守卫陈旧预览、迟到/错配回执及写失败分类，并由挂载的 DOM 控制器与组件静态契约消费",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "TS `nativeMergeState` 同步消费恢复锁闭、待续做撤回 ID 与结构化错误，以真实夹具守卫陈旧预览、迟到/错配回执和写失败分类",
-      "probe": {
-        "kind": "grep",
-        "path": "src/lib/nativeMergeState.ts",
-        "pattern": "recoveryRequired|pendingUndoOperationId|isMergeError|disposition|export function (initialMergeState|settleApply|beginApply)",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-durable-ledger-present",
-      "say": "0.5.0 S4 合并已落地分槽密封账本，替换前持久化 COMMITTING，撤回保留 UNDONE 墓碑并以 W3 恢复锁闭保守停写",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "合并生产写链改走独立的 `native_merge_txn` 分槽密封账本",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_merge_txn.rs",
-        "pattern": "pub enum Phase|NeedsRecovery|pub fn classify|pub fn apply_action|pub fn undo_action",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-production-transaction-present",
-      "say": "0.5.0 S4 合并生产入口已调用事务化确认写/撤回并返回结构化错误，不再是旧的 journal 直写路径",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "命令适配的生产入口已调用 `apply_merge_transaction` / `undo_merge_transaction`",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_merge_cmd.rs",
-        "pattern": "apply_merge_transaction\\(|undo_merge_transaction\\(|-> Result<MergePreview, MergeError>|recovery_required",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-card-home-mount",
-      "say": "0.5.0 S4 最小合并卡片实际挂载在首页原生实验区，并以真实档案 id 作为 profileId",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "本批已将最小合并卡片挂到原生实验区，由 `nativeMergeCard.ts` DOM 控制器驱动 `PhxNativeMerge.svelte` 与 `native.merge.*` 九语种文案",
-      "probe": {
-        "kind": "grep",
-        "path": "src/routes/home/+page.svelte",
-        "pattern": "<PhxNativeMerge profileId=\\{currentId\\} />|import PhxNativeMerge",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-card-controller-contract",
-      "say": "0.5.0 S4 合并卡片 DOM 控制器只走既有合并命令封装，确认写/撤回只在用户确认后携带摘要和操作 ID，并在当前档 W3 锁闭时阻断本档继续写",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "确认前校验、取消在途旧应答、W3 本档锁闭与待续做撤回沿用同一 ID 均由控制器纯测试与静态契约守卫",
-      "probe": {
-        "kind": "grep",
-        "path": "src/lib/nativeMergeCard.ts",
-        "pattern": "confirmApply\\(true\\)|confirmUndo\\(true\\)|templateFingerprint|planDigest|pendingUndoOperationId|blockedProfiles",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-card-nine-locales",
-      "say": "0.5.0 S4 合并卡片文案以九语种同集合补齐，键一致性与占位符由现有门禁卡住",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "九语种各补 39 条 `native.merge.*` 文案",
-      "probe": {
-        "kind": "grep",
-        "path": "src/lib/i18n/zh-CN.json",
-        "pattern": "\"native\\.merge\\.(title|preview|apply|undo)\"",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-merge-e7-real-loop",
-      "say": "0.5.0 S4 E7 批次修复已有选叠但无当前预览时预览入口被误禁用的状态缺陷，并以真实编辑器与隔离目标 SPT 5.0.0BE 复验同模板两叠 M855 合并、撤回、再写、正常退出与重启保持",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "目标 5.0.0BE（`SPT 5.0.0 (BEM) c8ab681 | 1.3.5.148982 | PvE`）真实加载 `UNHEARD`／PvE 并进入角色仓库",
-      "probe": {
-        "kind": "grep",
-        "path": "src/lib/components/PhxNativeMerge.svelte",
-        "pattern": "disabled=\\{busy \\|\\| !canPreview\\(merge\\)\\}",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-planner-read-only",
-      "say": "0.5.0 S4 拆叠首片只落纯内存只读规划器，返回可核验的 SplitPlan，不写盘、不注册命令、不生成备份或事务账本，也不宣称新写能力",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "拆叠首片 `native_split::preview_split` 仅返回纯内存 `SplitPlan`，不写盘、不注册 Tauri 命令、不生成备份或事务账本",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split.rs",
-        "pattern": "pub struct SplitPlan|pub fn preview_split\\(|RULE: &str =",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-planner-core-tests",
-      "say": "0.5.0 S4 拆叠规划器已有合成 JSON 夹具上的核心纯函数定向验证，覆盖确定性、数量与 ID 碰撞、严格结构、模板、占用及摘要绑定",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "核心纯函数定向 `cargo test --lib native_split` **9 passed / 0 failed**",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split.rs",
-        "pattern": "fn new_id_requires_24_lowercase_hex_and_no_global_collision|fn unproven_or_full_layout_never_invents_a_free_cell|fn digest_binds_raw_bytes_template_name_not_needed_and_plan_facts",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-builder-core-tests",
-      "say": "0.5.0 S4 拆叠第二片已有合成 JSON 夹具上的纯内存记录构造定向验证，覆盖精确追加一条新叠、只改来源计数、缺省会话标记、BOM/CRLF 保留与计划绑定",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "核心纯函数定向 `cargo test --lib native_split` **12 passed / 0 failed**",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split.rs",
-        "pattern": "fn builder_appends_one_exact_stack_and_only_lowers_source_count|fn builder_omits_absent_session_flag_and_keeps_bom_crlf_outside_patch|fn builder_rejects_stale_mutated_or_cross_raw_plan_without_writing",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-builder-memory-only",
-      "say": "0.5.0 S4 拆叠的纯内存构造入口 `prepare_split`／`patched_from_plan` 只生成候选字节，落盘写链由独立 `native_split_txn` 承担",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "纯内存构造 `native_split::prepare_split`／`patched_from_plan` 仅生成候选字节，不落盘、不备份、不创建写事务账本",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split.rs",
-        "pattern": "pub fn prepare_split|pub\\(crate\\) fn patched_from_plan|pub struct PreparedSplit",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-txn-library-write-chain",
-      "say": "0.5.0 S4 拆叠已在独立库模块 native_split_txn 落排他备份、密封分槽账本、替换前 COMMITTING、完整复验后 APPLIED、独立撤回意图与 UNDONE 墓碑",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "新增 `src-tauri/src/native_split_txn.rs` 并在 `lib.rs` 注册为库模块，只消费 `native_split::prepare_split` 的候选字节",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split_txn.rs",
-        "pattern": "pub fn apply_split_transaction|pub fn undo_split_transaction|let committing = persist_manifest|\\.body\\.phase = Phase::Undone",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-txn-recovery-lock",
-      "say": "0.5.0 S4 拆叠独立事务扫描会把坏账本、坏备份、外部盘面或意外状态持久标为 NEEDS_RECOVERY 并锁闭后续 apply/undo，同时补齐缺失的 UNDONE 墓碑",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "扫描补齐缺失的 `UNDONE` 墓碑",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split_txn.rs",
-        "pattern": "pub fn inspect_ledger|fn sealed_recovery|DiskStatus::External|LedgerState::NeedsRecovery",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-cmd-registration",
-      "say": "0.5.0 S4 拆叠命令适配已在 lib.rs 注册 status/preview/apply/undo 四个 Tauri 命令并通过编译注册检查",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "`lib.rs` 的 `generate_handler` 已注册 `native_split_status/preview/apply/undo` 四个 Tauri 命令",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/lib.rs",
-        "pattern": "native_split_cmd::native_split_status|native_split_cmd::native_split_preview|native_split_cmd::native_split_apply|native_split_cmd::native_split_undo",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-cmd-os-id-retry",
-      "say": "0.5.0 S4 拆叠预览由 OS 随机数生成 24 位小写 hex 新叠 ID，只对全档碰撞做有限重试，生成失败或其他计划拒绝立即返回",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "每次预览用 OS 随机生成 12 字节新 ID 并仅对全档碰撞最多重试 8 次",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split_cmd.rs",
-        "pattern": "getrandom::getrandom\\(&mut bytes\\)|fn plan_for_preview|Err\\(error\\) if error == \"native_split:new_id_collision\"|NEW_ID_ATTEMPTS: usize = 8",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-cmd-bound-preview",
-      "say": "0.5.0 S4 拆叠确认写先核对写前哈希、当前模板指纹与计划摘要，任何过期或操作 ID 重用均在备份和账本写入前拒绝",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "拆叠确认写先核对写前哈希、当前模板指纹与计划摘要，任一变化在备份或账本落盘前拒绝",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split_txn.rs",
-        "pattern": "pub fn apply_split_transaction_bound|native_split:stale_preview|native_split:template_changed|native_split:plan_mismatch|native_split_txn:operation_reused",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-cmd-structured-errors",
-      "say": "0.5.0 S4 拆叠命令返回 camelCase 结构化错误 code/disposition/stage/operationId/message/context，写阶段未知或歧义错误保守归 W3",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "拆叠命令统一返回 camelCase 结构化错误 `{code,disposition,stage,operationId,message,context}`，写阶段未知或歧义错误保守归 W3",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split_error.rs",
-        "pattern": "pub struct SplitError |pub struct SplitErrorContext|pub fn from_internal|Disposition::W3",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-cmd-ipc-contracts",
-      "say": "0.5.0 S4 拆叠命令用合成 IPC 契约夹具与定向测试守卫状态、预览、写入、撤回和结构化错误的精确字段及新 ID 分配重试",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "新增合成夹具 `ipc-contract.json` 以 JSON 键集合守卫 status/preview/apply/undo/error 的 camelCase 契约",
-      "probe": {
-        "kind": "grep",
-        "path": "src-tauri/src/native_split_cmd.rs",
-        "pattern": "ipc-contract.json|status_json_contract_is_exact_camel_case|preview_apply_and_undo_json_contracts_use_camel_case|structured_error_json_contract_uses_contract_keys|generated_new_ids_are_lowercase_hex_and_distinct",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-ui-ipc-wired",
-      "say": "0.5.0 S4 拆叠已接 TypeScript IPC 封装、错误解析并接入最小实验卡片，并在 E8 完成隔离编辑器与目标 5.0.0BE 单样本回环验收",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "新增 TypeScript IPC 封装、纯状态机、无 DOM 控制器与首页原生实验区最小拆叠卡片",
-      "probe": {
-        "kind": "grep",
-        "path": "src/lib/ipc.ts",
-        "pattern": "export const phxNativeSplit = \\{|export function parseSplitError\\(|invoke\\('native_split_status'|invoke\\('native_split_preview'|invoke\\('native_split_apply'\\(|invoke\\('native_split_undo'\\(",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-ui-direct-tests",
-      "say": "0.5.0 S4 拆叠最小前端已有 IPC 契约、纯状态机与无 DOM 控制器三组合成夹具定向验证",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "前端三组定向测试 `native-split-contract`／`native-split-state`／`native-split-card` **19 passed / 0 failed**",
-      "probe": {
-        "kind": "grep",
-        "path": "tests/native-split-card.test.ts",
-        "pattern": "NativeSplitCardController|splitCandidatesLastWins|迟到真实计划",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-e8-editor-roundtrip",
-      "say": "0.5.0 S4 E8 在隔离编辑器对固定 1×1 M855 完成真实两轮拆叠：预览不写盘，首次拆 17 后来源 43、撤回回 60，再拆 11 后来源 49/新叠 11；最终账本 APPLIED 且两份排他备份均等于写前档",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "隔离编辑器 E8 中预览只读不改变原档字节（写前 SHA-256 `bf252996…`，151,460 B，无备份、无新账本）",
-      "probe": {
-        "kind": "grep",
-        "path": "src/lib/components/PhxNativeSplit.svelte",
-        "pattern": "function applyConfirmed|function undoConfirmed|confirmApply\\(true\\)|confirmUndo\\(true\\)",
-        "expect": "present"
-      }
-    },
-    {
-      "id": "plan-050-s4-split-e8-target-restart",
-      "say": "0.5.0 S4 E8 隔离目标 SPT 5.0.0BE 真实加载拆叠后的 UNHEARD/PvE，仓库悬停显示 M855 来源 49、第 11 行第 1 列新叠 11；两次正常退出并重启后仍保持，仅证该隔离单样本",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "库存网格与逐个悬停提示显示 `5.56x45毫米 M855` 来源 49，第 11 行第 1 列新叠 11。",
+      "id": "rebuild-experiments-sealed-not-backlog",
+      "say": "旧 SPT5 原生实验计划已加封存标记，只读历史不再驱动开发",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "以下材料自 2026-12-18 起标为封存",
       "probe": {
         "kind": "grep",
         "path": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-        "pattern": "Game exited with code 0x00000000 after 00:06:01|Game exited with code 0x00000000 after 00:03:15",
+        "pattern": "只读历史，不是现行方案",
         "expect": "present"
       }
     },
     {
-      "id": "plan-050-s4-whole-stack-core-v2",
-      "say": "0.5.0 S4 整叠迁移 v2 的 Rust 规则/核心函数与 TS 契约已从单件扩为固定占地整叠并在合成夹具通过",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "`native_move::RULE` 升为 `fixed_footprint_upright_top_level_whole_stack_to_proven_empty_v2`",
+      "id": "rebuild-production-restored-baseline",
+      "say": "用户要求后已先恢复原版产品入口，工作树相对 9f0ae50 的产品源码一致",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "原版产品入口已恢复",
       "probe": {
         "kind": "grep",
-        "path": "src-tauri/src/native_move.rs",
-        "pattern": "fixed_footprint_upright_top_level_whole_stack_to_proven_empty_v2",
+        "path": "src/routes/character/+page.svelte",
+        "pattern": "phxChar",
         "expect": "present"
       }
     },
     {
-      "id": "plan-050-s4-whole-stack-ui-v2",
-      "say": "0.5.0 S4 首页移动实验卡的确认/结果计数消费整叠 stackCount，九语文案与 v2 保持一致",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "`PhxNativeMove.svelte` 的标题、说明、确认文案、结果字段改用实际整叠数 `stackCount`",
+      "id": "rebuild-old-handoff-archive-exists",
+      "say": "旧长交接快照已保存在归档区，当前入口只保留小而清晰的现行口径",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "旧的长卷交接已原样封存",
       "probe": {
         "kind": "grep",
-        "path": "src/lib/components/PhxNativeMove.svelte",
-        "pattern": "count: preview\\.stackCount|count: c\\.stackCount",
+        "path": "docs/archive/2026-12-18-SPT5实验阶段/交接-新对话必读-实验阶段末原文.md",
+        "pattern": "五份快照均保持三件样本身份",
         "expect": "present"
       }
     },
     {
-      "id": "plan-050-s4-whole-stack-v2-e9-real-boundary",
-      "say": "0.5.0 S4 整叠迁移 v2 已在 E9 隔离编辑器与隔离目标 SPT 5.0.0BE 完成单样本验收：整叠 80 发 M855 仅从 (3,0) 移到 (4,41)，两次正常退出并重启后仍保持；原正式真实档保持只读，旧 E5/E8 不冒充 v2",
-      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "E9 隔离目标 SPT 5.0.0BE：整叠迁移 v2 在真实仓库读回 M855 80 发、原格为空，两次正常退出并重启后仍保持",
+      "id": "rebuild-active-design-guards-whole-pages",
+      "say": "重建设计以完整页面为交付，首个页面目标是原版角色整页，不将健康窄表单计为整页完成",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "此前的静态概要和九个健康输入框不计入该页完成",
       "probe": {
         "kind": "grep",
-        "path": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-        "pattern": "Game exited with code 0x00000000 after 00:06:40|Game exited with code 0x00000000 after 00:04:21",
+        "path": "docs/plans/重建-原版整页适配方案.md",
+        "pattern": "只有整页验收才计入完成",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "rebuild-migration-roadmap-only-principles-remain",
+      "say": "全版本迁移路线中的 SPT5 原生适配排期与进展总账指向已封存，只保留迁移器原则与历史事实",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "旧计划里仍有价值的迁移原则不等于当前页面适配设计",
+      "probe": {
+        "kind": "grep",
+        "path": "docs/plans/全版本存档迁移路线.md",
+        "pattern": "2026-12-18 封存范围说明",
         "expect": "present"
       }
     }

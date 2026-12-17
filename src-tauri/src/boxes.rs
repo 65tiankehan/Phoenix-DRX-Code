@@ -119,10 +119,7 @@ impl TplMeta {
     /// `Front_plate`，它们既不是箱子的 main/cartridges，也不是连续网格，
     /// 用箱子的口径去量必然报错，所以体检遇到它们要整块跳过。
     pub fn is_wearable(&self, tpl: &str) -> bool {
-        self.slot_names
-            .get(tpl)
-            .map(|v| !v.is_empty())
-            .unwrap_or(false)
+        self.slot_names.get(tpl).map(|v| !v.is_empty()).unwrap_or(false)
     }
 }
 
@@ -172,10 +169,7 @@ pub fn load_meta_from_value(v: &Value) -> TplMeta {
         if let Some(arr) = props.get("Slots").and_then(|x| x.as_array()) {
             let mut slots: Vec<String> = Vec::new();
             for slot in arr {
-                let n = slot
-                    .pointer("/_props/_name")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("");
+                let n = slot.pointer("/_props/_name").and_then(|x| x.as_str()).unwrap_or("");
                 slots.push(n.to_string());
             }
             if !slots.is_empty() {
@@ -358,11 +352,7 @@ pub fn create_missing_boxes(
     let existing: std::collections::HashSet<String> = items
         .iter()
         .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(stash_id))
-        .filter_map(|it| {
-            it.get("_tpl")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
+        .filter_map(|it| it.get("_tpl").and_then(|v| v.as_str()).map(|s| s.to_string()))
         .collect();
     let mut made = 0i64;
     let mut seq = seq_start;
@@ -392,8 +382,8 @@ pub fn create_missing_boxes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use std::path::Path;
+    use serde_json::json;
 
     /// 真库自检：过滤器判定必须靠祖先链 —— 这是「归箱会不会塞错东西」的唯一判据
     #[test]
@@ -405,76 +395,36 @@ mod tests {
             return;
         }
         let meta = load_meta(dir);
-        assert!(
-            meta.parents.len() > 3000,
-            "模板数不对：{}",
-            meta.parents.len()
-        );
+        assert!(meta.parents.len() > 3000, "模板数不对：{}", meta.parents.len());
         let ammo = "56dff061d2720bb5668b4567"; // PS 5.45x39
         let rifle = "5447a9cd4bdc2dbd208b4567"; // M4A1
-        assert!(
-            meta.allows("5aafbde786f774389d0cbc0f", ammo),
-            "弹药箱应接收子弹"
-        );
-        assert!(
-            !meta.allows("5aafbde786f774389d0cbc0f", rifle),
-            "弹药箱不该接收步枪"
-        );
-        assert!(
-            meta.allows("5c0a840b86f7742ffa4f2482", ammo),
-            "THICC 物品箱应接收子弹"
-        );
-        assert!(
-            meta.grid_of("5aafbde786f774389d0cbc0f").is_some(),
-            "弹药箱应该有网格"
-        );
+        assert!(meta.allows("5aafbde786f774389d0cbc0f", ammo), "弹药箱应接收子弹");
+        assert!(!meta.allows("5aafbde786f774389d0cbc0f", rifle), "弹药箱不该接收步枪");
+        assert!(meta.allows("5c0a840b86f7742ffa4f2482", ammo), "THICC 物品箱应接收子弹");
+        assert!(meta.grid_of("5aafbde786f774389d0cbc0f").is_some(), "弹药箱应该有网格");
         assert!(meta.stack_max(ammo) > 1, "子弹应该可堆叠");
 
         // 2026-12-03 事故后的硬规则：武器一律不进箱子。
         // 枪的实际占地随配件变化（裸枪模板是 2×5，装长消音器会撑大），我们按模板
         // 尺寸摆进去，客户端一算成越界就把整把枪丢进「整理台」——真机复现两次。
-        assert!(
-            !meta.allows("59fb042886f7746c5005a7b2", rifle),
-            "物品箱不该接收步枪"
-        );
-        assert!(
-            !meta.allows("59fb023c86f7746d0d4b423c", rifle),
-            "武器箱也不该接收步枪"
-        );
+        assert!(!meta.allows("59fb042886f7746c5005a7b2", rifle), "物品箱不该接收步枪");
+        assert!(!meta.allows("59fb023c86f7746d0d4b423c", rifle), "武器箱也不该接收步枪");
         assert!(
             !meta.allows("5b6d9ce188a4501afc1b2b25", rifle),
             "THICC 武器箱也不该接收步枪"
         );
-        assert!(
-            !meta.allows("5aafbcd986f7745e590fff23", rifle),
-            "医疗箱不该接收步枪"
-        );
+        assert!(!meta.allows("5aafbcd986f7745e590fff23", rifle), "医疗箱不该接收步枪");
         assert!(meta.is_weapon(rifle), "M4A1 应被判成武器");
         assert!(!meta.is_weapon(ammo), "子弹不是武器");
 
         // 钥匙包 / 钥匙卡夹（2026-12-05 新增）：各收各的，互不吞
         let key = "64ce572331dd890873175115"; // city_key41（钥匙 / KeyMechanical）
         let keycard = "6711039f9e648049e50b3307"; // item_keycard_opara_room_white（Keycard）
-        assert!(
-            meta.allows("59fafd4b86f7745ca07e1232", key),
-            "钥匙包应接收钥匙"
-        );
-        assert!(
-            !meta.allows("59fafd4b86f7745ca07e1232", rifle),
-            "钥匙包不该接收步枪"
-        );
-        assert!(
-            meta.grid_of("59fafd4b86f7745ca07e1232").is_some(),
-            "钥匙包应该有网格"
-        );
-        assert!(
-            meta.allows("619cbf9e0a7c3a1a2731940a", keycard),
-            "钥匙卡夹应接收钥匙卡"
-        );
-        assert!(
-            !meta.allows("619cbf9e0a7c3a1a2731940a", key),
-            "钥匙卡夹不该接收普通钥匙"
-        );
+        assert!(meta.allows("59fafd4b86f7745ca07e1232", key), "钥匙包应接收钥匙");
+        assert!(!meta.allows("59fafd4b86f7745ca07e1232", rifle), "钥匙包不该接收步枪");
+        assert!(meta.grid_of("59fafd4b86f7745ca07e1232").is_some(), "钥匙包应该有网格");
+        assert!(meta.allows("619cbf9e0a7c3a1a2731940a", keycard), "钥匙卡夹应接收钥匙卡");
+        assert!(!meta.allows("619cbf9e0a7c3a1a2731940a", key), "钥匙卡夹不该接收普通钥匙");
     }
 
     fn sample_raw() -> Value {
@@ -501,11 +451,7 @@ mod tests {
         let mut raw = sample_raw();
         // 样本是 40 + 50 = 90 > 60：两堆装得下，一件都不该消失
         assert_eq!(merge_loose_stacks(&mut raw, "STASH", &meta), 0);
-        let items = raw
-            .pointer("/characters/pmc/Inventory/items")
-            .unwrap()
-            .as_array()
-            .unwrap();
+        let items = raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap();
         let left: Vec<i64> = items
             .iter()
             .filter(|i| i["_tpl"] == "ammoA")
@@ -517,26 +463,15 @@ mod tests {
         let mut meta2 = TplMeta::default();
         meta2.stack_max.insert("ammoA".into(), 60);
         let mut raw2 = sample_raw();
-        if let Some(arr) = raw2
-            .pointer_mut("/characters/pmc/Inventory/items")
-            .and_then(|v| v.as_array_mut())
-        {
+        if let Some(arr) = raw2.pointer_mut("/characters/pmc/Inventory/items").and_then(|v| v.as_array_mut()) {
             for it in arr.iter_mut() {
                 if it["_id"] == "A2" {
                     it["upd"]["StackObjectsCount"] = json!(10);
                 }
             }
         }
-        assert_eq!(
-            merge_loose_stacks(&mut raw2, "STASH", &meta2),
-            1,
-            "50 应并成一堆"
-        );
-        let items2 = raw2
-            .pointer("/characters/pmc/Inventory/items")
-            .unwrap()
-            .as_array()
-            .unwrap();
+        assert_eq!(merge_loose_stacks(&mut raw2, "STASH", &meta2), 1, "50 应并成一堆");
+        let items2 = raw2.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap();
         assert_eq!(items2.len(), 2, "STASH + 一堆");
         let left2: Vec<i64> = items2
             .iter()
@@ -557,14 +492,8 @@ mod tests {
         let keys = vec!["ammo".to_string(), "money".to_string()];
         let made = create_missing_boxes(&mut raw, "STASH", &db, &keys, 100);
         assert_eq!(made, 1, "只有 ammo 在物品库里有模板，money 没有 → 只造一个");
-        let items = raw
-            .pointer("/characters/pmc/Inventory/items")
-            .unwrap()
-            .as_array()
-            .unwrap();
-        assert!(items
-            .iter()
-            .any(|i| i["_tpl"] == ammo_box.as_str() && i["parentId"] == "STASH"));
+        let items = raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap();
+        assert!(items.iter().any(|i| i["_tpl"] == ammo_box.as_str() && i["parentId"] == "STASH"));
         // 再跑一次：已经有一个了 → 不重复造
         assert_eq!(create_missing_boxes(&mut raw, "STASH", &db, &keys, 200), 0);
     }

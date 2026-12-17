@@ -18,7 +18,7 @@
   const ISSUES_URL = 'https://github.com/65tiankehan/Phoenix-DRX-releases/issues'
 
   // 技术底座：真实栈，专有名词不翻译（同 about 页 MIT / GitHub Issues 先例）
-  const STACK = ['Tauri 2', 'Svelte 5', 'Rust', 'TypeScript', 'Vite 8', 'SPT 4.1.x']
+  const STACK = ['Tauri 2', 'Svelte 5', 'Rust', 'TypeScript', 'Vite 8', 'SPT 4.1.x / 5.0']
 
   let version = $state('')
   let avatarFailed = $state(false)
@@ -801,4 +801,3 @@
     font-weight: 600;
   }
 </style>
-

@@ -112,10 +112,9 @@ pub fn load_health(app: &AppHandle, id: &str) -> Option<HealthData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value = serde_json::from_str(
-        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
-    )
-    .ok()?;
+    let raw: Value =
+        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
+            .ok()?;
     Some(HealthData {
         pmc: read_side(raw.pointer("/characters/pmc")),
         scav: read_side(raw.pointer("/characters/scav")),
@@ -128,9 +127,7 @@ pub fn load_health(app: &AppHandle, id: &str) -> Option<HealthData> {
 /// 联动规则在写入侧兜底——当前 > 上限时上限抬高到当前值（CharacterMetric.Current setter）
 fn write_side(side: Option<&mut Value>, data: &HealthSide) {
     let Some(side) = side else { return };
-    let Some(health) = side.get_mut("Health") else {
-        return;
-    };
+    let Some(health) = side.get_mut("Health") else { return };
     for (key, vital) in [
         ("Head", data.head),
         ("Chest", data.chest),
@@ -140,7 +137,9 @@ fn write_side(side: Option<&mut Value>, data: &HealthSide) {
         ("LeftLeg", data.left_leg),
         ("RightLeg", data.right_leg),
     ] {
-        if let Some(hp) = health.pointer_mut(&format!("/BodyParts/{key}/Health")) {
+        if let Some(hp) = health
+            .pointer_mut(&format!("/BodyParts/{key}/Health"))
+        {
             let maximum = vital.maximum.max(0).max(vital.current.max(0));
             hp["Current"] = json!(vital.current.max(0));
             hp["Maximum"] = json!(maximum);

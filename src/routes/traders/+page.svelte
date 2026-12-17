@@ -207,11 +207,12 @@
     return knownOf(row.id) ? t(knownOf(row.id)!.key) : row.nickname || t('traders.name.unknown')
   }
 
-  /** 副行英文名：已知商人固定；未知显示 ID 短码避免重复 */
+  /** 副行英文名：在原版稿图位置显示英文名，与主名相同则留空 */
   function subName(row: PhxTraderRow): string {
     const k = knownOf(row.id)
     if (k) return k.en
-    return row.id.slice(0, 8)
+    const english = row.englishName.trim()
+    return english.toLocaleLowerCase() === displayName(row).trim().toLocaleLowerCase() ? '' : english
   }
 
   /** 头像字：已知用稿图原值，未知取首字符大写 */

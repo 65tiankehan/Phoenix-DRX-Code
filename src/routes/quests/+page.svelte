@@ -79,6 +79,8 @@
   let currentId = $state('')
   let rows = $state<PhxQuestRow[]>([])
   let missing = $state<PhxQuestRow[]>([])
+  /** 当前语言包里的商人显示名：SPT 5 新增商人随数据返回，不再要求前端逐个登记 */
+  let traderNames = $state<Record<string, string>>({})
   let loaded = $state(false)
   /** 加载失败时的真错误（失败态不许被骨架屏掩盖，见感官层基线 §二） */
   let errMsg = $state('')
@@ -116,7 +118,7 @@
       if (seg === 'undone' && r.status === 'Success') return false
       if (seg === 'done' && r.status !== 'Success') return false
       if (curTrader && r.trader !== curTrader) return false
-      if (q && !`${r.questName} ${traderDisplay(r.trader)}`.toLowerCase().includes(q)) return false
+      if (q && !`${questTitle(r)} ${r.qid} ${traderDisplay(r.trader)}`.toLowerCase().includes(q)) return false
       return true
     })
   })
@@ -130,20 +132,18 @@
     })).filter((g) => g.rows.length > 0)
   )
 
-  /** 左栏商人分组：只列真的有任务的商人（含未知），按计数降序 */
+  /** 左栏商人分组：只列真的有任务的商人；旧商人沿用原稿头像，新商人采用数据里的名字 */
   const traderGroups = $derived.by(() => {
     // 这里只是派生计算用的局部累加器，不参与响应式，用普通对象即可
     const counts: Record<string, number> = {}
     for (const r of filtered) counts[r.trader] = (counts[r.trader] ?? 0) + 1
-    const known = KNOWN.filter((k) => counts[k.id]).map((k) => ({
-      id: k.id,
-      label: t(k.key),
-      av: k.av,
-      n: counts[k.id] ?? 0
-    }))
-    const unknown = counts['unknown'] ?? 0
-    const out = unknown ? [...known, { id: 'unknown', label: t('traders.name.unknown'), av: '？', n: unknown }] : known
-    return out.sort((a, b) => b.n - a.n)
+    return Object.entries(counts).map(([id, n]) => {
+      const k = KNOWN.find((item) => item.id === id)
+      if (k) return { id, label: t(k.key), av: k.av, n }
+      const name = traderNames[id]?.trim() || t('traders.name.unknown')
+      const av = id === 'unknown' || !traderNames[id]?.trim() ? '？' : (Array.from(name)[0] ?? '？').toUpperCase()
+      return { id, label: name, av, n }
+    }).sort((a, b) => b.n - a.n)
   })
 
   /** 选中的任务（右栏详情） */
@@ -161,21 +161,30 @@
 
   const knownOf = (tid: string) => KNOWN.find((k) => k.id === tid)
 
-  /** 商人副行「中文名 英文名」；未知或查无一律显示「未知商人」 */
+  /** 商人副行：旧商人保留「中文名 英文名」，新增商人直接用所选语言包的名字 */
   function traderDisplay(tid: string): string {
     const k = knownOf(tid)
-    return k ? `${t(k.key)} ${k.en}` : t('traders.name.unknown')
+    if (k) return `${t(k.key)} ${k.en}`
+    return traderNames[tid]?.trim() || t('traders.name.unknown')
   }
 
-  /** 头像字：已知商人用稿图西里尔/拉丁原值，未知用「？」 */
+  /** 头像字：旧商人沿用稿图原值，新商人取名字首字，真正查无时仍用「？」 */
   function avOf(row: PhxQuestRow): string {
-    return knownOf(row.trader)?.av ?? '？'
+    const k = knownOf(row.trader)
+    if (k) return k.av
+    const name = traderNames[row.trader]?.trim()
+    return name ? (Array.from(name)[0] ?? '？').toUpperCase() : '？'
   }
 
   /** 状态文案：10 枚举走本地化，意外值原样显示 */
   function statusLabel(en: string): string {
     const s = STATUSES.find((x) => x.en === en)
     return s ? t(s.key) : en
+  }
+
+  /** SPT 5 少数模板没有显示名：用本地化的中性称呼，不在界面裸露任务编号。 */
+  function questTitle(row: Pick<PhxQuestRow, 'questName'>): string {
+    return row.questName.trim() || t('quests.unnamed')
   }
 
   const pillOf = (s: string): string => STATUS_PILL[s] ?? 'st-open'
@@ -283,6 +292,7 @@
     if (!currentId) {
       rows = []
       missing = []
+      traderNames = {}
       booting = false
       return
     }
@@ -294,16 +304,19 @@
       if (!data) {
         rows = []
         missing = []
+        traderNames = {}
         errMsg = t('quests.load.nodata')
         booting = false
         return
       }
       rows = data.rows
       missing = data.missing
+      traderNames = data.traderNames ?? {}
       loaded = true
     } catch (e) {
       rows = []
       missing = []
+      traderNames = {}
       errMsg = `${t('quests.load.failed')}: ${String(e)}`
     }
     booting = false
@@ -469,7 +482,7 @@
                     <button class="qpick" type="button" onclick={() => pickQuest(row)}>
                       <span class="tav">{avOf(row)}</span>
                       <div class="qinfo">
-                        <div class="qname">{row.questName || row.qid.slice(0, 8)}</div>
+                        <div class="qname">{questTitle(row)}</div>
                         <div class="qmeta">
                           {traderDisplay(row.trader)}{#if row.unlockHint}<span class="unlock"> · {t('quests.hint.unlocked', { name: row.unlockHint })}</span>{/if}
                         </div>
@@ -496,7 +509,7 @@
           {#if selQuest}
             <div class="card mini">
               <div class="mini-h">
-                <span class="dname">{selQuest.questName || selQuest.qid.slice(0, 8)}</span>
+                <span class="dname">{questTitle(selQuest)}</span>
                 <span class="pill {pillOf(selQuest.status)}">{statusLabel(selQuest.status)}</span>
               </div>
               <div class="dmeta">{traderDisplay(selQuest.trader)}</div>
@@ -568,7 +581,7 @@
 <PhxDialog
   bind:open={dlgOpen}
   heading={t('quests.dlg.rm.title')}
-  text={t('quests.dlg.rm.text', { name: dlgRow?.questName ?? '' })}
+    text={t('quests.dlg.rm.text', { name: dlgRow ? questTitle(dlgRow) : '' })}
   danger
   confirmText={t('quests.dlg.rm.ok')}
   onconfirm={confirmRemove}

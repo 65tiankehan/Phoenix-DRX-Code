@@ -34,7 +34,9 @@ pub struct ScavData {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum ScavOp {
-    RemoveItems { ids: Vec<String> },
+    RemoveItems {
+        ids: Vec<String>,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,10 +51,9 @@ pub fn load_scav(app: &AppHandle, id: &str) -> Option<ScavData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value = serde_json::from_str(
-        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
-    )
-    .ok()?;
+    let raw: Value =
+        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
+            .ok()?;
     let scav = raw.pointer("/characters/scav")?;
     let inv = scav.get("Inventory");
     let items_raw = inv

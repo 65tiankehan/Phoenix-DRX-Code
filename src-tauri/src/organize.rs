@@ -415,9 +415,7 @@ pub fn organize(
     // 枪的实际占地随配件变化（一根长消音器就能把 2×5 撑大），按模板 Width/Height
     // 算出来的格子进游戏会被判越界，整件被丢进「整理档位」——2026-12-03 的真实事故。
     // 这里只做「请出来」：仓库有空位就搬回顶层，没空位就留在原箱并计入告警，绝不删。
-    let (evicted, evict_left) = evict_weapons(
-        &mut raw, &stash_id, &meta, &db, &mut grid, cols, rows, &row_iter, right,
-    )?;
+    let (evicted, evict_left) = evict_weapons(&mut raw, &stash_id, &meta, &db, &mut grid, cols, rows, &row_iter, right)?;
     report.evicted = evicted;
     if evict_left > 0 {
         report.warnings.push(format!(
@@ -452,16 +450,10 @@ pub fn organize(
             if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id.as_str()) {
                 continue;
             }
-            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else {
-                continue;
-            };
+            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
             let (pw, ph) = db.entries.get(tpl).map(|p| p.size()).unwrap_or((1, 1));
-            let Some((x, y, rot)) = child_loc(&raw, id) else {
-                continue;
-            };
+            let Some((x, y, rot)) = child_loc(&raw, id) else { continue };
             let (w, h) = if rot { (ph, pw) } else { (pw, ph) };
             mark(&mut after, cols, rows, x, y, w, h, true);
         }
@@ -531,11 +523,7 @@ pub fn organize(
     // 用不到的行它才会收；奇数按游戏口径进位成偶数，从不动模板本身的 68 行。
     if opts.shrink_rows && bonus_before > 0 {
         let need = report.rows_after;
-        let mut bonus_after = if need > base_rows {
-            need - base_rows
-        } else {
-            0
-        };
+        let mut bonus_after = if need > base_rows { need - base_rows } else { 0 };
         if bonus_after % 2 > 0 {
             bonus_after += 1;
         }
@@ -593,10 +581,7 @@ fn collect_into_boxes(
     let containers: Vec<(String, String, i64, i64)> = cells
         .iter()
         .filter(|c| wanted.iter().any(|w| w == &c.tpl))
-        .filter_map(|c| {
-            meta.grid_of(&c.tpl)
-                .map(|(w, h)| (c.id.clone(), c.tpl.clone(), w, h))
-        })
+        .filter_map(|c| meta.grid_of(&c.tpl).map(|(w, h)| (c.id.clone(), c.tpl.clone(), w, h)))
         .collect();
     if containers.is_empty() {
         return Ok((0, Vec::new()));
@@ -638,9 +623,7 @@ fn collect_into_boxes(
         if !repack {
             if let Some(kids) = children_of.get(cid) {
                 for (kid, ktpl) in kids {
-                    let Some(props) = db.entries.get(ktpl) else {
-                        continue;
-                    };
+                    let Some(props) = db.entries.get(ktpl) else { continue };
                     let (w, h) = props.size();
                     let (x, y, rot) = child_loc(raw, kid).unwrap_or((0, 0, false));
                     let (w, h) = if rot { (h, w) } else { (w, h) };
@@ -665,9 +648,7 @@ fn collect_into_boxes(
         for (cid, _, _, _) in &containers {
             if let Some(kids) = children_of.get(cid) {
                 for (kid, ktpl) in kids {
-                    let Some(props) = db.entries.get(ktpl) else {
-                        continue;
-                    };
+                    let Some(props) = db.entries.get(ktpl) else { continue };
                     let (w, h) = props.size();
                     cands.push((kid.clone(), ktpl.clone(), w, h));
                 }
@@ -881,14 +862,8 @@ fn fill_one_grids(
             };
             let (w, h) = props.size();
             let loc = it.get("location");
-            let x = loc
-                .and_then(|l| l.get("x"))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0) as i64;
-            let y = loc
-                .and_then(|l| l.get("y"))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0) as i64;
+            let x = loc.and_then(|l| l.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+            let y = loc.and_then(|l| l.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
             let rot = loc
                 .and_then(|l| l.get("r"))
                 .and_then(|v| v.as_str())
@@ -1051,7 +1026,15 @@ fn fill_rig_and_pockets(
         if let Some((pid, ptpl)) = &pockets {
             if let Some(specs) = meta.grid_specs(ptpl) {
                 pocket_filled = fill_one_grids(
-                    raw, pid, specs, db, meta, &cands, &mut used, &mut plan, true,
+                    raw,
+                    pid,
+                    specs,
+                    db,
+                    meta,
+                    &cands,
+                    &mut used,
+                    &mut plan,
+                    true,
                 );
             }
         }
@@ -1060,7 +1043,15 @@ fn fill_rig_and_pockets(
         if let Some((rid, rtpl)) = &rig {
             if let Some(specs) = meta.grid_specs(rtpl) {
                 rig_filled = fill_one_grids(
-                    raw, rid, specs, db, meta, &cands, &mut used, &mut plan, false,
+                    raw,
+                    rid,
+                    specs,
+                    db,
+                    meta,
+                    &cands,
+                    &mut used,
+                    &mut plan,
+                    false,
                 );
             }
         }
@@ -1072,11 +1063,7 @@ fn fill_rig_and_pockets(
             .and_then(|v| v.as_array_mut())
         {
             for it in list.iter_mut() {
-                let Some(id) = it
-                    .get("_id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                else {
+                let Some(id) = it.get("_id").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
                     continue;
                 };
                 let Some((_, parent, slot, x, y, rot)) = plan.iter().find(|p| p.0 == id) else {
@@ -1128,14 +1115,8 @@ fn read_cells(
         };
         let (w, h) = props.size();
         let loc = it.get("location");
-        let x = loc
-            .and_then(|l| l.get("x"))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0) as i64;
-        let y = loc
-            .and_then(|l| l.get("y"))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0) as i64;
+        let x = loc.and_then(|l| l.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+        let y = loc.and_then(|l| l.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
         let rot = loc
             .and_then(|l| l.get("r"))
             .and_then(|v| v.as_str())
@@ -1259,16 +1240,10 @@ fn stash_rows_used(raw: &Value, stash_id: &str, db: &ItemsDb) -> i64 {
         if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
             continue;
         }
-        let Some(id) = it.get("_id").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else {
-            continue;
-        };
+        let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+        let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
         let (pw, ph) = db.entries.get(tpl).map(|p| p.size()).unwrap_or((1, 1));
-        let Some((_, y, rot)) = child_loc(raw, id) else {
-            continue;
-        };
+        let Some((_, y, rot)) = child_loc(raw, id) else { continue };
         let h = if rot { pw } else { ph };
         used = used.max(y + h);
     }
@@ -1302,12 +1277,8 @@ fn evict_weapons(
             if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
                 continue;
             }
-            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else {
-                continue;
-            };
+            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
             if meta.grid_of(tpl).is_some() {
                 containers.push(id.to_string());
             }
@@ -1324,21 +1295,15 @@ fn evict_weapons(
         .and_then(|v| v.as_array())
     {
         for it in items {
-            let Some(pid) = it.get("parentId").and_then(|v| v.as_str()) else {
-                continue;
-            };
+            let Some(pid) = it.get("parentId").and_then(|v| v.as_str()) else { continue };
             if !containers.iter().any(|c| c == pid) {
                 continue;
             }
             if it.get("slotId").and_then(|v| v.as_str()) != Some("main") {
                 continue;
             }
-            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else {
-                continue;
-            };
+            let Some(id) = it.get("_id").and_then(|v| v.as_str()) else { continue };
+            let Some(tpl) = it.get("_tpl").and_then(|v| v.as_str()) else { continue };
             if meta.is_weapon(tpl) {
                 guns.push((id.to_string(), tpl.to_string()));
             }
@@ -1433,12 +1398,8 @@ fn read_back(raw: &Value, id: &str) -> Option<(i64, i64, bool)> {
         .find(|x| x.get("_id").and_then(|v| v.as_str()) == Some(id))?;
     let loc = it.get("location");
     Some((
-        loc.and_then(|l| l.get("x"))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0) as i64,
-        loc.and_then(|l| l.get("y"))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0) as i64,
+        loc.and_then(|l| l.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+        loc.and_then(|l| l.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
         loc.and_then(|l| l.get("r"))
             .and_then(|v| v.as_str())
             .map(|r| r.eq_ignore_ascii_case("Vertical"))
@@ -1538,7 +1499,11 @@ fn largest_free_rect(g: &[bool], cols: i64, rows: i64) -> i64 {
         // 单调栈求每行直方图最大矩形
         let mut stack: Vec<(i64, i64)> = Vec::new(); // (起始列, 高度)
         for x in 0..=cols {
-            let h = if x == cols { 0 } else { heights[x as usize] };
+            let h = if x == cols {
+                0
+            } else {
+                heights[x as usize]
+            };
             let mut start = x;
             while let Some(&(sx, sh)) = stack.last() {
                 if sh <= h {
@@ -1575,10 +1540,7 @@ fn category_orders(db_dir: &str) -> HashMap<String, (usize, usize)> {
             continue;
         };
         match c.get("ParentId").and_then(|x| x.as_str()) {
-            Some(p) if !p.is_empty() => children
-                .entry(p.to_string())
-                .or_default()
-                .push(id.to_string()),
+            Some(p) if !p.is_empty() => children.entry(p.to_string()).or_default().push(id.to_string()),
             _ => roots.push(id.to_string()),
         }
     }
@@ -1666,11 +1628,7 @@ mod tests {
 
         let (moved, ids) = collect_into_boxes(&mut raw, &mut cells, &meta, &db, &boxes_arg, false)
             .expect("归箱不该报错");
-        assert_eq!(
-            moved as usize,
-            wanted.len(),
-            "每把钥匙 / 钥匙卡都该进对应容器"
-        );
+        assert_eq!(moved as usize, wanted.len(), "每把钥匙 / 钥匙卡都该进对应容器");
 
         let holder_id = |tpl: &str| {
             cells

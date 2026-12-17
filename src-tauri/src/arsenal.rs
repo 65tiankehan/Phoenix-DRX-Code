@@ -100,11 +100,10 @@ fn eq_loose(a: &str, b: &str) -> bool {
 
 /// 解析上下文：items.json 原始表（ShortName/_id/MaxDurability）+ ItemPresets
 pub(crate) struct Ctx {
-    items: HashMap<String, Value>,        // tpl -> entry
+    items: HashMap<String, Value>, // tpl -> entry
     short_index: HashMap<String, String>, // lower(shortname) -> tpl
-    presets: Vec<(String, String)>,       // (preset_id, _name)
-}
-fn load_ctx(app: &AppHandle) -> Result<Ctx, String> {
+    presets: Vec<(String, String)>, // (preset_id, _name)
+}fn load_ctx(app: &AppHandle) -> Result<Ctx, String> {
     let db = database_dir(app).ok_or("未选择 SPT 服务器")?;
     Ok(ctx_from_db(&db))
 }
@@ -121,9 +120,7 @@ pub(crate) fn ctx_from_db(db: &str) -> Ctx {
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
                 if !short.is_empty() {
-                    short_index
-                        .entry(short.to_lowercase())
-                        .or_insert_with(|| tpl.clone());
+                    short_index.entry(short.to_lowercase()).or_insert_with(|| tpl.clone());
                 }
                 items.insert(tpl, entry);
             }
@@ -142,11 +139,7 @@ pub(crate) fn ctx_from_db(db: &str) -> Ctx {
             }
         }
     }
-    Ctx {
-        items,
-        short_index,
-        presets,
-    }
+    Ctx { items, short_index, presets }
 }
 
 /// 全部套装的解析结果（(set_id, 是否全部解析成功)），供真机自检使用
@@ -158,10 +151,7 @@ pub(crate) fn resolve_all(db: &str) -> Vec<(String, bool)> {
         Err(_) => return Vec::new(),
     };
     let empty = Vec::new();
-    let raw_sets = defs
-        .get("sets")
-        .and_then(|v| v.as_array())
-        .unwrap_or(&empty);
+    let raw_sets = defs.get("sets").and_then(|v| v.as_array()).unwrap_or(&empty);
     let mut out = Vec::new();
     for rs in raw_sets {
         let Ok(def) = serde_json::from_value::<SetDef>(rs.clone()) else {
@@ -227,23 +217,14 @@ fn fallback_label(label: Option<&String>, candidates: &[String], tpl: Option<&St
 
 fn piece_view(kind: &str, resolved: Option<(String, String)>, fallback: String) -> ArsenalPiece {
     match resolved {
-        Some((_, name)) => ArsenalPiece {
-            kind: kind.into(),
-            name: Some(name),
-            detail: String::new(),
-        },
-        None => ArsenalPiece {
-            kind: kind.into(),
-            name: None,
-            detail: fallback,
-        },
+        Some((_, name)) => ArsenalPiece { kind: kind.into(), name: Some(name), detail: String::new() },
+        None => ArsenalPiece { kind: kind.into(), name: None, detail: fallback },
     }
 }
 
 /// 读取 12 套套餐（含对真实库的解析结果；前端渲染左墙右详）
 #[tauri::command]
 pub async fn arsenal_load(app: AppHandle) -> Result<Vec<ArsenalSet>, String> {
-    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let ctx = load_ctx(&app)?;
         let defs: Value = serde_json::from_str(SETS_JSON).map_err(|e| e.to_string())?;
@@ -299,7 +280,6 @@ pub async fn arsenal_apply(
     set_id: String,
     weapon_only: bool,
 ) -> Result<Option<String>, String> {
-    crate::native::ensure_legacy_current(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let ctx = load_ctx(&app)?;
         let defs: Value = serde_json::from_str(SETS_JSON).map_err(|e| e.to_string())?;
@@ -348,9 +328,7 @@ pub async fn arsenal_apply(
         if !weapon_only {
             let mut n = seq + 1;
             for p in &def.armor {
-                let Some((tpl, _)) = resolve_piece(&ctx, p) else {
-                    continue;
-                };
+                let Some((tpl, _)) = resolve_piece(&ctx, p) else { continue };
                 add_gear(&mut raw, &stash_id, &tpl, &db_dir, &db, &ctx, n)?;
                 n += 1;
             }
@@ -437,10 +415,7 @@ mod tests {
         Ctx {
             items: map,
             short_index: idx,
-            presets: presets
-                .iter()
-                .map(|(a, b)| (a.to_string(), b.to_string()))
-                .collect(),
+            presets: presets.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
         }
     }
 
@@ -452,10 +427,7 @@ mod tests {
             label: Some("AK-74M".into()),
             candidates: vec!["不存在的名字".into()],
         });
-        assert_eq!(
-            resolve_weapon(&c, &def),
-            Some(("p1".into(), "AK-74M".into()))
-        );
+        assert_eq!(resolve_weapon(&c, &def), Some(("p1".into(), "AK-74M".into())));
     }
 
     #[test]
@@ -466,10 +438,7 @@ mod tests {
             label: None,
             candidates: vec!["AK-74M_default".into()],
         });
-        assert_eq!(
-            resolve_weapon(&c, &def),
-            Some(("p1".into(), "AK-74M Default".into()))
-        );
+        assert_eq!(resolve_weapon(&c, &def), Some(("p1".into(), "AK-74M Default".into())));
     }
 
     #[test]
@@ -480,10 +449,7 @@ mod tests {
             label: None,
             candidates: vec!["AK-74M Default".into()],
         });
-        assert_eq!(
-            resolve_weapon(&c, &def),
-            Some(("p1".into(), "AK-74M Default".into()))
-        );
+        assert_eq!(resolve_weapon(&c, &def), Some(("p1".into(), "AK-74M Default".into())));
     }
 
     #[test]
@@ -495,10 +461,7 @@ mod tests {
             label: Some("6B13 丛林".into()),
             candidates: vec![],
         };
-        assert_eq!(
-            resolve_piece(&c, &p),
-            Some(("t1".into(), "6B13 丛林".into()))
-        );
+        assert_eq!(resolve_piece(&c, &p), Some(("t1".into(), "6B13 丛林".into())));
     }
 
     #[test]
@@ -511,10 +474,7 @@ mod tests {
             candidates: vec![],
         };
         assert_eq!(resolve_piece(&c, &p), None);
-        assert_eq!(
-            fallback_label(p.label.as_ref(), &p.candidates, p.tpl.as_ref()),
-            "配错的"
-        );
+        assert_eq!(fallback_label(p.label.as_ref(), &p.candidates, p.tpl.as_ref()), "配错的");
     }
 
     #[test]
@@ -526,21 +486,12 @@ mod tests {
         for s in sets {
             let d: SetDef = serde_json::from_value(s.clone()).unwrap();
             let w = d.weapon.as_ref().expect("套装缺 weapon");
-            assert!(
-                w.preset.is_some() || !w.candidates.is_empty(),
-                "{} 武器无标识",
-                d.id
-            );
+            assert!(w.preset.is_some() || !w.candidates.is_empty(), "{} 武器无标识", d.id);
             if let Some(p) = &w.preset {
                 assert_eq!(p.len(), 24, "{} 武器 preset id 长度不对", d.id);
             }
             for p in &d.armor {
-                assert!(
-                    p.tpl.is_some() || !p.candidates.is_empty(),
-                    "{} 的 {} 无标识",
-                    d.id,
-                    p.kind
-                );
+                assert!(p.tpl.is_some() || !p.candidates.is_empty(), "{} 的 {} 无标识", d.id, p.kind);
                 if let Some(t) = &p.tpl {
                     assert_eq!(t.len(), 24, "{} 的 {} tpl 长度不对", d.id, p.kind);
                 }
@@ -553,11 +504,7 @@ mod tests {
     fn real_database_resolves_all_twelve_sets() {
         let rows = resolve_all(r"E:\EFT\SPT_Runtime\SPT_Data\database");
         assert_eq!(rows.len(), 12);
-        let failed: Vec<_> = rows
-            .iter()
-            .filter(|(_, ok)| !ok)
-            .map(|(id, _)| id.clone())
-            .collect();
+        let failed: Vec<_> = rows.iter().filter(|(_, ok)| !ok).map(|(id, _)| id.clone()).collect();
         assert!(failed.is_empty(), "以下套装有未解析项：{:?}", failed);
     }
 }

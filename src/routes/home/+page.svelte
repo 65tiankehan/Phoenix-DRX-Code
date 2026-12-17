@@ -17,7 +17,6 @@
     phxTraders,
     phxSkills,
     phxHealth,
-    phxNative,
     type PhxProfileHero,
     type PhxProfileMeta,
     type PhxIssueRow,
@@ -27,20 +26,12 @@
     type PhxTradersData,
     type PhxSkillsData,
     type PhxHealthData,
-    type PhxHealthSide,
-    type PhxNativeStatus,
-    type PhxNativeOverview
+    type PhxHealthSide
   } from '$lib/ipc'
   import PhxDropdown from '$lib/components/PhxDropdown.svelte'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
   import PhxIssueSheet from '$lib/components/PhxIssueSheet.svelte'
   import PhxHomeFeed from '$lib/components/PhxHomeFeed.svelte'
-  import PhxNativeMedkit from '$lib/components/PhxNativeMedkit.svelte'
-  import PhxNativeStash from '$lib/components/PhxNativeStash.svelte'
-  import PhxNativeStack from '$lib/components/PhxNativeStack.svelte'
-  import PhxNativeMerge from '$lib/components/PhxNativeMerge.svelte'
-  import PhxNativeSplit from '$lib/components/PhxNativeSplit.svelte'
-  import PhxNativeMove from '$lib/components/PhxNativeMove.svelte'
 
   /** 骨架镜像占位行序号（boot 层内部件用） */
   const skRows = (n: number) => [...Array(n).keys()]
@@ -162,12 +153,6 @@
   let traders = $state<PhxTradersData | null>(null)
   let skills = $state<PhxSkillsData | null>(null)
   let health = $state<PhxHealthData | null>(null)
-  // 0.5.0 原生只读底座：先识别版本，再决定走旧首页还是只读概览；识别完成前不挂旧数据。
-  let modeReady = $state(false)
-  let nativeStatus = $state<PhxNativeStatus | null>(null)
-  let nativeOverview = $state<PhxNativeOverview | null>(null)
-  let nativeOverviewFailed = $state(false)
-  let loadSeq = 0
 
   const ddOptions = $derived(profiles.map((p) => ({ value: p.id, label: p.id })))
 
@@ -265,7 +250,6 @@
   const traderRows = $derived.by(() => {
     if (!traders) return []
     return traders.traders.slice(0, 5).map((tr) => ({
-      id: tr.id,
       nickname: tr.nickname,
       level: tr.loyaltyLevel,
       maxLevel: tr.maxLevel,
@@ -361,115 +345,28 @@
     health = hpRes.status === 'fulfilled' ? hpRes.value : null
   }
 
-  function clearLegacyData(): void {
-    hero = null
-    issueCount = 0
-    sheetOpen = false
-    sheetIssues = []
-    saving = false
-    quests = null
-    hideout = null
-    stash = null
-    traders = null
-    skills = null
-    health = null
-  }
-
-  /**
-   * 按真实版本分流：只有 legacy 才碰旧读写器；5.0 只调 native_overview（Rust 只算不写）；
-   * blocked / empty 直接停在阻断说明，不调用任何旧域命令。
-   */
-  async function loadSelected(seq: number, id: string): Promise<void> {
-    clearLegacyData()
-    nativeOverview = null
-    nativeOverviewFailed = false
-    const status = await phxNative.status()
-    if (seq !== loadSeq) return
-    nativeStatus = status
-    if (status.mode === 'read_only') {
-      if (id) {
-        try {
-          const view = await phxNative.overview(id)
-          if (seq !== loadSeq) return
-          nativeOverview = view
-        } catch {
-          if (seq !== loadSeq) return
-          nativeOverviewFailed = true
-        }
-      }
-      if (seq === loadSeq) modeReady = true
-      return
-    }
-    if (status.mode !== 'legacy') {
-      if (seq === loadSeq) modeReady = true
-      return
-    }
-    await loadHeroData()
-    if (seq !== loadSeq) return
-    issueCount = currentId ? (await phxIssues.scan(currentId)).length : 0
-    if (seq !== loadSeq) return
-    await loadTiles()
-    if (seq === loadSeq) modeReady = true
-  }
-
-  /** 全量刷新：列表 → 当前选择（失效回退首个）→ 版本识别 → 对应概览 */
+  /** 全量刷新：列表 → 当前选择（失效回退首个）→ 概览数据 → 问题计数 → 六路 tile */
   async function refresh(): Promise<void> {
-    const seq = ++loadSeq
-    modeReady = false
     booting = true
-    try {
-      const list = await phxProfile.list()
-      if (seq !== loadSeq) return
-      profiles = list
-      let id = await phxProfile.current()
-      if (seq !== loadSeq) return
-      if (id && !list.some((p) => p.id === id)) id = null
-      if (!id && list.length > 0) id = list[0].id
-      if (id && id !== currentId) await phxProfile.use(id)
-      if (seq !== loadSeq) return
-      currentId = id ?? ''
-      await loadSelected(seq, currentId)
-    } catch {
-      if (seq !== loadSeq) return
-      clearLegacyData()
-      nativeOverview = null
-      nativeStatus = {
-        mode: 'blocked',
-        access: 'blocked',
-        versionFamily: null,
-        layout: 'unknown',
-        reason: 'status_check_failed'
-      }
-      modeReady = true
-    } finally {
-      if (seq === loadSeq) booting = false
-    }
+    const list = await phxProfile.list()
+    profiles = list
+    let id = await phxProfile.current()
+    if (id && !list.some((p) => p.id === id)) id = null
+    if (!id && list.length > 0) id = list[0].id
+    if (id && id !== currentId) await phxProfile.use(id)
+    currentId = id ?? ''
+    await loadHeroData()
+    issueCount = currentId ? (await phxIssues.scan(currentId)).length : 0
+    await loadTiles()
+    booting = false
   }
 
   async function onPick(id: string): Promise<void> {
     if (id === currentId) return
-    const seq = ++loadSeq
-    modeReady = false
     currentId = id
-    try {
-      await phxProfile.use(id)
-      if (seq !== loadSeq) return
-      await loadSelected(seq, id)
-    } catch {
-      if (seq !== loadSeq) return
-      clearLegacyData()
-      nativeOverview = null
-      nativeStatus = {
-        mode: 'blocked',
-        access: 'blocked',
-        versionFamily: null,
-        layout: 'unknown',
-        reason: 'status_check_failed'
-      }
-      modeReady = true
-    } finally {
-      if (seq === loadSeq) booting = false
-    }
+    await phxProfile.use(id)
+    await loadHeroData()
+    await loadTiles()
   }
 
   /**
@@ -477,7 +374,7 @@
    * ask 弹窗期间 saving 持续为真，弹窗结束（resolve）后继续或放弃。
    */
   async function onSave(): Promise<void> {
-    if (!modeReady || nativeStatus?.mode !== 'legacy' || !hero || saving) return
+    if (!hero || saving) return
     saving = true
     try {
       const settings = await phxSettings.get()
@@ -507,10 +404,6 @@
 
   /** 写盘（Rust 侧先落备份）+ 成败反馈 */
   async function doSave(): Promise<void> {
-    if (!modeReady || nativeStatus?.mode !== 'legacy' || !hero) {
-      saving = false
-      return
-    }
     try {
       await phxProfile.save(hero!.id)
       toast.success(t('home.toast.saved'))
@@ -524,7 +417,7 @@
   /** 问题弹窗结束：save = 已忽略或全部处理完，继续写盘；cancel = 放弃本次保存 */
   function onSheetResolve(action: 'save' | 'cancel'): void {
     sheetOpen = false
-    if (action === 'cancel' || !hero || nativeStatus?.mode !== 'legacy') {
+    if (action === 'cancel' || !hero) {
       saving = false
       return
     }
@@ -554,29 +447,6 @@
     if (entry.to) void goto(resolve(entry.to))
   }
 
-  function roleName(key: string): string {
-    if (key === 'pmc') return t('native.role.pmc')
-    if (key === 'scav') return t('native.role.scav')
-    return key.toUpperCase()
-  }
-
-  function layoutName(layout: string): string {
-    if (layout === 'native5_templates') return t('native.layout.native5')
-    if (layout === 'legacy_root') return t('native.layout.legacy_root')
-    return t('native.layout.unknown')
-  }
-
-  function capabilityName(domain: string): string {
-    const key = `native.cap.${domain}` as MessageKey
-    const label = t(key)
-    return label === key ? domain : label
-  }
-
-  const nativeProfileName = $derived.by(() => {
-    const p = profiles.find((x) => x.id === currentId)
-    return p?.nickname || currentId
-  })
-
   onMount(() => {
     void refresh()
     // 托盘「切换存档」后刷新首页（Rust 侧 emit；本页卸载时退订）
@@ -587,204 +457,6 @@
   })
 </script>
 
-{#if !modeReady || !nativeStatus}
-  <div class="native-page" aria-live="polite">
-    <div class="main-head">
-      <div>
-        <div class="large-title">{t('native.title')}</div>
-        <div class="head-meta">{t('native.checking')}</div>
-      </div>
-    </div>
-    <div class="native-scroll phx-hide-scroll">
-      <div class="native-state">{t('native.checking')}</div>
-    </div>
-  </div>
-{:else if nativeStatus.mode !== 'legacy'}
-  <div class="native-page">
-    <div class="main-head">
-      <div>
-        <div class="title-line">
-          <div class="large-title">{t('native.title')}</div>
-          <span class="native-badge" class:ro={nativeStatus.mode === 'read_only'}>
-            {nativeStatus.mode === 'read_only' ? t('native.badge.readonly') : t('native.badge.closed')}
-          </span>
-        </div>
-        <div class="head-meta">
-          {nativeStatus.mode === 'read_only' ? t('native.subtitle') : t('native.gate.blockedBody')}
-        </div>
-      </div>
-      <div class="head-actions">
-        <button type="button" class="btn secondary" onclick={() => void goto(resolve('/server-select'))}>
-          {t('native.act.back')}
-        </button>
-      </div>
-    </div>
-
-    <div class="native-scroll phx-hide-scroll">
-      {#if nativeStatus.mode === 'read_only'}
-        {#if nativeOverview}
-          <section class="native-card">
-            <div class="card-title">{t('native.identity.title')}</div>
-            <div class="identity-grid">
-              <div class="identity-cell">
-                <span class="cell-label">{t('native.identity.profile')}</span>
-                <span class="cell-value">{nativeProfileName}</span>
-              </div>
-              <div class="identity-cell">
-                <span class="cell-label">{t('native.identity.version')}</span>
-                <span class="cell-value mono">{nativeStatus.versionFamily ?? t('native.unknown')}</span>
-              </div>
-              <div class="identity-cell">
-                <span class="cell-label">{t('native.identity.layout')}</span>
-                <span class="cell-value">{layoutName(nativeOverview.database.layout)}</span>
-              </div>
-            </div>
-            <div class="metric-grid">
-              <div class="metric">
-                <b>{nativeOverview.database.templateCount}</b>
-                <span>{t('native.stats.templates')}</span>
-              </div>
-              <div class="metric">
-                <b>{nativeOverview.database.itemTemplates}</b>
-                <span>{t('native.stats.items')}</span>
-              </div>
-              <div class="metric">
-                <b>{nativeOverview.database.nodeTemplates}</b>
-                <span>{t('native.stats.nodes')}</span>
-              </div>
-              <div class="metric">
-                <b>{nativeOverview.database.otherTemplates}</b>
-                <span>{t('native.stats.other')}</span>
-              </div>
-            </div>
-          </section>
-
-          <PhxNativeMedkit profileId={currentId} />
-          <PhxNativeStash profileId={currentId} />
-          <PhxNativeStack profileId={currentId} />
-          <PhxNativeMerge profileId={currentId} />
-          <PhxNativeSplit profileId={currentId} />
-          <PhxNativeMove profileId={currentId} />
-
-          <div class="section-title">{t('native.roles.title')}</div>
-          {#each nativeOverview.roles as role (role.key)}
-            <section class="native-card">
-              <div class="card-head">
-                <div class="card-title">{roleName(role.key)}</div>
-                <span class="role-key">{role.key}</span>
-              </div>
-              <div class="metric-grid">
-                <div class="metric">
-                  <b>{role.inventoryRecords}</b>
-                  <span>{t('native.role.inventoryRecords')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.uniqueIds}</b>
-                  <span>{t('native.role.uniqueIds')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.topLevelItems}</b>
-                  <span>{t('native.role.topLevelItems')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.stashDirectItems}</b>
-                  <span>{t('native.role.stashDirectItems')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.danglingParents}</b>
-                  <span>{t('native.role.danglingParents')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.missingTemplates}</b>
-                  <span>{t('native.role.missingTemplates')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.quests}</b>
-                  <span>{t('native.role.quests')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.hideoutAreas}</b>
-                  <span>{t('native.role.hideoutAreas')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.skillsCommon}</b>
-                  <span>{t('native.role.skillsCommon')}</span>
-                </div>
-                <div class="metric">
-                  <b>{role.skillsMastering}</b>
-                  <span>{t('native.role.skillsMastering')}</span>
-                </div>
-              </div>
-
-              {#if role.stashPreview.length > 0}
-                <div class="preview-head">
-                  <div class="card-title">{t('native.role.stashPreview')}</div>
-                  <div class="preview-note">{t('native.role.stashNote')}</div>
-                </div>
-                <ul class="item-list">
-                  <!-- templateId 做 key 的前提是后端已把同一模板的多叠记录合并为一行（见 native.rs stash_preview）。 -->
-                  {#each role.stashPreview as item (item.templateId)}
-                    <li>
-                      <span class="item-name">{item.name || item.templateId}</span>
-                      <span class="item-count">×{item.count}</span>
-                    </li>
-                  {/each}
-                </ul>
-              {:else}
-                <div class="preview-head">
-                  <div class="card-title">{t('native.role.stashPreview')}</div>
-                  <div class="preview-note">{t('native.role.stashEmpty')}</div>
-                </div>
-              {/if}
-            </section>
-          {/each}
-
-          <section class="native-card">
-            <div class="card-title">{t('native.cap.title')}</div>
-            <div class="preview-note">{t('native.cap.note')}</div>
-            <div class="cap-grid">
-              {#each nativeOverview.capabilities as cap (cap.domain)}
-                <div
-                  class="cap"
-                  class:on={cap.state === 'read_only' && cap.read}
-                  class:trial={cap.state === 'pending_game_validation' || cap.state === 'isolated_copy_verified'}
-                >
-                  <span class="cap-name">{capabilityName(cap.domain)}</span>
-                  <span class="cap-state">
-                    {cap.state === 'read_only' && cap.read
-                      ? t('native.cap.read')
-                      : cap.state === 'isolated_copy_verified'
-                        ? t('native.cap.isolated')
-                        : cap.state === 'pending_game_validation'
-                        ? t('native.cap.pending')
-                        : t('native.cap.unadapted')}
-                  </span>
-                </div>
-              {/each}
-            </div>
-          </section>
-        {:else if nativeOverviewFailed}
-          <div class="native-state">
-            <h2>{t('native.loadError')}</h2>
-            <button type="button" class="btn secondary" onclick={() => void refresh()}>{t('native.retry')}</button>
-          </div>
-        {:else}
-          <div class="native-state" aria-live="polite">{t('native.loading')}</div>
-        {/if}
-      {:else}
-        <div class="native-state">
-          <span class="state-mark">!</span>
-          <h2>
-            {nativeStatus.mode === 'empty' ? t('native.gate.emptyTitle') : t('native.gate.blockedTitle')}
-          </h2>
-          <p>
-            {nativeStatus.mode === 'empty' ? t('native.gate.emptyBody') : t('native.gate.blockedBody')}
-          </p>
-        </div>
-      {/if}
-    </div>
-  </div>
-{:else}
 <div class="page">
   <div class="main-head">
     <div>
@@ -1081,8 +753,7 @@
           <span class="t-chev">›</span>
         </div>
         {#if traderRows.length > 0}
-          <!-- 昵称可重复/为空；商人行来自 TradersInfo 对象，每行的 id（键）才唯一。 -->
-          {#each traderRows as tr (tr.id)}
+          {#each traderRows as tr (tr.nickname)}
             <div class="tr-row">
               <span class="n">{tr.nickname}</span>
               <span class="pips">
@@ -1186,7 +857,6 @@
     onresolve={onSheetResolve}
   />
 </div>
-{/if}
 
 <style>
   /* 02b 稿图原值：页头 + 4 列便当网格（hero + 六路数据 tile + 入口组） */
@@ -1848,242 +1518,5 @@
     align-items: center;
     justify-content: center;
     padding: 0 4px;
-  }
-
-  /* —— 0.5.0 原生只读首页：只读概览 / 统一阻断，不使用任何旧域数据 —— */
-  .native-page {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .title-line {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .native-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--phx-orange);
-    background: var(--phx-orange-dim);
-  }
-  .native-badge.ro {
-    color: var(--phx-green);
-    background: var(--phx-green-dim);
-  }
-  .native-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px 24px 104px;
-  }
-  .native-card {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px 18px;
-    border-radius: var(--phx-r-card);
-    background: var(--phx-surface-2);
-    box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong);
-  }
-  .card-title {
-    font-size: 14px;
-    font-weight: 650;
-    color: var(--phx-text);
-  }
-  .card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .role-key {
-    font-family: var(--phx-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--phx-text-3);
-  }
-  .identity-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .identity-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-    padding: 10px 12px;
-    border-radius: var(--phx-r-btn);
-    background: var(--phx-fill-tertiary);
-  }
-  .cell-label {
-    font-size: 11px;
-    color: var(--phx-text-2);
-  }
-  .cell-value {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--phx-text);
-  }
-  .cell-value.mono {
-    font-family: var(--phx-font-mono);
-  }
-  .metric-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-    gap: 8px;
-  }
-  .metric {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 10px 12px;
-    border-radius: var(--phx-r-btn);
-    background: var(--phx-fill-tertiary);
-  }
-  .metric b {
-    font-size: 20px;
-    font-weight: 650;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    color: var(--phx-text);
-  }
-  .metric span {
-    font-size: 12px;
-    line-height: 1.35;
-    color: var(--phx-text-2);
-  }
-  .section-title {
-    padding: 4px 2px 0;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--phx-text-2);
-  }
-  .preview-head {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .preview-note {
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--phx-text-2);
-  }
-  .item-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .item-list li {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
-    border-radius: var(--phx-r-btn);
-    background: var(--phx-fill-tertiary);
-  }
-  .item-name {
-    font-size: 13px;
-    color: var(--phx-text);
-  }
-  .item-count {
-    font-family: var(--phx-font-mono);
-    font-size: 12px;
-    color: var(--phx-text-2);
-  }
-  .cap-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: 8px;
-  }
-  .cap {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: var(--phx-r-btn);
-    background: var(--phx-fill-tertiary);
-  }
-  .cap.on {
-    background: var(--phx-green-dim);
-  }
-  .cap-name {
-    font-size: 13px;
-    color: var(--phx-text);
-  }
-  .cap-state {
-    flex: none;
-    font-size: 12px;
-    color: var(--phx-text-3);
-  }
-  .cap.on .cap-state {
-    font-weight: 600;
-    color: var(--phx-green);
-  }
-  .cap.trial {
-    background: var(--phx-orange-dim);
-  }
-  .cap.trial .cap-state {
-    font-weight: 600;
-    color: var(--phx-orange);
-  }
-  .native-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    min-height: 260px;
-    padding: 28px;
-    border-radius: var(--phx-r-card);
-    background: var(--phx-surface-2);
-    box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong);
-    text-align: center;
-    font-size: 14px;
-    color: var(--phx-text-2);
-  }
-  .native-state h2 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 650;
-    color: var(--phx-text);
-  }
-  .native-state p {
-    max-width: 460px;
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.65;
-    color: var(--phx-text-2);
-  }
-  .state-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    font-size: 18px;
-    font-weight: 700;
-    color: var(--phx-orange);
-    background: var(--phx-orange-dim);
   }
 </style>

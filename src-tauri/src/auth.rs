@@ -251,7 +251,9 @@ pub async fn auth_device_start(app: AppHandle) -> Result<DeviceCodeStart, String
     let device_code = resp
         .device_code
         .ok_or("GitHub 响应缺少设备码，请检查 OAuth App 是否勾选了设备授权")?;
-    let user_code = resp.user_code.ok_or("GitHub 响应缺少配对码")?;
+    let user_code = resp
+        .user_code
+        .ok_or("GitHub 响应缺少配对码")?;
     let verification_uri = resp
         .verification_uri
         .unwrap_or_else(|| "https://github.com/login/device".to_string());
@@ -341,11 +343,7 @@ async fn poll_token(app: AppHandle, device_code: String, mut interval: u64, expi
                     net_retries += 1;
                     if net_retries >= NET_RETRY_MAX {
                         *lock_flow() = None;
-                        emit_device_error(
-                            &app,
-                            "network",
-                            &format!("网络连接失败，已重试多次：{e}"),
-                        );
+                        emit_device_error(&app, "network", &format!("网络连接失败，已重试多次：{e}"));
                         return;
                     }
                     tokio::time::sleep(Duration::from_secs(u64::from(net_retries) * 5)).await;
@@ -392,9 +390,7 @@ async fn poll_token(app: AppHandle, device_code: String, mut interval: u64, expi
                 emit_device_error(
                     &app,
                     other,
-                    &resp
-                        .error_description
-                        .unwrap_or_else(|| "GitHub 授权失败".to_string()),
+                    &resp.error_description.unwrap_or_else(|| "GitHub 授权失败".to_string()),
                 );
                 return;
             }
@@ -533,3 +529,5 @@ fn emit_session_changed(app: &AppHandle) {
         SessionChangedPayload { configured, login },
     );
 }
+
+

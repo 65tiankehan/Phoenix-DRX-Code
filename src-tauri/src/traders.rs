@@ -15,6 +15,7 @@
 //! - 跳蚤市场仅编辑 rating 一项。
 //! 写回铁律：先备份，后定点替换。
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -45,8 +46,10 @@ pub struct TraderLevel {
 #[serde(rename_all = "camelCase")]
 pub struct TraderRow {
     pub id: String,
-    /// 商人原名（base.json.nickname）；缺失为空串，前端回退本地名
+    /// 当前语言的显示名；SPT 5 新商人取全局语言包，缺失时回退公开名称
     pub nickname: String,
+    /// 英文显示名，供原版商人格副标题使用；不暴露内部标识
+    pub english_name: String,
     /// 头像：`images/trader/avatar/<avatarId>.png` 的 data URL；无图时为 None
     /// （真档实测 12 个商人 11 个有图，Storyteller 在 4.1.6 里没有头像文件）
     pub avatar: Option<String>,
@@ -168,25 +171,47 @@ fn base_info(
     trader_id: &str,
     current_level: i64,
     festive: bool,
-) -> (String, i64, Vec<TraderLevel>, Option<String>) {
+    names: &HashMap<String, String>,
+    english_names: &HashMap<String, String>,
+) -> (String, String, i64, Vec<TraderLevel>, Option<String>) {
     let Some(dir) = database_dir(app) else {
-        return (String::new(), current_level.max(1), Vec::new(), None);
+        return (
+            String::new(),
+            String::new(),
+            current_level.max(1),
+            Vec::new(),
+            None,
+        );
     };
     let path = Path::new(&dir)
         .join("traders")
         .join(trader_id)
         .join("base.json");
     let Ok(txt) = fs::read_to_string(path) else {
-        return (String::new(), current_level.max(1), Vec::new(), None);
+        return (
+            String::new(),
+            String::new(),
+            current_level.max(1),
+            Vec::new(),
+            None,
+        );
     };
     let Ok(base) = serde_json::from_str::<Value>(&txt) else {
-        return (String::new(), current_level.max(1), Vec::new(), None);
+        return (
+            String::new(),
+            String::new(),
+            current_level.max(1),
+            Vec::new(),
+            None,
+        );
     };
-    let nickname = base
+    let raw_nickname = base
         .get("nickname")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let nickname = readable_trader_name(trader_id, &base, names, &raw_nickname);
+    let english_name = readable_trader_name(trader_id, &base, english_names, &raw_nickname);
     let avatar = avatar_data_url(app, base.get("avatar").and_then(|v| v.as_str()), festive);
     let segs = base
         .get("loyaltyLevels")
@@ -207,7 +232,59 @@ fn base_info(
                 .unwrap_or(0.0),
         })
         .collect();
-    (nickname, max_level, levels, avatar)
+    (nickname, english_name, max_level, levels, avatar)
+}
+
+/// SPT 5 的新商人把本地化显示名放在全局语言包的 `"<id> Nickname"`；
+/// 旧商人保留 base.json 的稳定昵称。少数新角色暂无语言词条，读取
+/// base.json 的名称/所在地，避免把 `trader_player` 等内部标识展示给玩家。
+fn readable_trader_name(
+    trader_id: &str,
+    base: &Value,
+    names: &HashMap<String, String>,
+    raw_nickname: &str,
+) -> String {
+    if let Some(name) = names.get(trader_id).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        return name.to_string();
+    }
+    let public_nickname = raw_nickname.trim();
+    if !public_nickname.is_empty() && !public_nickname.starts_with("trader_") {
+        return public_nickname.to_string();
+    }
+    ["location", "name", "surname"]
+        .iter()
+        .filter_map(|field| base.get(*field)?.as_str().map(str::trim))
+        .find(|s| !s.is_empty() && !s.starts_with("trader_") && !s.starts_with('<'))
+        .unwrap_or("")
+        .to_string()
+}
+
+/// 当前游戏语言的商人昵称表（只收 `"<id> Nickname"`）；语言包缺失英文项时回退英文。
+fn trader_locale_names(app: &AppHandle, language: &str) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    let Some(dir) = database_dir(app) else {
+        return names;
+    };
+    let base = Path::new(&dir).join("locales").join("global");
+    for lang in [language, "en"] {
+        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(
+            &fs::read_to_string(base.join(format!("{}.json", lang))).unwrap_or_default(),
+        ) else {
+            continue;
+        };
+        for (key, value) in map {
+            let Some(trader_id) = key.strip_suffix(" Nickname") else {
+                continue;
+            };
+            let Some(name) = value.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            names
+                .entry(trader_id.to_string())
+                .or_insert_with(|| name.to_string());
+        }
+    }
+    names
 }
 
 // ———————— 读 / 写 ————————
@@ -218,30 +295,34 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value = serde_json::from_str(
-        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
-    )
-    .ok()?;
+    let raw: Value =
+        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
+            .ok()?;
     let pmc = raw.pointer("/characters/pmc");
     let festive = crate::settings::get(app).festive_avatars;
+    let language = crate::server::data_language(app, Some(&raw));
+    let names = trader_locale_names(app, &language);
+    let english_names = trader_locale_names(app, "en");
 
     let mut traders = Vec::new();
-    if let Some(map) = pmc
-        .and_then(|p| p.get("TradersInfo"))
-        .and_then(|t| t.as_object())
-    {
+    if let Some(map) = pmc.and_then(|p| p.get("TradersInfo")).and_then(|t| t.as_object()) {
         for (trader_id, info) in map {
             let level = info
                 .get("loyaltyLevel")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0) as i64;
-            let (nickname, max_level, levels, avatar) = base_info(app, trader_id, level, festive);
+            let (nickname, english_name, max_level, levels, avatar) =
+                base_info(app, trader_id, level, festive, &names, &english_names);
             traders.push(TraderRow {
                 id: trader_id.clone(),
                 nickname,
+                english_name,
                 avatar,
                 loyalty_level: level,
-                sales_sum: info.get("salesSum").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+                sales_sum: info
+                    .get("salesSum")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as i64,
                 standing: info.get("standing").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 unlocked: info
                     .get("unlocked")
@@ -268,11 +349,7 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
 
 /// 商人页写回：先备份，后定点替换。
 /// 只写档案已有的商人 token；Fence 同步 scav 同 ID 的 standing。
-pub fn save_traders(
-    app: &AppHandle,
-    id: &str,
-    data: &TradersSaveData,
-) -> Result<SaveResult, String> {
+pub fn save_traders(app: &AppHandle, id: &str, data: &TradersSaveData) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
@@ -328,6 +405,7 @@ pub fn save_traders(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::path::PathBuf;
 
     fn temp_root(tag: &str) -> PathBuf {
@@ -342,12 +420,7 @@ mod tests {
     fn festive_avatar_wins_when_file_exists() {
         let root = temp_root("on");
         let stem = "59b91ca086f77469a81232e4";
-        crate::atomic::write_atomic(
-            root.join("images/trader/avatar")
-                .join(format!("{}.png", stem)),
-            b"a",
-        )
-        .unwrap();
+        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
         crate::atomic::write_atomic(
             root.join("images/trader/halloween")
                 .join(format!("{}.png", stem)),
@@ -363,12 +436,7 @@ mod tests {
     fn festive_flag_falls_back_when_no_halloween_file() {
         let root = temp_root("fallback");
         let stem = "5c06531a86f7746319710e1b";
-        crate::atomic::write_atomic(
-            root.join("images/trader/avatar")
-                .join(format!("{}.png", stem)),
-            b"a",
-        )
-        .unwrap();
+        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
         let picked = pick_avatar_path(root.to_str().unwrap(), stem, true);
         assert!(picked.to_string_lossy().contains("avatar"));
         assert!(!picked.to_string_lossy().contains("halloween"));
@@ -379,12 +447,7 @@ mod tests {
     fn festive_off_always_uses_avatar_dir() {
         let root = temp_root("off");
         let stem = "59b91ca086f77469a81232e4";
-        crate::atomic::write_atomic(
-            root.join("images/trader/avatar")
-                .join(format!("{}.png", stem)),
-            b"a",
-        )
-        .unwrap();
+        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
         crate::atomic::write_atomic(
             root.join("images/trader/halloween")
                 .join(format!("{}.png", stem)),
@@ -395,5 +458,27 @@ mod tests {
         assert!(picked.to_string_lossy().contains("avatar"));
         assert!(!picked.to_string_lossy().contains("halloween"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn trader_names_prefer_localized_nickname_and_never_leak_internal_keys() {
+        let mut names = HashMap::new();
+        names.insert("688246518448b05efd61d461".to_string(), "Kerman".to_string());
+        let base = json!({ "nickname": "trader_kerman", "location": "" });
+        assert_eq!(
+            readable_trader_name("688246518448b05efd61d461", &base, &names, "trader_kerman"),
+            "Kerman"
+        );
+        let player = json!({ "nickname": "trader_player", "location": "Player Trader" });
+        assert_eq!(
+            readable_trader_name("67f7af56c117b6140af2a607", &player, &names, "trader_player"),
+            "Player Trader"
+        );
+        assert_eq!(
+            readable_trader_name("legacy", &json!({}), &names, "Prapor"),
+            "Prapor"
+        );
+        let hidden = json!({ "nickname": "trader_story", "location": "" });
+        assert!(readable_trader_name("story", &hidden, &names, "trader_story").is_empty());
     }
 }

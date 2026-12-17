@@ -5,54 +5,40 @@
 //! （IPC 通道冒号改为命令名下划线，前端由 src/lib/ipc.ts 屏蔽差异）。
 //! 任何写档案命令执行前必须先落备份（领域铁律：备份先行）。
 
-mod ai;
 mod announcement;
-mod arsenal;
-mod assistant;
+mod ai;
 mod atomic;
-mod auth;
-mod backup;
-mod boxes;
-mod character;
-mod checkup;
 mod clothing;
 mod db;
+mod indexer;
 mod download;
-mod encyclopedia;
 mod examine;
+mod icons;
+mod modclean;
+mod migrate;
+mod arsenal;
+mod assistant;
+mod auth;
+mod backup;
+mod character;
+mod checkup;
+mod encyclopedia;
 mod health;
 mod hideout;
-mod icons;
-mod indexer;
 mod inspect;
 mod issues;
-mod migrate;
-mod modclean;
-mod native;
-pub mod native_merge;
-pub mod native_merge_error;
-pub mod native_merge_txn;
-mod native_merge_cmd;
-mod native_move;
-pub mod native_split;
-mod native_split_cmd;
-pub mod native_split_error;
-pub mod native_split_txn;
-mod native_stack;
-mod native_stash;
-mod native_warehouse;
-mod native_write;
-mod organize;
 mod presets;
 mod profile;
-mod psync;
 mod quests;
 mod scav;
+mod boxes;
+mod organize;
 mod server;
 mod settings;
 mod skills;
 mod stash;
 mod sync;
+mod psync;
 mod traders;
 mod tray;
 mod updater;
@@ -130,14 +116,12 @@ async fn profile_list(app: AppHandle) -> Result<Vec<ProfileMeta>, String> {
 /// 存档首页数据（角色概览 + 三币种金额）；缺失或不可读时为 None
 #[tauri::command]
 async fn profile_load(app: AppHandle, id: String) -> Result<Option<ProfileHero>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(profile::load_hero(&app, &id))
 }
 
 /// 保存写回：先强制备份（领域铁律），再原字节写回
 #[tauri::command]
 async fn profile_save(app: AppHandle, id: String) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     profile::save_profile(&app, &id)
 }
 
@@ -158,21 +142,18 @@ async fn profile_use(app: AppHandle, id: String) -> Result<(), String> {
 /// 角色页全量数据（PMC/Scav 双侧）；档案缺失或不可读时为 None
 #[tauri::command]
 async fn char_load(app: AppHandle, id: String) -> Result<Option<CharData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(character::load_char(&app, &id))
 }
 
 /// 角色页选项：经验表 / 语音 / 头型 / 口袋（来自服务器数据目录）
 #[tauri::command]
 async fn char_options(app: AppHandle) -> Result<CharOptions, String> {
-    native::ensure_legacy_server(&app)?;
     Ok(character::load_options(&app))
 }
 
 /// 角色页写回：先备份，后定点替换（数值强转整数；阵营仅 PMC 写 Info.Side）
 #[tauri::command]
 async fn char_save(app: AppHandle, id: String, data: CharSaveData) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     character::save_char(&app, &id, &data)
 }
 
@@ -183,14 +164,12 @@ async fn prestige_prepare(
     id: String,
     level: i64,
 ) -> Result<character::PrestigePrep, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     character::prestige_prepare(&app, &id, level)
 }
 
 /// 取消已准备的转生：删掉 `spt.pendingPrestige`
 #[tauri::command]
 async fn prestige_cancel(app: AppHandle, id: String) -> Result<Option<String>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     character::prestige_cancel(&app, &id)
 }
 
@@ -199,7 +178,6 @@ async fn prestige_cancel(app: AppHandle, id: String) -> Result<Option<String>, S
 /// 商人页全量数据（PMC 商人四字段 + 等级上限 + 跳蚤评分）；档案缺失或不可读时为 None
 #[tauri::command]
 async fn traders_load(app: AppHandle, id: String) -> Result<Option<TradersData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(traders::load_traders(&app, &id))
 }
 
@@ -210,7 +188,6 @@ async fn traders_save(
     id: String,
     data: TradersSaveData,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     traders::save_traders(&app, &id, &data)
 }
 
@@ -219,7 +196,6 @@ async fn traders_save(
 /// 任务页全量数据（档案任务逐行判型 + 缺失清单）；档案缺失或不可读时为 None
 #[tauri::command]
 async fn quests_load(app: AppHandle, id: String) -> Result<Option<QuestsData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(quests::load_quests(&app, &id))
 }
 
@@ -230,7 +206,6 @@ async fn quests_save(
     id: String,
     data: QuestsSaveData,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     quests::save_quests(&app, &id, &data)
 }
 
@@ -239,7 +214,6 @@ async fn quests_save(
 /// 技能页全量数据（PMC/Scav 双侧 Common/Mastering，每行含上限与本地化名）；档案缺失或不可读时为 None
 #[tauri::command]
 async fn skills_load(app: AppHandle, id: String) -> Result<Option<SkillsData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(skills::load_skills(&app, &id))
 }
 
@@ -250,7 +224,6 @@ async fn skills_save(
     id: String,
     data: SkillsSaveData,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     skills::save_skills(&app, &id, &data)
 }
 
@@ -259,7 +232,6 @@ async fn skills_save(
 /// 健康页全量数据（PMC/Scav 双侧九项指标）；档案缺失或不可读时为 None
 #[tauri::command]
 async fn health_load(app: AppHandle, id: String) -> Result<Option<HealthData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(health::load_health(&app, &id))
 }
 
@@ -270,7 +242,6 @@ async fn health_save(
     id: String,
     data: HealthSaveData,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     health::save_health(&app, &id, &data)
 }
 
@@ -279,7 +250,6 @@ async fn health_save(
 /// 藏身处页全量数据（区域 / 配方 / 进行中生产）；档案缺失或不可读时为 None
 #[tauri::command]
 async fn hideout_load(app: AppHandle, id: String) -> Result<Option<HideoutData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(hideout::load_hideout(&app, &id))
 }
 
@@ -291,7 +261,6 @@ async fn hideout_save(
     id: String,
     data: HideoutSaveData,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     hideout::save_hideout(&app, &id, &data)
 }
 
@@ -300,14 +269,12 @@ async fn hideout_save(
 /// 仓库页全量数据（仓库表 / 货币 / 附加行数 / 装备槽 / 口袋 / 分类与可添加物品）
 #[tauri::command]
 async fn stash_load(app: AppHandle, id: String) -> Result<Option<StashData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(stash::load_stash(&app, &id))
 }
 
 /// 仓库页写回：先备份，op 列表逐条执行（加钱 / 附加行数 / 删除 / 添加物品）
 #[tauri::command]
 async fn stash_save(app: AppHandle, id: String, data: StashSaveData) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     stash::save_stash(&app, &id, &data)
 }
 
@@ -319,7 +286,6 @@ async fn stash_organize(
     opts: organize::OrganizeOpts,
     dry_run: bool,
 ) -> Result<organize::OrganizeReport, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     organize::organize(&app, &id, &opts, dry_run)
 }
 
@@ -327,7 +293,6 @@ async fn stash_organize(
 /// 不写盘、不备份、不改档，玩家看完可以什么都不做。
 #[tauri::command]
 async fn stash_checkup(app: AppHandle, id: String) -> Result<checkup::CheckupReport, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     checkup::checkup(&app, &id)
 }
 
@@ -339,7 +304,6 @@ async fn stash_box(
     container_id: String,
     slot: Option<String>,
 ) -> Result<stash::BoxView, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     stash::load_box(&app, &id, &container_id, slot.as_deref())
 }
 
@@ -351,7 +315,6 @@ async fn stash_tidy_box(
     container_id: String,
     strategy: Option<String>,
 ) -> Result<organize::TidyResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     organize::tidy_box(
         &app,
         &id,
@@ -365,14 +328,12 @@ async fn stash_tidy_box(
 /// Scav 页全量数据（装备槽 / 口袋 / 口袋容器名）
 #[tauri::command]
 async fn scav_load(app: AppHandle, id: String) -> Result<Option<ScavData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(scav::load_scav(&app, &id))
 }
 
 /// Scav 页写回：先备份，op 列表逐条执行（仅删除）
 #[tauri::command]
 async fn scav_save(app: AppHandle, id: String, data: ScavSaveData) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     scav::save_scav(&app, &id, &data)
 }
 
@@ -385,7 +346,6 @@ async fn inspect_weapon(
     id: String,
     item_id: String,
 ) -> Result<Option<inspect::BuildView>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(inspect::inspect_weapon(&app, &id, &item_id))
 }
 
@@ -397,28 +357,24 @@ async fn inspect_preset(
     preset_id: String,
     item_id: String,
 ) -> Result<Option<inspect::BuildView>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     Ok(inspect::inspect_preset(&app, &id, &preset_id, &item_id))
 }
 
 /// 图鉴：服务器 globals ItemPresets 全局武器预设视图（只读）
 #[tauri::command]
 async fn builds_global(app: AppHandle) -> Result<Vec<inspect::BuildView>, String> {
-    native::ensure_legacy_server(&app)?;
     Ok(inspect::builds_global(&app))
 }
 
 /// 加入预设：把档案内武器子树存入 userbuilds.weaponBuilds（先备份）
 #[tauri::command]
 async fn preset_add(app: AppHandle, id: String, item_id: String) -> Result<(), String> {
-    native::ensure_legacy_profile(&app, &id)?;
     inspect::preset_add(&app, &id, &item_id)
 }
 
 /// 导出全局预设 JSON 到用户选定路径
 #[tauri::command]
 async fn preset_export(app: AppHandle, path: String, preset_id: String) -> Result<(), String> {
-    native::ensure_legacy_server(&app)?;
     inspect::preset_export(&path, &preset_id, &app)
 }
 
@@ -430,22 +386,19 @@ async fn weapon_export(
     item_id: String,
     path: String,
 ) -> Result<(), String> {
-    native::ensure_legacy_profile(&app, &id)?;
     inspect::weapon_export(&app, &id, &item_id, &path)
 }
 
 /// 预设页数据：武器预设（改装视图）+ 装备预设（13 槽行）
 #[tauri::command]
-async fn presets_load(app: AppHandle, id: String) -> Result<Option<PresetsData>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
-    Ok(presets::load_presets(&app, &id))
+async fn presets_load(app: AppHandle, id: String) -> Option<PresetsData> {
+    presets::load_presets(&app, &id)
 }
 
 /// 物品图鉴：全量分类树 + 物品行（只读，不碰存档）
 #[tauri::command]
-async fn encyclopedia_catalog(app: AppHandle) -> Result<Option<encyclopedia::Catalog>, String> {
-    native::ensure_legacy_server(&app)?;
-    Ok(encyclopedia::catalog(&app))
+async fn encyclopedia_catalog(app: AppHandle) -> Option<encyclopedia::Catalog> {
+    encyclopedia::catalog(&app)
 }
 
 /// 移除单个预设（先备份）
@@ -456,14 +409,16 @@ async fn build_remove(
     kind: String,
     target: String,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     presets::preset_remove(&app, &id, &kind, &target)
 }
 
 /// 清空某类预设（先备份）
 #[tauri::command]
-async fn builds_remove_all(app: AppHandle, id: String, kind: String) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
+async fn builds_remove_all(
+    app: AppHandle,
+    id: String,
+    kind: String,
+) -> Result<SaveResult, String> {
     presets::builds_remove_all(&app, &id, &kind)
 }
 
@@ -475,7 +430,6 @@ async fn build_to_stash(
     kind: String,
     target: String,
 ) -> Result<SaveResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     presets::build_to_stash(&app, &id, &kind, &target)
 }
 
@@ -487,7 +441,6 @@ async fn build_import(
     kind: String,
     paths: Vec<String>,
 ) -> Result<ImportResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     presets::build_import(&app, &id, &kind, paths)
 }
 
@@ -500,7 +453,6 @@ async fn build_export(
     target: String,
     path: String,
 ) -> Result<(), String> {
-    native::ensure_legacy_profile(&app, &id)?;
     presets::build_export(&app, &id, &kind, &target, &path)
 }
 
@@ -512,7 +464,6 @@ async fn builds_export_all(
     kind: String,
     dir: String,
 ) -> Result<usize, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     presets::builds_export_all(&app, &id, &kind, &dir)
 }
 
@@ -521,7 +472,6 @@ async fn builds_export_all(
 /// 问题清单：读档重扫（未选服务器报错；档案缺失或不可读时为空清单）
 #[tauri::command]
 async fn issues_scan(app: AppHandle, id: String) -> Result<Vec<IssueRow>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     issues::issues_scan(&app, &id)
 }
 
@@ -532,7 +482,6 @@ async fn issues_fix(
     id: String,
     issue_ids: Vec<String>,
 ) -> Result<IssuesFixResult, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     issues::issues_fix(&app, &id, &issue_ids)
 }
 
@@ -550,36 +499,19 @@ fn profile_path_of(app: &AppHandle, id: &str) -> Result<std::path::PathBuf, Stri
 /// 备份清单：按时间倒序；目录缺失为空清单
 #[tauri::command]
 async fn backup_list(app: AppHandle, id: String) -> Result<Vec<BackupRow>, String> {
-    native::ensure_legacy_profile(&app, &id)?;
     backup::backup_list(&app, &profile_path_of(&app, &id)?)
 }
 
 /// 回档：当前档案先备份 → 选中备份覆盖 → 消耗该备份
 #[tauri::command]
 async fn backup_restore(app: AppHandle, id: String, backup_id: String) -> Result<(), String> {
-    native::ensure_legacy_profile(&app, &id)?;
     backup::backup_restore(&app, &profile_path_of(&app, &id)?, &backup_id)
 }
 
 /// 删除单份备份（不影响当前档案）
 #[tauri::command]
 async fn backup_delete(app: AppHandle, id: String, backup_id: String) -> Result<(), String> {
-    native::ensure_legacy_profile(&app, &id)?;
     backup::backup_delete(&app, &profile_path_of(&app, &id)?, &backup_id)
-}
-
-// —— 原生版本识别（0.5.0 · S2）——
-
-/// 当前服务器/档案的访问模式；未知、混合和残缺布局一律 blocked。
-#[tauri::command]
-async fn native_status(app: AppHandle) -> native::NativeStatus {
-    native::status(&app)
-}
-
-/// 仅 5.0 原生模板库 + 5.0 原生骨架开放；只返回计数/名称概览，不写盘。
-#[tauri::command]
-async fn native_overview(app: AppHandle, id: String) -> Result<native::NativeOverview, String> {
-    native::overview(&app, &id)
 }
 
 /// 应用级标志（启动页/引导页首启编排）
@@ -786,64 +718,16 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            server_pick,
-            server_add,
-            server_list,
-            server_remove,
-            server_use,
-            server_current,
-            profile_list,
-            profile_load,
-            profile_save,
-            profile_current,
-            profile_use,
-            native_status,
-            native_overview,
-            native_warehouse::native_warehouse_view,
-            native_write::native_scalar_list,
-            native_write::native_scalar_preview,
-            native_write::native_scalar_apply,
-            native_write::native_scalar_undo,
-            native_stash::native_stash_list,
-            native_stash::native_stash_preview,
-            native_stash::native_stash_apply,
-            native_stash::native_stash_undo,
-            native_stack::native_stack_list,
-            native_stack::native_stack_preview,
-            native_stack::native_stack_apply,
-            native_stack::native_stack_undo,
-            native_move::native_move_list,
-            native_move::native_move_preview,
-            native_move::native_move_apply,
-            native_move::native_move_undo,
-            native_merge_cmd::native_merge_status,
-            native_merge_cmd::native_merge_preview,
-            native_merge_cmd::native_merge_apply,
-            native_merge_cmd::native_merge_undo,
-            native_split_cmd::native_split_status,
-            native_split_cmd::native_split_preview,
-            native_split_cmd::native_split_apply,
-            native_split_cmd::native_split_undo,
-            char_load,
-            char_options,
-            char_save,
-            prestige_prepare,
-            prestige_cancel,
-            traders_load,
-            traders_save,
-            quests_load,
-            quests_save,
-            skills_load,
-            skills_save,
-            health_load,
-            health_save,
-            hideout_load,
-            hideout_save,
-            stash_load,
-            stash_save,
-            stash_box,
-            stash_tidy_box,
-            stash_organize,
+            server_pick, server_add, server_list, server_remove, server_use, server_current,
+            profile_list, profile_load, profile_save, profile_current, profile_use,
+            char_load, char_options, char_save, prestige_prepare, prestige_cancel,
+            traders_load, traders_save,
+            quests_load, quests_save,
+            skills_load, skills_save,
+            health_load, health_save,
+            hideout_load, hideout_save,
+    stash_load, stash_save, stash_box, stash_tidy_box,
+    stash_organize,
             stash_checkup,
             indexer::index_report,
             indexer::index_map,
@@ -858,73 +742,27 @@ pub fn run() {
             migrate::migrate_env,
             migrate::migrate_export_report,
             encyclopedia_catalog,
-            scav_load,
-            scav_save,
-            inspect_weapon,
-            inspect_preset,
-            builds_global,
-            preset_add,
-            preset_export,
-            weapon_export,
-            presets_load,
-            build_remove,
-            builds_remove_all,
-            build_to_stash,
-            build_import,
-            build_export,
-            builds_export_all,
-            issues_scan,
-            issues_fix,
-            backup_list,
-            backup_restore,
-            backup_delete,
-            app_flags,
-            mark_splash_seen,
-            mark_onboarded,
-            announcement_fetch,
-            settings_get,
-            settings_set,
-            settings_open_data_dir,
-            settings_reset,
-            settings_restart,
-            ai::ai_get_config,
-            ai::ai_set_config,
-            ai::ai_set_key,
-            ai::ai_clear_key,
-            ai::ai_detect_ollama,
-            ai::ai_test_connection,
-            ai::ai_chat,
-            clothing::clothing_load,
-            clothing::clothing_save,
-            examine::examine_status,
-            examine::examine_all,
-            modclean::mods_scan,
-            modclean::mods_clean,
-            icons::icons_cached,
-            icons::icons_ensure,
-            icons::icons_stat,
-            arsenal::arsenal_load,
-            arsenal::arsenal_apply,
-            assistant::assistant_context,
-            assistant::assistant_execute,
-            app_show_main,
-            app_quit,
-            tray_open_profiles_dir,
-            tray_hide,
-            tray_report_height,
-            auth_is_configured,
-            auth_device_start,
-            auth_device_cancel,
-            auth_logout,
-            sync_pull,
-            sync_push,
-            update_check,
-            update_download,
-            update_install,
-            update_open_window,
-            update_dismiss,
-            update_get_status,
-            update_dev_mock
+            scav_load, scav_save,
+            inspect_weapon, inspect_preset, builds_global, preset_add, preset_export, weapon_export,
+            presets_load, build_remove, builds_remove_all, build_to_stash,
+            build_import, build_export, builds_export_all,
+            issues_scan, issues_fix,
+            backup_list, backup_restore, backup_delete,
+            app_flags, mark_splash_seen, mark_onboarded, announcement_fetch,
+            settings_get, settings_set, settings_open_data_dir, settings_reset, settings_restart,
+            ai::ai_get_config, ai::ai_set_config, ai::ai_set_key, ai::ai_clear_key, ai::ai_detect_ollama,
+            ai::ai_test_connection, ai::ai_chat,
+            clothing::clothing_load, clothing::clothing_save,
+    examine::examine_status, examine::examine_all,
+    modclean::mods_scan, modclean::mods_clean,
+    icons::icons_cached, icons::icons_ensure, icons::icons_stat,
+            arsenal::arsenal_load, arsenal::arsenal_apply,
+            assistant::assistant_context, assistant::assistant_execute,
+            app_show_main, app_quit, tray_open_profiles_dir, tray_hide, tray_report_height,
+            auth_is_configured, auth_device_start, auth_device_cancel, auth_logout,
+            sync_pull, sync_push,
+            update_check, update_download, update_install, update_open_window, update_dismiss,
+            update_get_status, update_dev_mock
         ])
         .run(tauri::generate_context!())
         .expect("Phoenix-DRX 启动失败");

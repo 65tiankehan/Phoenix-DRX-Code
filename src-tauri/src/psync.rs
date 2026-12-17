@@ -110,11 +110,7 @@ fn merge_items(target: &mut Value, source: &Value) -> (DomainChange, Vec<String>
     let mut conflicts = Vec::new();
 
     for it in src {
-        let id = it
-            .get("_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        let id = it.get("_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if id.is_empty() {
             change.skipped += 1;
             continue;
@@ -137,10 +133,7 @@ fn merge_items(target: &mut Value, source: &Value) -> (DomainChange, Vec<String>
         known.insert(id.clone());
         tpl_of.insert(
             id.clone(),
-            it.get("_tpl")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
+            it.get("_tpl").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         );
         tgt.push(it.clone());
         change.added += 1;
@@ -182,11 +175,7 @@ fn merge_quests(target: &mut Value, source: &Value) -> (DomainChange, Vec<String
         if k.is_empty() {
             continue;
         }
-        let st = q
-            .get("status")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        let st = q.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
         status_of.insert(k, st);
     }
     let mut conflicts = Vec::new();
@@ -204,13 +193,7 @@ fn merge_quests(target: &mut Value, source: &Value) -> (DomainChange, Vec<String
                 }
             }
             None => {
-                status_of.insert(
-                    k,
-                    q.get("status")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string(),
-                );
+                status_of.insert(k, q.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string());
                 tgt.push(q.clone());
                 change.added += 1;
             }
@@ -240,10 +223,7 @@ fn merge_skills(target: &mut Value, source: &Value) -> (DomainChange, Vec<String
         return (change, Vec::new());
     };
     for (id, incoming) in src {
-        let inc = incoming
-            .get("Progress")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0);
+        let inc = incoming.get("Progress").and_then(|v| v.as_f64()).unwrap_or(0.0);
         match tgt.get_mut(id) {
             None => {
                 tgt.insert(id.clone(), incoming.clone());
@@ -288,16 +268,13 @@ fn read_profile(app: &AppHandle, id: &str) -> Result<(PathBuf, Vec<u8>, Value), 
     let root = profiles_root(app)?;
     let path = Path::new(&root).join(format!("{id}.json"));
     let bytes = fs::read(&path).map_err(|e| format!("读档案 {id} 失败：{e}"))?;
-    let value: Value =
-        serde_json::from_slice(&bytes).map_err(|e| format!("档案 {id} 不是合法 JSON：{e}"))?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|e| format!("档案 {id} 不是合法 JSON：{e}"))?;
     Ok((path, bytes, value))
 }
 
 /// 预览：只读两边档案、算出将发生的合并，不写任何文件。
 #[tauri::command]
 pub fn sync_preview(app: AppHandle, source_id: String) -> Result<SyncPreview, String> {
-    crate::native::ensure_legacy_current(&app)?;
-    crate::native::ensure_legacy_profile(&app, &source_id)?;
     let target_id = get_current_profile_id(&app).ok_or("未选择当前存档")?;
     if source_id == target_id {
         return Err("源档案和目标档案是同一个".into());
@@ -319,8 +296,6 @@ pub fn sync_preview(app: AppHandle, source_id: String) -> Result<SyncPreview, St
 /// 应用：先备份目标档案，再写回合并结果，并把撤回信息记下来。
 #[tauri::command]
 pub fn sync_apply(app: AppHandle, source_id: String) -> Result<SyncPreview, String> {
-    crate::native::ensure_legacy_current(&app)?;
-    crate::native::ensure_legacy_profile(&app, &source_id)?;
     let target_id = get_current_profile_id(&app).ok_or("未选择当前存档")?;
     if source_id == target_id {
         return Err("源档案和目标档案是同一个".into());
@@ -364,7 +339,6 @@ pub fn sync_apply(app: AppHandle, source_id: String) -> Result<SyncPreview, Stri
 /// 撤回上一次同步：按备份字节写回，并核对 sha256 与同步前一致。
 #[tauri::command]
 pub fn sync_undo(app: AppHandle) -> Result<UndoResult, String> {
-    crate::native::ensure_legacy_current(&app)?;
     let path = undo_path(&app).ok_or("取不到撤回记录路径")?;
     let text = fs::read_to_string(&path).map_err(|_| "没有可撤回的同步记录".to_string())?;
     let state: UndoState = serde_json::from_str(&text).map_err(|e| format!("撤回记录损坏：{e}"))?;
@@ -428,21 +402,14 @@ mod tests {
     #[test]
     fn items_merge_adds_child_skips_orphan_and_flags_conflict() {
         let (out, changes, conflicts) = merge_all(&target(), &source());
-        let items = out["characters"]["pmc"]["Inventory"]["items"]
-            .as_array()
-            .unwrap();
+        let items = out["characters"]["pmc"]["Inventory"]["items"].as_array().unwrap();
         assert_eq!(items.len(), 3, "只应补进一条子件");
         assert!(items.iter().any(|i| i["_id"] == "b"));
-        assert!(
-            !items.iter().any(|i| i["_id"] == "orphan"),
-            "父级不在目标里的要跳过"
-        );
+        assert!(!items.iter().any(|i| i["_id"] == "orphan"), "父级不在目标里的要跳过");
         let c = changes.iter().find(|c| c.domain == "items").unwrap();
         assert_eq!(c.added, 1);
         assert_eq!(c.skipped, 1);
-        assert!(conflicts
-            .iter()
-            .any(|x| x.domain == "items" && x.key == "a"));
+        assert!(conflicts.iter().any(|x| x.domain == "items" && x.key == "a"));
     }
 
     #[test]
@@ -453,9 +420,7 @@ mod tests {
         assert!(q.iter().any(|x| x["_id"] == "q2"));
         let c = changes.iter().find(|c| c.domain == "quests").unwrap();
         assert_eq!(c.added, 1);
-        assert!(conflicts
-            .iter()
-            .any(|x| x.domain == "quests" && x.key == "q1"));
+        assert!(conflicts.iter().any(|x| x.domain == "quests" && x.key == "q1"));
     }
 
     #[test]
@@ -502,17 +467,11 @@ mod tests {
         let merged_text = serde_json::to_string(&merged).expect("序列化");
         let sha_after = sha256_hex(merged_text.as_bytes());
 
-        assert!(
-            changes.iter().any(|c| c.added + c.updated > 0),
-            "两份真档之间应当有可搬运的内容"
-        );
+        assert!(changes.iter().any(|c| c.added + c.updated > 0), "两份真档之间应当有可搬运的内容");
         assert_ne!(sha_before, sha_after, "合并后 sha256 必须变化");
         eprintln!(
             "changes: {:?}\nconflicts: {}\nsha_before: {}\nsha_after: {}",
-            changes
-                .iter()
-                .map(|c| format!("{}:+{}/↻{}", c.domain, c.added, c.updated))
-                .collect::<Vec<_>>(),
+            changes.iter().map(|c| format!("{}:+{}/↻{}", c.domain, c.added, c.updated)).collect::<Vec<_>>(),
             conflicts.len(),
             sha_before,
             sha_after

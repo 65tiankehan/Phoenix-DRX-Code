@@ -81,9 +81,9 @@ fn trim_old_backups(dir: &Path) -> Result<(), String> {
 /// 备份 id 安全校验：只放行 ISO 时间戳文件名（防路径穿越），与 backup_before_write 命名一致
 fn is_safe_backup_id(id: &str) -> bool {
     id.len() == "2026-10-17T09-30-00-123Z".len()
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'T' || b == b'Z')
+        && id.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || b == b'-' || b == b'T' || b == b'Z'
+        })
 }
 
 /// 备份目录（key 不存在视为空目录语义）

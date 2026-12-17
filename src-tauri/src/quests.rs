@@ -57,8 +57,8 @@ pub struct QuestRow {
     pub cond_total: i64,
     /// 条件里已勾掉的条数（档案 completedConditions ∩ 条件 id 集）
     pub cond_done: i64,
-    /// 逐条条件是否完成（与 templates 条件顺序一致；条件超过 40 条时为空 = 只给汇总）
-    pub cond_flags: Vec<bool>,
+  /// 逐条条件是否完成（与 templates 条件顺序一致；条件超过 40 条时为空 = 只给汇总）
+  pub cond_flags: Vec<bool>,
     /// 奖励摘要：经验 / 商人好感 / 卢布（其余奖励类型不进摘要，不拼凑）
     pub reward_exp: i64,
     pub reward_standing: f64,
@@ -72,6 +72,8 @@ pub struct QuestsData {
     pub rows: Vec<QuestRow>,
     /// 缺失任务完整行（templates − 档案 − 事件任务），供前端以锁定状态补入
     pub missing: Vec<QuestRow>,
+    /// 商人 id → 当前语言的显示名；SPT 5 的新商人不再依赖前端硬编码名单
+    pub trader_names: HashMap<String, String>,
 }
 
 /// 任务写回行（全量差分：qid + 目标状态）
@@ -180,15 +182,9 @@ fn resolve_status(quest_type: &str, current: &str, requested: &str) -> String {
     let cur_num = status_num(current);
     let picked = legal.iter().find(|s| {
         let n = status_num(s);
-        if req_num < cur_num {
-            n > req_num
-        } else {
-            n < req_num
-        }
+        if req_num < cur_num { n > req_num } else { n < req_num }
     });
-    picked
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| current.to_string())
+    picked.map(|s| s.to_string()).unwrap_or_else(|| current.to_string())
 }
 
 // ———————— 任务上下文（服务器数据目录一次读齐） ————————
@@ -197,6 +193,10 @@ fn resolve_status(quest_type: &str, current: &str, requested: &str) -> String {
 struct QuestCtx {
     /// locale 键值对（任务名 / 物品名 / 重复任务类型显示名）
     locale: HashMap<String, String>,
+    /// SPT 5 将任务名随模板下发在 localization[语言]；已是当前语言（缺省英文）
+    template_names: HashMap<String, String>,
+    /// 模板引用的商人 id → 可读的本地化名（缺词条时回退游戏数据库的公开名称）
+    trader_names: HashMap<String, String>,
     /// templates/quests.json：qid → traderId
     template_traders: HashMap<String, String>,
     /// templates 全集（算缺失用，保持文件顺序）
@@ -266,8 +266,7 @@ fn reward_summary(quest: &Value) -> (i64, f64, i64) {
                     if let Some(items) = r.get("items").and_then(|v| v.as_array()) {
                         for it in items {
                             // 只统计卢布现金；其他物品奖励没有统一「数量」口径，不累加
-                            if it.get("_tpl").and_then(|v| v.as_str())
-                                == Some("5449016a4bdc2d6f028b456f")
+                            if it.get("_tpl").and_then(|v| v.as_str()) == Some("5449016a4bdc2d6f028b456f")
                             {
                                 money += it
                                     .pointer("/upd/StackObjectsCount")
@@ -313,11 +312,47 @@ fn cond_progress(qid: &str, archive: Option<&Value>, ctx: &QuestCtx) -> (i64, i6
         // 条件特别多的任务只给汇总，避免一行圆点刷屏
         Vec::new()
     } else {
-        ids.iter()
-            .map(|id| finished.contains(&id.as_str()))
-            .collect()
+        ids.iter().map(|id| finished.contains(&id.as_str())).collect()
     };
     (total, done, flags)
+}
+
+/// SPT 5 的模板自带 localization；优先玩家当前语言，缺空回退英文，方括号是语言回退顺序。
+fn embedded_quest_name(quest: &Value, qid: &str, languages: &[&str]) -> String {
+    let key = format!("{} name", qid);
+    languages
+        .iter()
+        .filter_map(|lang| {
+            quest
+                .get("localization")?
+                .get(*lang)?
+                .get(&key)?
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// 商人显示名：优先游戏语言包中的昵称；新包尚未收录时，采用 base.json
+/// 的公开昵称/位置（跳过 trader_* 这类内部标识）。只用于展示，不回写档案。
+fn readable_trader_name(
+    trader_id: &str,
+    base: &Value,
+    locale: &HashMap<String, String>,
+) -> String {
+    let key = format!("{} Nickname", trader_id);
+    if let Some(name) = locale.get(&key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        return name.to_string();
+    }
+    ["nickname", "name", "surname", "location"]
+        .iter()
+        .filter_map(|field| base.get(*field)?.as_str().map(str::trim))
+        .find(|s| !s.is_empty() && !s.starts_with("trader_") && !s.starts_with('<'))
+        .unwrap_or("")
+        .to_string()
 }
 
 /// 从服务器数据目录读齐任务页上下文；locale 按 language 回退 en.json
@@ -362,6 +397,10 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
                     .to_string();
                 ctx.quest_conds.insert(qid.clone(), cond_ids_of(&t));
                 ctx.quest_rewards.insert(qid.clone(), reward_summary(&t));
+                let name = embedded_quest_name(&t, &qid, &[language, "en"]);
+                if !name.is_empty() {
+                    ctx.template_names.insert(qid.clone(), name);
+                }
                 ctx.template_traders.insert(qid.clone(), trader);
                 ctx.template_ids.push(qid);
             }
@@ -398,8 +437,7 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
                     continue;
                 };
                 if let Some(ep) = p.get("endProduct").and_then(|v| v.as_str()) {
-                    ctx.craft_end_product
-                        .insert(rid.to_string(), ep.to_string());
+                    ctx.craft_end_product.insert(rid.to_string(), ep.to_string());
                 }
                 if !p.get("locked").and_then(|v| v.as_bool()).unwrap_or(false) {
                     continue;
@@ -423,10 +461,7 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
 
     // locales/global/{language}.json，缺失回退 en.json
     for lang in [language, "en"] {
-        let path = db
-            .join("locales")
-            .join("global")
-            .join(format!("{}.json", lang));
+        let path = db.join("locales").join("global").join(format!("{}.json", lang));
         let Ok(Value::Object(map)) =
             serde_json::from_str::<Value>(&fs::read_to_string(path).unwrap_or_default())
         else {
@@ -438,6 +473,24 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
             }
         }
         break;
+    }
+
+    // 任务模板中出现的新商人：名字来自所选语言包；trader_player 等尚未收录
+    // 译名的条目，回退到数据库自己的公开位置名，不向界面暴露内部 id。
+    let mut ids: Vec<String> = ctx.template_traders.values().cloned().collect();
+    ids.sort();
+    ids.dedup();
+    for trader_id in ids.into_iter().filter(|id| !id.is_empty()) {
+        let base = fs::read_to_string(
+            db.join("traders").join(&trader_id).join("base.json"),
+        )
+        .ok()
+        .and_then(|txt| serde_json::from_str::<Value>(&txt).ok())
+        .unwrap_or(Value::Null);
+        let name = readable_trader_name(&trader_id, &base, &ctx.locale);
+        if !name.is_empty() {
+            ctx.trader_names.insert(trader_id, name);
+        }
     }
 
     ctx
@@ -490,13 +543,17 @@ fn resolve_row_info(qid: &str, ctx: &QuestCtx) -> (String, String, String) {
             .cloned()
             .unwrap_or_else(|| "unknown".to_string());
         let name = ctx
-            .locale
-            .get(&format!("{} name", qid))
+            .template_names
+            .get(qid)
             .cloned()
+            .or_else(|| ctx.locale.get(&format!("{} name", qid)).cloned())
             .unwrap_or_default();
         ("Standart".to_string(), trader, name)
     };
-    if ctx.locale.contains_key(&format!("{} name", qid)) || ctx.repeatable.is_empty() {
+    if ctx.template_traders.contains_key(qid)
+        || ctx.locale.contains_key(&format!("{} name", qid))
+        || ctx.repeatable.is_empty()
+    {
         return standart();
     }
     for (group, items) in &ctx.repeatable {
@@ -543,10 +600,9 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value = serde_json::from_str(
-        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
-    )
-    .ok()?;
+    let raw: Value =
+        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
+            .ok()?;
     let pmc = raw.pointer("/characters/pmc")?;
     let language = crate::server::data_language(app, Some(&raw));
     let mut ctx = load_ctx(app, &language);
@@ -571,17 +627,17 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
             let status = status_of(entry);
             let (qtype, trader, quest_name) = resolve_row_info(qid, &ctx);
             let (cond_total, cond_done, cond_flags) = cond_progress(qid, Some(entry), &ctx);
-            let (reward_exp, reward_standing, reward_money) =
-                ctx.quest_rewards.get(qid).copied().unwrap_or((0, 0.0, 0));
+            let (reward_exp, reward_standing, reward_money) = ctx
+                .quest_rewards
+                .get(qid)
+                .copied()
+                .unwrap_or((0, 0.0, 0));
             rows.push(QuestRow {
                 qid: qid.to_string(),
                 qtype,
                 trader,
                 status: status.clone(),
-                start_time: entry
-                    .get("startTime")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0),
+                start_time: entry.get("startTime").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 status_timers: entry
                     .get("statusTimers")
                     .cloned()
@@ -620,7 +676,9 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
     let missing_ids: Vec<String> = ctx
         .template_ids
         .iter()
-        .filter(|qid| !present.contains(qid.as_str()) && !ctx.event_quests.contains(qid.as_str()))
+        .filter(|qid| {
+            !present.contains(qid.as_str()) && !ctx.event_quests.contains(qid.as_str())
+        })
         .cloned()
         .collect();
     let missing: Vec<QuestRow> = missing_ids
@@ -628,8 +686,11 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         .map(|qid| {
             let (qtype, trader, quest_name) = resolve_row_info(qid, &ctx);
             let (cond_total, cond_done, cond_flags) = cond_progress(qid, None, &ctx);
-            let (reward_exp, reward_standing, reward_money) =
-                ctx.quest_rewards.get(qid).copied().unwrap_or((0, 0.0, 0));
+            let (reward_exp, reward_standing, reward_money) = ctx
+                .quest_rewards
+                .get(qid)
+                .copied()
+                .unwrap_or((0, 0.0, 0));
             QuestRow {
                 qid: qid.clone(),
                 qtype,
@@ -649,7 +710,11 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         })
         .collect();
 
-    Some(QuestsData { rows, missing })
+    Some(QuestsData {
+        rows,
+        missing,
+        trader_names: ctx.trader_names,
+    })
 }
 
 /// 任务页写回：先备份，后差分定点替换。
@@ -735,7 +800,10 @@ pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<S
                         // 降级到未开始（≤ AvailableForStart）：清 completedConditions
                         //（参考 ProfileSaver.cs：不清理会导致再升级时条件视为已完成）
                         if final_status == "Locked" || final_status == "AvailableForStart" {
-                            obj.insert("completedConditions".to_string(), Value::Array(Vec::new()));
+                            obj.insert(
+                                "completedConditions".to_string(),
+                                Value::Array(Vec::new()),
+                            );
                         }
                     }
                     if let Some(recipes) = ctx.craft_by_quest.get(&qid) {
@@ -756,10 +824,9 @@ pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<S
         });
         // 三轮：新增条目（Locked 起 + 目标状态计时）
         for row in &data.rows {
-            if quests
-                .iter()
-                .any(|e| e.get("qid").and_then(|v| v.as_str()) == Some(row.qid.as_str()))
-            {
+            if quests.iter().any(|e| {
+                e.get("qid").and_then(|v| v.as_str()) == Some(row.qid.as_str())
+            }) {
                 continue;
             }
             let (qtype, _, _) = resolve_row_info(&row.qid, &ctx);
@@ -846,9 +913,10 @@ mod tests {
     #[test]
     #[ignore = "需要本机 SPT 安装 E:\\EFT"]
     fn real_quest_templates_expose_conditions_and_rewards() {
-        let txt =
-            std::fs::read_to_string(r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\quests.json")
-                .expect("读 templates/quests.json 失败");
+        let txt = std::fs::read_to_string(
+            r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\quests.json",
+        )
+        .expect("读 templates/quests.json 失败");
         let v: Value = serde_json::from_str(&txt).unwrap();
         let map = v.as_object().expect("4.1 起应为字典");
         let mut with_cond = 0;
@@ -880,5 +948,33 @@ mod tests {
     fn unknown_status_falls_back_to_locked() {
         assert_eq!(status_of(&json!({ "status": 42 })), "Locked");
         assert_eq!(status_of(&json!({})), "Locked");
+    }
+
+    #[test]
+    fn embedded_title_prefers_current_language_and_falls_back_to_english() {
+        let quest = json!({
+            "localization": {
+                "ch": { "qid name": "塔科夫之旅" },
+                "en": { "qid name": "Tour" }
+            }
+        });
+        assert_eq!(embedded_quest_name(&quest, "qid", &["ch", "en"]), "塔科夫之旅");
+        assert_eq!(embedded_quest_name(&quest, "qid", &["ru", "en"]), "Tour");
+        let blank = json!({ "localization": { "ch": { "qid name": "" }, "en": { "qid name": "" } } });
+        assert!(embedded_quest_name(&blank, "qid", &["ch", "en"]).is_empty());
+    }
+
+    #[test]
+    fn new_trader_label_uses_locale_or_public_base_name_only() {
+        let mut locale = HashMap::new();
+        locale.insert("radio Nickname".to_string(), "无线电台".to_string());
+        assert_eq!(
+            readable_trader_name("radio", &json!({ "nickname": "trader_radio" }), &locale),
+            "无线电台"
+        );
+        let player = json!({ "nickname": "trader_player", "location": "Player Trader" });
+        assert_eq!(readable_trader_name("player", &player, &locale), "Player Trader");
+        let placeholder = json!({ "nickname": "trader_story", "location": "" });
+        assert!(readable_trader_name("story", &placeholder, &locale).is_empty());
     }
 }

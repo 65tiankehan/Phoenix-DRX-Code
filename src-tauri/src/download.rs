@@ -70,13 +70,7 @@ pub fn range_header(have: u64) -> Option<String> {
 pub fn part_path(dir: &Path, version: &str) -> PathBuf {
     let safe: String = version
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
         .collect();
     dir.join(format!("{safe}.part"))
 }
@@ -143,13 +137,16 @@ async fn fetch_route(
                 let _ = std::fs::remove_file(part);
             }
         }
-        let total = resp.content_length().map(|len| len + have).or_else(|| {
-            resp.headers()
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.rsplit('/').next())
-                .and_then(|v| v.parse::<u64>().ok())
-        });
+        let total = resp
+            .content_length()
+            .map(|len| len + have)
+            .or_else(|| {
+                resp.headers()
+                    .get(reqwest::header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.rsplit('/').next())
+                    .and_then(|v| v.parse::<u64>().ok())
+            });
         on(have, total);
 
         let mut file = tokio::fs::OpenOptions::new()
@@ -239,8 +236,7 @@ pub async fn download(
 mod tests {
     use super::*;
 
-    const GH: &str =
-        "https://github.com/o/r/releases/download/v1.2.3/Phoenix-DRX_1.2.3_x64-installer.exe";
+    const GH: &str = "https://github.com/o/r/releases/download/v1.2.3/Phoenix-DRX_1.2.3_x64-installer.exe";
 
     #[test]
     fn mirrors_come_before_direct() {
@@ -248,9 +244,7 @@ mod tests {
         assert_eq!(routes.len(), MIRRORS.len() + 1);
         assert_eq!(routes.last().unwrap().label, "direct");
         assert_eq!(routes.last().unwrap().url, GH);
-        assert!(routes[0]
-            .url
-            .starts_with("https://ghfast.top/https://github.com/"));
+        assert!(routes[0].url.starts_with("https://ghfast.top/https://github.com/"));
     }
 
     #[test]
@@ -269,10 +263,7 @@ mod tests {
     #[test]
     fn part_path_is_version_scoped_and_safe() {
         let p = part_path(Path::new("C:/x"), "1.2.3+build/4");
-        assert_eq!(
-            p.file_name().unwrap().to_string_lossy(),
-            "1.2.3_build_4.part"
-        );
+        assert_eq!(p.file_name().unwrap().to_string_lossy(), "1.2.3_build_4.part");
     }
 
     /// 真机网络断言（默认不跑，`cargo test --lib -- --ignored resume`）：
