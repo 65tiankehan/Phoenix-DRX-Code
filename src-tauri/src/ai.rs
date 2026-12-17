@@ -116,7 +116,12 @@ pub async fn ai_detect_ollama() -> Result<Option<Vec<String>>, String> {
 }
 
 /// 组装一次 chat/completions 请求并取回 assistant 消息
-async fn chat_once(base_url: &str, model: &str, key: Option<&str>, mut body: Value) -> Result<Value, String> {
+async fn chat_once(
+    base_url: &str,
+    model: &str,
+    key: Option<&str>,
+    mut body: Value,
+) -> Result<Value, String> {
     let obj = body
         .as_object_mut()
         .ok_or_else(|| "请求体必须是 JSON 对象".to_string())?;

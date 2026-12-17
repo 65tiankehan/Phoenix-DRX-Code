@@ -342,8 +342,14 @@ impl ItemsDb {
                     entries.insert(
                         tpl.clone(),
                         ItemProps {
-                            width: p.and_then(|x| x.get("Width")).and_then(|v| v.as_f64()).unwrap_or(1.0) as i64,
-                            height: p.and_then(|x| x.get("Height")).and_then(|v| v.as_f64()).unwrap_or(1.0) as i64,
+                            width: p
+                                .and_then(|x| x.get("Width"))
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(1.0) as i64,
+                            height: p
+                                .and_then(|x| x.get("Height"))
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(1.0) as i64,
                             stack_max: p
                                 .and_then(|x| x.get("StackMaxSize"))
                                 .and_then(|v| v.as_f64())
@@ -364,9 +370,7 @@ impl ItemsDb {
                             // **弹药包（213 个模板）不用 Cartridges，装弹槽在同构的 StackSlots[0]**，
                             // 两者互斥（全库 0 个模板同时带），所以先 Cartridges 后 StackSlots 是安全的。
                             cartridge: p
-                                .and_then(|x| {
-                                    x.get("Cartridges").or_else(|| x.get("StackSlots"))
-                                })
+                                .and_then(|x| x.get("Cartridges").or_else(|| x.get("StackSlots")))
                                 .and_then(|c| c.as_array())
                                 .and_then(|a| a.first())
                                 .and_then(|c| {
@@ -448,7 +452,9 @@ fn parse_plate_slots(slots: Option<&Vec<Value>>) -> Vec<(String, String)> {
     list.iter()
         .filter_map(|s| {
             let name = s.get("_name").and_then(|v| v.as_str())?;
-            let plate = s.pointer("/_props/filters/0/Plate").and_then(|v| v.as_str())?;
+            let plate = s
+                .pointer("/_props/filters/0/Plate")
+                .and_then(|v| v.as_str())?;
             if plate.is_empty() {
                 return None;
             }
@@ -626,17 +632,23 @@ pub fn load_stash(app: &AppHandle, id: &str) -> Option<StashData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value =
-        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
-            .ok()?;
+    let raw: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
+    )
+    .ok()?;
     let pmc = raw.pointer("/characters/pmc")?;
     let inv = pmc.get("Inventory");
-    let raw_items = inv.and_then(|i| i.get("items")).and_then(|i| i.as_array())?;
+    let raw_items = inv
+        .and_then(|i| i.get("items"))
+        .and_then(|i| i.as_array())?;
     // 前端格子 / 列表都用 `_id` 做 `{#each}` 的 key，档案里一旦出现重复 `_id`
     // 整页渲染会失败（2026-12-03 任务页 `each_key_duplicate` 事故同源）。读侧先收敛。
     let items_owned = dedupe_items(raw_items);
     let items = &items_owned;
-    let stash_id = inv.and_then(|i| i.get("stash")).and_then(|v| v.as_str()).unwrap_or("");
+    let stash_id = inv
+        .and_then(|i| i.get("stash"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let equip_id = inv
         .and_then(|i| i.get("equipment"))
         .and_then(|v| v.as_str())
@@ -746,9 +758,8 @@ fn load_addable(app: &AppHandle, db: &ItemsDb) -> (Vec<AddCategoryRow>, Vec<AddI
     let Some(db_dir) = database_dir(app) else {
         return (Vec::new(), Vec::new());
     };
-    let Ok(txt) = fs::read_to_string(
-        Path::new(&db_dir).join("templates").join("handbook.json"),
-    ) else {
+    let Ok(txt) = fs::read_to_string(Path::new(&db_dir).join("templates").join("handbook.json"))
+    else {
         return (Vec::new(), Vec::new());
     };
     let Ok(v) = serde_json::from_str::<Value>(&txt) else {
@@ -1136,7 +1147,9 @@ pub(crate) fn move_item_in_stash(
             .pointer("/characters/pmc/Inventory/items")
             .and_then(|v| v.as_array())
             .ok_or("Inventory.items 缺失")?;
-        let id_of = |it: &Value| -> Option<String> { it.get("_id").and_then(|v| v.as_str()).map(str::to_string) };
+        let id_of = |it: &Value| -> Option<String> {
+            it.get("_id").and_then(|v| v.as_str()).map(str::to_string)
+        };
         let stash_tpl = items
             .iter()
             .find(|it| id_of(it).as_deref() == Some(stash_id))
@@ -1195,10 +1208,9 @@ pub(crate) fn move_item_in_stash(
             if it.get("slotId").and_then(|v| v.as_str()) != slot.as_deref() {
                 continue;
             }
-            let (Some(loc), Some(t)) = (
-                it.get("location"),
-                it.get("_tpl").and_then(|v| v.as_str()),
-            ) else {
+            let (Some(loc), Some(t)) =
+                (it.get("location"), it.get("_tpl").and_then(|v| v.as_str()))
+            else {
                 continue;
             };
             let (Some(ox), Some(oy)) = (
@@ -1213,7 +1225,11 @@ pub(crate) fn move_item_in_stash(
                 .map(|p| (p.width.max(1), p.height.max(1)))
                 .unwrap_or((1, 1));
             let r = is_vertical(loc);
-            occ.push(if r { (ox, oy, oh, ow) } else { (ox, oy, ow, oh) });
+            occ.push(if r {
+                (ox, oy, oh, ow)
+            } else {
+                (ox, oy, ow, oh)
+            });
         }
         (grid_rows, grid_cols, bw, bh, occ)
     };
@@ -1326,10 +1342,8 @@ pub(crate) fn find_free_slot(
         if it.get("parentId").and_then(|v| v.as_str()) != Some(stash_id) {
             continue;
         }
-        let (Some(loc), Some(itpl)) = (
-            it.get("location"),
-            it.get("_tpl").and_then(|v| v.as_str()),
-        ) else {
+        let (Some(loc), Some(itpl)) = (it.get("location"), it.get("_tpl").and_then(|v| v.as_str()))
+        else {
             continue;
         };
         let (Some(x), Some(y)) = (
@@ -1398,15 +1412,16 @@ pub(crate) fn pockets_of(raw: &Value) -> Option<(String, String)> {
 /// 口袋格名：口袋模板 `Grids` 逐个 1×1，按 SPT 存盘约定命名 `pocket1..pocketN`
 /// （真实档里口袋物品的 `slotId` 正是 `pocket1` / `pocket4`）。
 pub(crate) fn pocket_cell_names(db_dir: &str, pockets_tpl: &str) -> Result<Vec<String>, String> {
-    let txt = crate::db::raw_text(db_dir)
-        .map_err(|e| e.to_string())?;
+    let txt = crate::db::raw_text(db_dir).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let grids = v
         .get(pockets_tpl)
         .and_then(|t| t.pointer("/_props/Grids"))
         .and_then(|g| g.as_array())
         .ok_or("口袋模板没有网格")?;
-    Ok((0..grids.len()).map(|i| format!("pocket{}", i + 1)).collect())
+    Ok((0..grids.len())
+        .map(|i| format!("pocket{}", i + 1))
+        .collect())
 }
 
 /// 往口袋放一件物品：占第一个空格；口袋格是 1×1，只接受 1×1 物品，满了报错不静默丢弃
@@ -1501,9 +1516,9 @@ pub(crate) fn move_in_pocket(
     if src_slot == slot {
         return Ok(());
     }
-    let to = items.iter().position(|i| {
-        in_pocket(i) && i.get("slotId").and_then(Value::as_str) == Some(slot)
-    });
+    let to = items
+        .iter()
+        .position(|i| in_pocket(i) && i.get("slotId").and_then(Value::as_str) == Some(slot));
     match to {
         Some(to) => {
             items[to]["slotId"] = json!(src_slot);
@@ -1629,8 +1644,8 @@ pub(crate) fn add_build_to_stash(
     db: &ItemsDb,
     seq: u32,
 ) -> Result<(), String> {
-    let txt = fs::read_to_string(Path::new(db_dir).join("globals.json"))
-        .map_err(|e| e.to_string())?;
+    let txt =
+        fs::read_to_string(Path::new(db_dir).join("globals.json")).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     // 全局武器预设库在 globals 顶层（4.1.6）；条目字段以下划线开头：
     // `_parent` = 根物品 id、`_items` = 物品表（参考 ServerClasses/ItemPreset.cs 的 JsonProperty 映射）
@@ -1656,13 +1671,10 @@ pub(crate) fn add_build_to_stash(
 /// 从 items.json 原始条目回读（ItemsDb 只存了计数，不存格径）。
 /// 键名大小写随版本变动：4.1 起为小写 `cellsV/cellsH`，4.0 及更早为大写 `CellsV/CellsH`
 pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64), String> {
-    let txt = crate::db::raw_text(db_dir)
-    .map_err(|e| e.to_string())?;
+    let txt = crate::db::raw_text(db_dir).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     // 真实 items.json 是字典：{ tpl -> TarkovItem }
-    let stash = v
-        .get(stash_tpl)
-        .ok_or("仓库模板不在物品库")?;
+    let stash = v.get(stash_tpl).ok_or("仓库模板不在物品库")?;
     let g = stash
         .pointer("/_props/Grids/0/_props")
         .ok_or("仓库模板无网格")?;
@@ -1678,8 +1690,7 @@ pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64
 /// 读某个容器模板第 `idx` 块网格的 (行, 列)。
 /// 胸挂这类多网格容器一格一块，仓库/箱子通常只有一块（idx=0）。
 fn grid_at(db_dir: &str, tpl: &str, idx: usize) -> Result<(i64, i64), String> {
-    let txt = crate::db::raw_text(db_dir)
-        .map_err(|e| e.to_string())?;
+    let txt = crate::db::raw_text(db_dir).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let grids = v
         .get(tpl)
@@ -1713,8 +1724,7 @@ pub(crate) fn slot_grid_index(
     tpl: &str,
     slot: Option<&str>,
 ) -> Result<usize, String> {
-    let txt = crate::db::raw_text(db_dir)
-        .map_err(|e| e.to_string())?;
+    let txt = crate::db::raw_text(db_dir).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let n = v
         .get(tpl)
@@ -1730,13 +1740,11 @@ pub(crate) fn slot_grid_index(
     }
     let slot = slot.unwrap_or("");
     // 仓库里的容器自己挂的是 "hideout"，它肚子里的东西挂 "main"；两者都指第一块格子
-    if slot.is_empty() || slot.eq_ignore_ascii_case("main") || slot.eq_ignore_ascii_case("hideout") {
+    if slot.is_empty() || slot.eq_ignore_ascii_case("main") || slot.eq_ignore_ascii_case("hideout")
+    {
         return Ok(0);
     }
-    let digits: String = slot
-        .chars()
-        .filter(|c| c.is_ascii_digit())
-        .collect();
+    let digits: String = slot.chars().filter(|c| c.is_ascii_digit()).collect();
     let idx = digits
         .parse::<usize>()
         .ok()
@@ -1795,10 +1803,11 @@ pub(crate) fn load_box(
     // 容器**自己**的 slotId（仓库里是 "hideout"）说的是它挂在哪，
     // 不是它肚子里的东西挂在哪（那些恒为 "main"）。所以缺省必须给 "main"，
     // 否则拿 "hideout" 去过滤子件会一件都查不到（2026-12-04 真机踩到）。
-    let slot = slot.map(str::to_string).unwrap_or_else(|| "main".to_string());
+    let slot = slot
+        .map(str::to_string)
+        .unwrap_or_else(|| "main".to_string());
     let grids = {
-        let txt = crate::db::raw_text(&db_dir)
-            .map_err(|e| e.to_string())?;
+        let txt = crate::db::raw_text(&db_dir).map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
         v.get(&tpl)
             .and_then(|it| it.pointer("/_props/Grids"))
@@ -1830,13 +1839,7 @@ pub(crate) fn load_box(
     out.sort_by_key(|r| (r.y, r.x));
     Ok(BoxView {
         id: container_id.to_string(),
-        name: item_row(
-            container_id,
-            &tpl,
-            Some(box_item),
-            &db,
-        )
-        .name,
+        name: item_row(container_id, &tpl, Some(box_item), &db).name,
         tpl,
         slot,
         cols,
@@ -1847,7 +1850,8 @@ pub(crate) fn load_box(
 }
 
 #[cfg(test)]
-mod tests {    use super::*;
+mod tests {
+    use super::*;
 
     /// 前端发的是 camelCase（`{op:'addBuild', presetId}`），
     /// enum 光加 rename_all 不会重命名字段，必须 rename_all_fields —— 否则报
@@ -1894,7 +1898,10 @@ mod tests {    use super::*;
     fn real_profile() -> Value {
         let dir = Path::new(r"E:\EFT\SPT_Runtime\user\profiles");
         let mut fallback: Option<Value> = None;
-        for e in std::fs::read_dir(dir).expect("读 profiles 目录失败").flatten() {
+        for e in std::fs::read_dir(dir)
+            .expect("读 profiles 目录失败")
+            .flatten()
+        {
             let p = e.path();
             if p.extension().and_then(|s| s.to_str()) != Some("json") {
                 continue;
@@ -1962,8 +1969,7 @@ mod tests {    use super::*;
             .unwrap_or_default();
         let before = raw_old_ids.len();
 
-        place_build_tree(&mut raw, &stash_id, &root_id, &pitems, db_dir, &db, 0)
-            .expect("落位失败");
+        place_build_tree(&mut raw, &stash_id, &root_id, &pitems, db_dir, &db, 0).expect("落位失败");
 
         let after_items = raw
             .pointer("/characters/pmc/Inventory/items")
@@ -2025,8 +2031,7 @@ mod tests {    use super::*;
             .map(|a| a.len())
             .unwrap_or(0);
 
-        add_build_to_stash(&mut raw, &stash_id, pid, db_dir, &db, 0)
-            .expect("全局预设入库失败");
+        add_build_to_stash(&mut raw, &stash_id, pid, db_dir, &db, 0).expect("全局预设入库失败");
 
         let after = raw
             .pointer("/characters/pmc/Inventory/items")
@@ -2123,10 +2128,26 @@ mod tests {    use super::*;
                     Some(it),
                     &db,
                 );
-                assert!(row.x >= 0 && row.y >= 0, "{} 缺格位: x={} y={}", row.name, row.x, row.y);
-                assert!(row.w >= 1 && row.h >= 1, "{} 尺寸异常: {}×{}", row.name, row.w, row.h);
+                assert!(
+                    row.x >= 0 && row.y >= 0,
+                    "{} 缺格位: x={} y={}",
+                    row.name,
+                    row.x,
+                    row.y
+                );
+                assert!(
+                    row.w >= 1 && row.h >= 1,
+                    "{} 尺寸异常: {}×{}",
+                    row.name,
+                    row.w,
+                    row.h
+                );
                 // 旋转时占格要交换，否则画出来会压到相邻格
-                let (cw, ch) = if row.rot { (row.h, row.w) } else { (row.w, row.h) };
+                let (cw, ch) = if row.rot {
+                    (row.h, row.w)
+                } else {
+                    (row.w, row.h)
+                };
                 assert!(cw <= 10, "{} 横向占 {} 格，超过仓库 10 列", row.name, cw);
                 assert!(ch <= 68, "{} 纵向占 {} 格，超过仓库 68 行", row.name, ch);
                 checked += 1;
@@ -2158,7 +2179,10 @@ mod tests {    use super::*;
                 },
             );
         }
-        ItemsDb { entries, names: None }
+        ItemsDb {
+            entries,
+            names: None,
+        }
     }
 
     fn stash_fixture() -> Value {
@@ -2215,7 +2239,10 @@ mod tests {    use super::*;
         let after = &raw["characters"]["pmc"]["Inventory"]["items"][1];
         assert_eq!(before["_tpl"], after["_tpl"]);
         assert_eq!(before["parentId"], after["parentId"]);
-        assert_eq!(before["location"]["isSearched"], after["location"]["isSearched"]);
+        assert_eq!(
+            before["location"]["isSearched"],
+            after["location"]["isSearched"]
+        );
     }
 
     /// 测试用：递归收集两份 JSON 的差异路径（只读比对）
@@ -2282,10 +2309,23 @@ mod tests {    use super::*;
                 })
                 .cloned();
             let Some(item) = pick else { continue };
-            let id = item.get("_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let lx = item.pointer("/location/x").and_then(|v| v.as_i64()).unwrap_or(0);
-            let ly = item.pointer("/location/y").and_then(|v| v.as_i64()).unwrap_or(0);
-            let lr = item.pointer("/location/r").and_then(|v| v.as_bool()).unwrap_or(false);
+            let id = item
+                .get("_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let lx = item
+                .pointer("/location/x")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let ly = item
+                .pointer("/location/y")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let lr = item
+                .pointer("/location/r")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let before = raw.clone();
             // 原地移动：坐标不变，应当成功且不产生任何字节差异
             let got = move_item_in_stash(&mut raw, &stash_id, &id, lx, ly, lr, db_dir, &db);
@@ -2324,10 +2364,9 @@ mod tests {    use super::*;
             StashOp::AddItem { count, .. } => assert_eq!(*count, Some(5)),
             other => panic!("解成了 {:?}", other),
         }
-        let without: StashSaveData = serde_json::from_str(
-            r#"{"ops":[{"op":"addItem","tpl":"5449016a4bdc2d6f028b456f"}]}"#,
-        )
-        .unwrap();
+        let without: StashSaveData =
+            serde_json::from_str(r#"{"ops":[{"op":"addItem","tpl":"5449016a4bdc2d6f028b456f"}]}"#)
+                .unwrap();
         match &without.ops[0] {
             StashOp::AddItem { count, .. } => assert_eq!(*count, None),
             other => panic!("解成了 {:?}", other),
@@ -2393,7 +2432,13 @@ mod tests {    use super::*;
         let before = count_in(&raw);
         add_item_to_stash(&mut raw, &stash_id, &tpl, db_dir, &db, 0, 12, true).expect("加物品失败");
         let after = count_in(&raw);
-        assert_eq!(after - before, 12, "{} 加 12 件后差 {}", tpl, after - before);
+        assert_eq!(
+            after - before,
+            12,
+            "{} 加 12 件后差 {}",
+            tpl,
+            after - before
+        );
     }
 
     /// 本机真实库自检（默认忽略）：真实 items.json 的 `Cartridges` 能解析出默认弹种，
@@ -2434,13 +2479,18 @@ mod tests {    use super::*;
             .iter()
             .find(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(mag_id.as_str()))
             .expect("弹匣下应有弹药子件");
-        assert_eq!(child.get("slotId").and_then(|v| v.as_str()), Some("cartridges"));
+        assert_eq!(
+            child.get("slotId").and_then(|v| v.as_str()),
+            Some("cartridges")
+        );
         assert_eq!(
             child.get("_tpl").and_then(|v| v.as_str()),
             Some(ammo_tpl.as_str())
         );
         assert_eq!(
-            child.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()),
+            child
+                .pointer("/upd/StackObjectsCount")
+                .and_then(|v| v.as_i64()),
             Some(cap)
         );
     }
@@ -2460,7 +2510,12 @@ mod tests {    use super::*;
             .get(armor_tpl)
             .map(|p| p.plate_slots.clone())
             .expect("6B43 模板存在");
-        assert_eq!(slots.len(), 12, "6B43 应有 12 个带板槽，读到 {}", slots.len());
+        assert_eq!(
+            slots.len(),
+            12,
+            "6B43 应有 12 个带板槽，读到 {}",
+            slots.len()
+        );
         assert!(
             slots.iter().any(|(n, _)| n == "Soft_armor_front"),
             "槽名要照抄模板（Soft_armor_front 大写），实际 {:?}",
@@ -2492,14 +2547,29 @@ mod tests {    use super::*;
             .entries
             .iter()
             .find(|(_, p)| {
-                p.cartridge.as_ref().map(|(ammo, cap)| {
-                    *cap > db.entries.get(ammo).map(|a| a.stack_max.max(1)).unwrap_or(1)
-                }).unwrap_or(false)
+                p.cartridge
+                    .as_ref()
+                    .map(|(ammo, cap)| {
+                        *cap > db
+                            .entries
+                            .get(ammo)
+                            .map(|a| a.stack_max.max(1))
+                            .unwrap_or(1)
+                    })
+                    .unwrap_or(false)
             })
             .map(|(tpl, _)| tpl.clone())
             .expect("真实库里应有超叠容器");
-        let (ammo_tpl, cap) = db.entries.get(&bag).and_then(|p| p.cartridge.clone()).unwrap();
-        let ammo_max = db.entries.get(&ammo_tpl).map(|a| a.stack_max.max(1)).unwrap_or(1);
+        let (ammo_tpl, cap) = db
+            .entries
+            .get(&bag)
+            .and_then(|p| p.cartridge.clone())
+            .unwrap();
+        let ammo_max = db
+            .entries
+            .get(&ammo_tpl)
+            .map(|a| a.stack_max.max(1))
+            .unwrap_or(1);
         assert!(cap > ammo_max, "{} 满弹 {} > 单叠 {}", bag, cap, ammo_max);
 
         let mut raw = stash_fixture();
@@ -2517,7 +2587,10 @@ mod tests {    use super::*;
         let stacks: Vec<i64> = items
             .iter()
             .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(bag_id.as_str()))
-            .filter_map(|it| it.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()))
+            .filter_map(|it| {
+                it.pointer("/upd/StackObjectsCount")
+                    .and_then(|v| v.as_i64())
+            })
             .collect();
         assert!(!stacks.is_empty(), "弹药包应有弹药子件");
         assert!(
@@ -2568,10 +2641,15 @@ mod tests {    use super::*;
             .iter()
             .find(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(mag_id.as_str()))
             .expect("弹匣下应有弹药子件");
-        assert_eq!(child.get("slotId").and_then(|v| v.as_str()), Some("cartridges"));
+        assert_eq!(
+            child.get("slotId").and_then(|v| v.as_str()),
+            Some("cartridges")
+        );
         assert_eq!(child.get("_tpl").and_then(|v| v.as_str()), Some("AMMO"));
         assert_eq!(
-            child.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()),
+            child
+                .pointer("/upd/StackObjectsCount")
+                .and_then(|v| v.as_i64()),
             Some(30)
         );
 
@@ -2632,7 +2710,10 @@ mod tests {    use super::*;
             .iter()
             .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(bag_id.as_str()))
             .filter(|it| it.get("slotId").and_then(|v| v.as_str()) == Some("cartridges"))
-            .filter_map(|it| it.pointer("/upd/StackObjectsCount").and_then(|v| v.as_i64()))
+            .filter_map(|it| {
+                it.pointer("/upd/StackObjectsCount")
+                    .and_then(|v| v.as_i64())
+            })
             .collect();
         stacks.sort_unstable();
         assert_eq!(stacks, vec![10, 60, 60], "130 发要拆成 60+60+10");
@@ -2701,7 +2782,9 @@ mod tests {    use super::*;
             .find(|it| it.get("_tpl").and_then(|v| v.as_str()) == Some("PLATE"))
             .expect("插板子件");
         assert_eq!(
-            plate.pointer("/upd/Repairable/MaxDurability").and_then(|v| v.as_f64()),
+            plate
+                .pointer("/upd/Repairable/MaxDurability")
+                .and_then(|v| v.as_f64()),
             Some(50.0)
         );
         let soft = items

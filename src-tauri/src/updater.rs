@@ -32,10 +32,7 @@ pub enum UpdateStatus {
     /// 检查中
     Checking,
     /// 发现新版本（不自动下载，等用户点「立即更新」）
-    Available {
-        version: String,
-        notes: String,
-    },
+    Available { version: String, notes: String },
     /// 已是最新
     NotAvailable,
     /// 下载中（received/total 字节；version 供薄窗副题版本对常驻，稿图 27）
@@ -45,14 +42,9 @@ pub enum UpdateStatus {
         total: Option<u64>,
     },
     /// 下载完成，待重启安装（notes 供就绪态「本次更新内容」回顾卡复用，稿图 27）
-    Downloaded {
-        version: String,
-        notes: String,
-    },
+    Downloaded { version: String, notes: String },
     /// 出错（启动静默检查失败不广播此态，静默回 idle）
-    Error {
-        message: String,
-    },
+    Error { message: String },
 }
 
 /// 「稍后提醒」：本次会话不再因启动检查打扰用户（手动检查不受限）
@@ -85,11 +77,14 @@ pub fn dev_mock(app: AppHandle, phase: String) -> Result<(), String> {
                 total: Some(125_829_120),
             },
         ),
-        "downloaded" => broadcast(&app, &UpdateStatus::Downloaded {
-            version: "0.1.8".into(),
-            notes: "「常去」栏与操作按钮悬停提示\n更新薄窗排版修复\n内置数据对齐 SPT 4.1.1"
-                .into(),
-        }),
+        "downloaded" => broadcast(
+            &app,
+            &UpdateStatus::Downloaded {
+                version: "0.1.8".into(),
+                notes: "「常去」栏与操作按钮悬停提示\n更新薄窗排版修复\n内置数据对齐 SPT 4.1.1"
+                    .into(),
+            },
+        ),
         _ => return Err("未知 phase，可用：available | downloading | downloaded".into()),
     }
     open_window(&app)
@@ -187,20 +182,16 @@ pub fn download(app: AppHandle) -> Result<(), String> {
             .unwrap_or_else(|_| std::env::temp_dir().join("phoenix-drx-updates"));
         let part = crate::download::part_path(&dir, &version);
         let routes = crate::download::routes_for(&url);
-        let result = crate::download::download(
-            &routes,
-            &part,
-            &move |received, total| {
-                broadcast(
-                    &progress_app,
-                    &UpdateStatus::Downloading {
-                        version: progress_version.clone(),
-                        received,
-                        total,
-                    },
-                );
-            },
-        )
+        let result = crate::download::download(&routes, &part, &move |received, total| {
+            broadcast(
+                &progress_app,
+                &UpdateStatus::Downloading {
+                    version: progress_version.clone(),
+                    received,
+                    total,
+                },
+            );
+        })
         .await;
         let result: Result<Vec<u8>, String> = result;
         match result {

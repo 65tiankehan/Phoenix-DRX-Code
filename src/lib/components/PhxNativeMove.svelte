@@ -40,7 +40,7 @@
    * notWritten/askApply/cancel、native.role.pmc/scav，不新增开关）：
    *
    * native.move.title: 仓库单件固定占地移动（实验）
-   * native.move.note: 只移动同一角色仓库根内一件未旋转、无子件且模板固定占地的普通单件物品，只改它的位置坐标，不交换，不拆分或合并，不改数量、内容、旋转或占地。写入前自动备份原档，写入后重新读取核对。仅隔离副本验证，游戏加载保存未做，请只在隔离副本上试用。
+   * native.move.note: 只移动同一角色仓库根内一件未旋转、无子件且模板固定占地的普通单件物品，只改它的位置坐标，不交换，不拆分或合并，不改数量、内容、旋转或占地。写入前自动备份原档，写入后重新读取核对。已在隔离副本通过 SPT 5.0.0 服务端与客户端加载、界面核对、正常退出保存和重读验证；原正式真实档仍只读，请只在隔离副本上试用。
    * native.move.loading: 正在读取可移动的单件普通物品…
    * native.move.loadFailed: 读取可移动物品清单未成功。
    * native.move.retry: 重新读取
@@ -123,8 +123,6 @@
   let preview = $state<PhxNativeMovePreview | null>(null)
   let applied = $state<PhxNativeMoveApplyResult | null>(null)
   let undone = $state<PhxNativeMoveUndoResult | null>(null)
-  // 只在本次挂载内确认写入成功后开放撤回；不把“命令存在”伪装成“当前必有撤回点”。
-  let undoAvailable = $state(false)
   let confirmOpen = $state(false)
   let undoOpen = $state(false)
   // 计数器只用于异步应答归属；generation 在换档时递增，旧档应答不得污染新档。
@@ -135,7 +133,7 @@
   const selected = $derived(inventory?.candidates.find((c) => keyOf(c) === selectedKey) ?? null)
   const nearSlots = $derived(nearby(selected))
   const canUndo = $derived(
-    undoAvailable && typeof phxNativeMove.undo === 'function' && !errorCritical
+    inventory?.undoAvailable === true && typeof phxNativeMove.undo === 'function' && !errorCritical
   )
   const confirmBody = $derived(
     preview
@@ -257,6 +255,10 @@
     errorCritical = false
   }
 
+  function setUndoAvailable(value: boolean): void {
+    if (inventory) inventory = { ...inventory, undoAvailable: value }
+  }
+
   function isCurrent(id: string, gen: number): boolean {
     return gen === generation && id === profileId
   }
@@ -306,7 +308,6 @@
     preview = null
     applied = null
     undone = null
-    undoAvailable = false
     failed = false
     busy = false
     confirmOpen = false
@@ -411,13 +412,13 @@
       applied = result
       preview = null
       undone = null
-      undoAvailable = true
+      setUndoAvailable(true)
       await reload(id, false)
     } catch (e) {
       if (gen !== generation || op !== opSeq || !isCurrent(id, gen) || accepted) return
       preview = null
       showError(e)
-      if (errorCritical) undoAvailable = false
+      if (errorCritical) setUndoAvailable(false)
     } finally {
       if (gen === generation && op === opSeq) busy = false
     }
@@ -429,9 +430,9 @@
   }
 
   async function doUndo(): Promise<void> {
-    if (busy || errorCritical || !undoAvailable) return
+    if (busy || !canUndo) return
     if (typeof phxNativeMove.undo !== 'function') {
-      undoAvailable = false
+      setUndoAvailable(false)
       undoOpen = false
       return
     }
@@ -441,18 +442,18 @@
     undoOpen = false
     busy = true
     clearError()
+    setUndoAvailable(false)
     try {
       const result = await phxNativeMove.undo(id)
       if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
       undone = result
       applied = null
       preview = null
-      undoAvailable = false
       await reload(id, false)
     } catch (e) {
       if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
       // 冲突或其他拒绝都说明此前“可撤回”判断已失效；保留错误提示，重新操作前需重新核验。
-      undoAvailable = false
+      setUndoAvailable(false)
       preview = null
       showError(e)
     } finally {

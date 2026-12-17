@@ -438,7 +438,7 @@
     },
     {
       "id": "plan-050-s4-stash-swap-editor-verified",
-      "say": "0.5.0 S4 进行中：仓库等占地普通物品换位已取得编辑器隔离链证据，目标游戏回环、阶段收口与发布均未完成",
+      "say": "0.5.0 S4 仓库等占地普通物品换位已取得编辑器隔离 E2 与目标 5.0.0BE 真实加载、界面可见、正常退出保存、再读保持 E6；只限隔离副本白名单普通堆叠，S4整体未收口、未发布",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
       "anchor": "同角色、同固定占地、未旋转无子件的保守白名单两件普通物品",
       "probe": {
@@ -473,10 +473,10 @@
       }
     },
     {
-      "id": "plan-050-s4-single-move-editor-only-verified",
-      "say": "0.5.0 S4 单件固定占地移动已过真实保存隔离副本的编辑器链：保守空位模型拒绝相邻占用位置，合法空位写入仅改坐标并可逐字节撤回；尚未做目标游戏回环，不等同整仓可写或已发布",
+      "id": "plan-050-s4-single-move-editor-and-e5-verified",
+      "say": "0.5.0 S4 单件固定占地移动既过编辑器隔离链，也有目标真实 5.0.0BE 服务端/客户端加载、正常退出保存后盘上与编辑器再读保持的 E5 实证；只限隔离副本中保守白名单单件，不等同整仓可写或已发布",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "列表显示 67 源",
+      "anchor": "真实界面“确认移动”后显示写入并重读成功、位置 `(0,51)`，并备份原档",
       "probe": {
         "kind": "grep",
         "path": "src-tauri/src/native_move.rs",
@@ -493,6 +493,162 @@
         "kind": "grep",
         "path": "src-tauri/src/native_warehouse.rs",
         "pattern": "pub async fn native_warehouse_view",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-four-chain-hardening-verified",
+      "say": "0.5.0 S4 医疗包、换位、堆叠、移动四链均完成按目标分槽 journal、真实 undoAvailable、所有权条件回滚、严重失败告警与迟到应答防护；仍是应用内防护而非跨进程 CAS，S4 未整体收口",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "恢复/并发/严重告警/迟到应答防护已推广到医疗包、换位、堆叠、移动四链",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_write.rs",
+        "pattern": "fn undo_available_for",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-preview-and-write-core",
+      "say": "0.5.0 S4 拆叠/合并已有同模板两叠溢出补满目标且来源留正数的只读候选核、事务化确认写/撤回内核和命令适配；只改已有数量，不新增 id、不删记录、不拆叠，尚无界面或真实游戏验收",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "同模板两叠溢出计数合并已有只读预览核 `native_merge::preview_merge`、事务化确认写/撤回 `apply_merge_transaction`/`undo_merge_transaction` 与命令适配",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_merge.rs",
+        "pattern": "pub fn preview_merge|pub fn apply_merge_transaction|pub fn undo_merge_transaction",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-command-adapter",
+      "say": "0.5.0 S4 合并适配层在 lib.rs 注册 status/preview/apply/undo 四个 Tauri 命令，薄适配仅加锁、校验当前档案并调用既有核心",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "新增 `src-tauri/src/native_merge_cmd.rs` 并在 `lib.rs` 注册 `native_merge_status`、`native_merge_preview`、`native_merge_apply`、`native_merge_undo`。",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/lib.rs",
+        "pattern": "native_merge_cmd::native_merge_(status|preview|apply|undo)",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-card-mounted",
+      "say": "0.5.0 S4 最小合并卡片已挂原生实验区并由 DOM 控制器调用 phxNativeMerge 四命令，只完成合成夹具/纯状态/静态契约验证，尚无编辑器或目标实机验收",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "最小合并卡片已挂在原生实验区，经 DOM 控制器消费真实命令夹具与纯状态回执守卫；尚无编辑器或目标实机验收。",
+      "probe": {
+        "kind": "grep",
+        "path": "src",
+        "pattern": "phxNativeMerge\\.(status|preview|apply|undo)\\(",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-confirmed-write-chain",
+      "say": "0.5.0 S4 合并确认写先绑定执行计划并排他备份，再密封提交意图、原子写与复验；撤回先落独立意图并保留墓碑，异常按盘面与备份分类后 W3 锁闭",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "确认写依次绑定执行计划→排他创建备份并核验→写前复核→持久化密封 `COMMITTING`→原子写→复验→`APPLIED`/审计待确认",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_merge_txn.rs",
+        "pattern": "pub enum Phase|Committing|Applied|Undoing|Undone",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-execution-binding",
+      "say": "0.5.0 S4 合并预览输出当前模板指纹与带版本域的计划摘要，确认写在备份与写入前重算并绑定；模板或计划过期直接拒绝",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "预览输出现行模板指纹与完整计划摘要，apply 在备份前重算并绑定",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_merge.rs",
+        "pattern": "template_changed|plan_mismatch",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-write-outcome-reread",
+      "say": "0.5.0 S4 合并写错后复读盘面：完整原字节确定未写、完整新字节继续复验，其他盘面或补偿失败进入 W3 恢复锁闭并保留现场",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "坏账本、坏备份、第三种盘面或补偿失败保守进入 W3 恢复锁闭",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_merge.rs",
+        "pattern": "write_result_unknown|mark_recovery",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-pure-state-guards",
+      "say": "0.5.0 S4 合并 TS 纯状态机同步消费结构化错误与恢复锁闭、待续做撤回 ID，以 Rust 夹具守卫陈旧预览、迟到/错配回执及写失败分类，并由挂载的 DOM 控制器与组件静态契约消费",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "TS `nativeMergeState` 同步消费恢复锁闭、待续做撤回 ID 与结构化错误，以真实夹具守卫陈旧预览、迟到/错配回执和写失败分类",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/nativeMergeState.ts",
+        "pattern": "recoveryRequired|pendingUndoOperationId|isMergeError|disposition|export function (initialMergeState|settleApply|beginApply)",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-durable-ledger-present",
+      "say": "0.5.0 S4 合并已落地分槽密封账本，替换前持久化 COMMITTING，撤回保留 UNDONE 墓碑并以 W3 恢复锁闭保守停写",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "合并生产写链改走独立的 `native_merge_txn` 分槽密封账本",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_merge_txn.rs",
+        "pattern": "pub enum Phase|NeedsRecovery|pub fn classify|pub fn apply_action|pub fn undo_action",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-production-transaction-present",
+      "say": "0.5.0 S4 合并生产入口已调用事务化确认写/撤回并返回结构化错误，不再是旧的 journal 直写路径",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "命令适配的生产入口已调用 `apply_merge_transaction` / `undo_merge_transaction`",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_merge_cmd.rs",
+        "pattern": "apply_merge_transaction\\(|undo_merge_transaction\\(|-> Result<MergePreview, MergeError>|recovery_required",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-card-home-mount",
+      "say": "0.5.0 S4 最小合并卡片实际挂载在首页原生实验区，并以真实档案 id 作为 profileId",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "本批已将最小合并卡片挂到原生实验区，由 `nativeMergeCard.ts` DOM 控制器驱动 `PhxNativeMerge.svelte` 与 `native.merge.*` 九语种文案",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/home/+page.svelte",
+        "pattern": "<PhxNativeMerge profileId=\\{currentId\\} />|import PhxNativeMerge",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-card-controller-contract",
+      "say": "0.5.0 S4 合并卡片 DOM 控制器只走既有合并命令封装，确认写/撤回只在用户确认后携带摘要和操作 ID，并在当前档 W3 锁闭时阻断本档继续写",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "确认前校验、取消在途旧应答、W3 本档锁闭与待续做撤回沿用同一 ID 均由控制器纯测试与静态契约守卫",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/nativeMergeCard.ts",
+        "pattern": "confirmApply\\(true\\)|confirmUndo\\(true\\)|templateFingerprint|planDigest|pendingUndoOperationId|blockedProfiles",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-card-nine-locales",
+      "say": "0.5.0 S4 合并卡片文案以九语种同集合补齐，键一致性与占位符由现有门禁卡住",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "九语种各补 39 条 `native.merge.*` 文案",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/i18n/zh-CN.json",
+        "pattern": "\"native\\.merge\\.(title|preview|apply|undo)\"",
         "expect": "present"
       }
     }

@@ -90,9 +90,7 @@ impl InspectDb {
     pub(crate) fn load(app: &AppHandle) -> InspectDb {
         let mut props = HashMap::new();
         if let Some(db) = database_dir(app) {
-            if let Ok(txt) =
-                crate::db::raw_text(&db)
-            {
+            if let Ok(txt) = crate::db::raw_text(&db) {
                 // 真实 items.json 是 { tpl -> TarkovItem } 字典（AppData.cs LoadItemsDB 口径）
                 if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&txt) {
                     for (tpl, it) in &map {
@@ -100,9 +98,18 @@ impl InspectDb {
                         props.insert(
                             tpl.clone(),
                             ItemProps {
-                                ergonomics: p.and_then(|x| x.get("Ergonomics")).and_then(|v| v.as_f64()).unwrap_or(0.0),
-                                recoil: p.and_then(|x| x.get("Recoil")).and_then(|v| v.as_f64()).unwrap_or(0.0),
-                                recoil_up: p.and_then(|x| x.get("RecoilForceUp")).and_then(|v| v.as_f64()).unwrap_or(0.0),
+                                ergonomics: p
+                                    .and_then(|x| x.get("Ergonomics"))
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0),
+                                recoil: p
+                                    .and_then(|x| x.get("Recoil"))
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0),
+                                recoil_up: p
+                                    .and_then(|x| x.get("RecoilForceUp"))
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0),
                                 recoil_back: p
                                     .and_then(|x| x.get("RecoilForceBack"))
                                     .and_then(|v| v.as_f64())
@@ -138,7 +145,9 @@ pub(crate) fn build_view(
     db: &InspectDb,
     names: Option<&Value>,
 ) -> Option<BuildView> {
-    let root = items.iter().find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(root_id))?;
+    let root = items
+        .iter()
+        .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(root_id))?;
     let root_tpl = root.get("_tpl").and_then(|v| v.as_str())?;
     let root_name = localized(names, format!("{} Name", root_tpl).as_str(), root_tpl);
 
@@ -205,7 +214,10 @@ fn collect_subtree(items: &[Value], root_id: &str) -> Vec<Value> {
             };
             let parent = it.get("parentId").and_then(|v| v.as_str()).unwrap_or("");
             if id == pid || parent == pid {
-                if !out.iter().any(|x| x.get("_id").and_then(|v| v.as_str()) == Some(id)) {
+                if !out
+                    .iter()
+                    .any(|x| x.get("_id").and_then(|v| v.as_str()) == Some(id))
+                {
                     todo.push(id.to_string());
                     out.push(it.clone());
                 }
@@ -248,8 +260,10 @@ pub fn inspect_preset(
             continue;
         };
         let Some(b) = arr.iter().find(|b| {
-            pick(b, "Id", "id").and_then(|v| v.as_str().map(str::to_string)) == Some(preset_id.to_string())
-                || pick(b, "id", "Id").and_then(|v| v.as_str().map(str::to_string)) == Some(preset_id.to_string())
+            pick(b, "Id", "id").and_then(|v| v.as_str().map(str::to_string))
+                == Some(preset_id.to_string())
+                || pick(b, "id", "Id").and_then(|v| v.as_str().map(str::to_string))
+                    == Some(preset_id.to_string())
         }) else {
             continue;
         };
@@ -287,7 +301,11 @@ pub fn inspect_weapon(app: &AppHandle, profile_id: &str, item_id: &str) -> Optio
         .iter()
         .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(item_id))?;
     let root_tpl = root.get("_tpl").and_then(|v| v.as_str())?;
-    let name = localized(names.as_ref(), format!("{} Name", root_tpl).as_str(), root_tpl);
+    let name = localized(
+        names.as_ref(),
+        format!("{} Name", root_tpl).as_str(),
+        root_tpl,
+    );
     build_view(item_id, &name, item_id, &subtree, &db, names.as_ref())
 }
 
@@ -331,8 +349,16 @@ pub fn builds_global(app: &AppHandle) -> Vec<BuildView> {
             .find(|it| it.get("_id").and_then(|x| x.as_str()) == Some(root_id))
             .and_then(|it| it.get("_tpl").and_then(|x| x.as_str()))
             .unwrap_or("");
-        let weapon_name = localized(names.as_ref(), format!("{} Name", root_tpl).as_str(), root_tpl);
-        let name = match names.as_ref().and_then(|n| n.get(pid)).and_then(|x| x.as_str()) {
+        let weapon_name = localized(
+            names.as_ref(),
+            format!("{} Name", root_tpl).as_str(),
+            root_tpl,
+        );
+        let name = match names
+            .as_ref()
+            .and_then(|n| n.get(pid))
+            .and_then(|x| x.as_str())
+        {
             Some(extra) => format!("{} {}", weapon_name, extra),
             None => weapon_name,
         };
@@ -372,7 +398,11 @@ pub fn preset_add(app: &AppHandle, profile_id: &str, item_id: &str) -> Result<()
         .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(item_id))
         .and_then(|it| it.get("_tpl").and_then(|v| v.as_str()))
         .unwrap_or("");
-    let name = localized(names.as_ref(), format!("{} Name", root_tpl).as_str(), root_tpl);
+    let name = localized(
+        names.as_ref(),
+        format!("{} Name", root_tpl).as_str(),
+        root_tpl,
+    );
 
     let build = json!({
         "id": item_id,
@@ -405,13 +435,17 @@ pub fn preset_export(path: &str, preset_id: &str, app: &AppHandle) -> Result<(),
     let Some(db_dir) = database_dir(app) else {
         return Err("未选择 SPT 服务器".to_string());
     };
-    let txt = fs::read_to_string(Path::new(&db_dir).join("globals.json")).map_err(|e| e.to_string())?;
+    let txt =
+        fs::read_to_string(Path::new(&db_dir).join("globals.json")).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let preset = crate::character::item_presets(&v)
         .and_then(|p| p.get(preset_id))
         .ok_or("查无该预设")?;
-    crate::atomic::write_atomic(path, serde_json::to_string_pretty(preset).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    crate::atomic::write_atomic(
+        path,
+        serde_json::to_string_pretty(preset).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// 导出档案内武器子树 JSON 到用户选定路径

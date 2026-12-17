@@ -218,14 +218,18 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value =
-        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
-            .ok()?;
+    let raw: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
+    )
+    .ok()?;
     let pmc = raw.pointer("/characters/pmc");
     let festive = crate::settings::get(app).festive_avatars;
 
     let mut traders = Vec::new();
-    if let Some(map) = pmc.and_then(|p| p.get("TradersInfo")).and_then(|t| t.as_object()) {
+    if let Some(map) = pmc
+        .and_then(|p| p.get("TradersInfo"))
+        .and_then(|t| t.as_object())
+    {
         for (trader_id, info) in map {
             let level = info
                 .get("loyaltyLevel")
@@ -237,10 +241,7 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
                 nickname,
                 avatar,
                 loyalty_level: level,
-                sales_sum: info
-                    .get("salesSum")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as i64,
+                sales_sum: info.get("salesSum").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
                 standing: info.get("standing").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 unlocked: info
                     .get("unlocked")
@@ -267,7 +268,11 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
 
 /// 商人页写回：先备份，后定点替换。
 /// 只写档案已有的商人 token；Fence 同步 scav 同 ID 的 standing。
-pub fn save_traders(app: &AppHandle, id: &str, data: &TradersSaveData) -> Result<SaveResult, String> {
+pub fn save_traders(
+    app: &AppHandle,
+    id: &str,
+    data: &TradersSaveData,
+) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
@@ -337,7 +342,12 @@ mod tests {
     fn festive_avatar_wins_when_file_exists() {
         let root = temp_root("on");
         let stem = "59b91ca086f77469a81232e4";
-        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
+        crate::atomic::write_atomic(
+            root.join("images/trader/avatar")
+                .join(format!("{}.png", stem)),
+            b"a",
+        )
+        .unwrap();
         crate::atomic::write_atomic(
             root.join("images/trader/halloween")
                 .join(format!("{}.png", stem)),
@@ -353,7 +363,12 @@ mod tests {
     fn festive_flag_falls_back_when_no_halloween_file() {
         let root = temp_root("fallback");
         let stem = "5c06531a86f7746319710e1b";
-        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
+        crate::atomic::write_atomic(
+            root.join("images/trader/avatar")
+                .join(format!("{}.png", stem)),
+            b"a",
+        )
+        .unwrap();
         let picked = pick_avatar_path(root.to_str().unwrap(), stem, true);
         assert!(picked.to_string_lossy().contains("avatar"));
         assert!(!picked.to_string_lossy().contains("halloween"));
@@ -364,7 +379,12 @@ mod tests {
     fn festive_off_always_uses_avatar_dir() {
         let root = temp_root("off");
         let stem = "59b91ca086f77469a81232e4";
-        crate::atomic::write_atomic(root.join("images/trader/avatar").join(format!("{}.png", stem)), b"a").unwrap();
+        crate::atomic::write_atomic(
+            root.join("images/trader/avatar")
+                .join(format!("{}.png", stem)),
+            b"a",
+        )
+        .unwrap();
         crate::atomic::write_atomic(
             root.join("images/trader/halloween")
                 .join(format!("{}.png", stem)),

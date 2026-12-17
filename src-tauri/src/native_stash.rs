@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 pub const FIELD: &str = "location.x/y";
-pub const JOURNAL_FILE: &str = "native-stash-last.json";
+const JOURNAL_PREFIX: &str = "native-stash-journal-";
 
 /// 只放模板名族确定、占地不随配件变化、实际档里已验证存在的普通民用品。
 pub(crate) const ELIGIBLE_PREFIXES: &[&str] = &[
@@ -50,6 +50,8 @@ pub struct StashInventory {
     pub field: String,
     pub rule: String,
     pub candidates: Vec<StashCandidate>,
+    /// 当前档案是否仍有匹配本模块 journal、写后哈希与备份的真实撤回点。
+    pub undo_available: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -431,6 +433,8 @@ fn inventory_loaded(
         field: FIELD.to_string(),
         rule: "same_footprint_swap_fixed_family_no_children_upright_v1".to_string(),
         candidates,
+        // 纯内存清单不知道应用数据目录；Tauri list 命令在锁内按目标槽实算覆盖。
+        undo_available: false,
     })
 }
 
@@ -601,7 +605,77 @@ fn verify_disk(path: &Path, expected_sha: &str, p: &StashSwapPreview) -> bool {
     loc(&p.item_a) == Some((p.a_to_x, p.a_to_y)) && loc(&p.item_b) == Some((p.b_to_x, p.b_to_y))
 }
 
-fn apply_at_impl<F>(
+fn journal_path(data_dir: &Path, target: &Path) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    target.to_string_lossy().hash(&mut h);
+    data_dir.join(format!("{JOURNAL_PREFIX}{:016x}.json", h.finish()))
+}
+
+/// 只有 journal 目标/版本匹配、当前档仍等于本次写后版本且备份字节哈希仍吻合时才报告可撤回。
+fn undo_available_for(target: &Path, data_dir: &Path) -> bool {
+    let jpath = journal_path(data_dir, target);
+    let Ok(jbytes) = fs::read(jpath) else {
+        return false;
+    };
+    let Ok(j): Result<Journal, _> = serde_json::from_slice(&jbytes) else {
+        return false;
+    };
+    if j.version != 1 || Path::new(&j.target) != target {
+        return false;
+    }
+    let Ok(current) = fs::read(target) else {
+        return false;
+    };
+    if crate::native_write::sha256_hex(&current) != j.sha_after {
+        return false;
+    }
+    fs::read(&j.backup).is_ok_and(|b| crate::native_write::sha256_hex(&b) == j.sha_before)
+}
+
+enum RollbackOutcome {
+    Restored,
+    Skipped,
+    Failed,
+}
+
+/// 补偿只对自己写入且当前仍完整等于本次“写后版本”的文件执行。
+/// 盘上字节被换成任何其他版本（包括游戏新保存）时保留现场，不拿旧备份覆盖。
+/// 调用方串行锁只约束本应用内命令，不是跨进程文件 CAS；替换前仍存在极小检查窗口。
+fn rollback_if_owned<R>(
+    target: &Path,
+    after_sha: &str,
+    original: &[u8],
+    mut restore_fn: R,
+) -> RollbackOutcome
+where
+    R: FnMut(&Path, &[u8]) -> std::io::Result<()>,
+{
+    let Ok(current) = fs::read(target) else {
+        return RollbackOutcome::Failed;
+    };
+    if crate::native_write::sha256_hex(&current) != after_sha {
+        return RollbackOutcome::Skipped;
+    }
+    if restore_fn(target, original).is_err() {
+        return RollbackOutcome::Failed;
+    }
+    if fs::read(target).is_ok_and(|b| b == original) {
+        RollbackOutcome::Restored
+    } else {
+        RollbackOutcome::Failed
+    }
+}
+
+fn rollback_error(outcome: RollbackOutcome, ok: &str, skipped: &str, failed: &str) -> String {
+    match outcome {
+        RollbackOutcome::Restored => ok.to_string(),
+        RollbackOutcome::Skipped => skipped.to_string(),
+        RollbackOutcome::Failed => failed.to_string(),
+    }
+}
+
+fn apply_at_impl<F, V, R>(
     target: &Path,
     db: &Path,
     data_dir: &Path,
@@ -610,9 +684,13 @@ fn apply_at_impl<F>(
     item_b: &str,
     expected_before_sha: &str,
     mut write_fn: F,
+    mut verify_fn: V,
+    mut restore_fn: R,
 ) -> Result<StashApplyResult, String>
 where
     F: FnMut(&Path, &[u8]) -> std::io::Result<()>,
+    V: FnMut(&Path, &str, &StashSwapPreview) -> bool,
+    R: FnMut(&Path, &[u8]) -> std::io::Result<()>,
 {
     let raw = fs::read(target).map_err(|_| "native_stash:profile_unreadable".to_string())?;
     let before = crate::native_write::sha256_hex(&raw);
@@ -629,25 +707,42 @@ where
     if crate::native_write::sha256_hex(&backup_bytes) != before || backup_bytes != raw {
         return Err("native_stash:backup_verify_failed".to_string());
     }
+    // 写入前最后复核：预览之后不允许任何 expected/current 漂移。检查与替换之间仍有
+    // 跨进程 TOCTOU 窗口，应用锁不充当文件系统 CAS；失败补偿只拥有 after 时执行。
     let current = fs::read(target).map_err(|_| "native_stash:profile_changed".to_string())?;
-    if crate::native_write::sha256_hex(&current) != before {
+    if crate::native_write::sha256_hex(&current) != before || current != raw {
         return Err("native_stash:profile_changed".to_string());
     }
     if write_fn(target, &p.patched).is_err() {
-        return Err("native_stash:write_failed".to_string());
-    }
-    let restored = |why_ok: &str, why_bad: &str| -> String {
-        let ok = crate::atomic::write_atomic(target, &p.original).is_ok()
-            && fs::read(target).is_ok_and(|b| b == p.original);
-        if ok {
-            why_ok.to_string()
-        } else {
-            why_bad.to_string()
+        if fs::read(target).is_ok_and(|bytes| bytes == p.original) {
+            return Err("native_stash:write_failed".to_string());
         }
-    };
-    if !verify_disk(target, &p.preview.after_sha256, &p.preview) {
-        return Err(restored(
+        // Err 可能来自撕裂写、替换成功后的回报失败或外部改动；只在字节完整等于本次
+        // after 时回收。撕裂/未知字节同样不是“拥有”，保留现场并上抛严重恢复告警。
+        let outcome = rollback_if_owned(
+            target,
+            &p.preview.after_sha256,
+            &p.original,
+            &mut restore_fn,
+        );
+        return Err(rollback_error(
+            outcome,
+            "native_stash:write_failed_rolled_back",
+            "native_stash:write_failed_rollback_skipped",
+            "native_stash:write_failed_rollback_failed",
+        ));
+    }
+    if !verify_fn(target, &p.preview.after_sha256, &p.preview) {
+        let outcome = rollback_if_owned(
+            target,
+            &p.preview.after_sha256,
+            &p.original,
+            &mut restore_fn,
+        );
+        return Err(rollback_error(
+            outcome,
             "native_stash:verify_failed_rolled_back",
+            "native_stash:verify_failed_rollback_skipped",
             "native_stash:verify_failed_rollback_failed",
         ));
     }
@@ -668,11 +763,36 @@ where
         b_from_y: p.preview.b_from_y,
         at_ms: chrono::Utc::now().timestamp_millis(),
     };
-    let jbytes =
-        serde_json::to_vec(&journal).map_err(|_| "native_stash:journal_invalid".to_string())?;
-    if crate::atomic::write_atomic(data_dir.join(JOURNAL_FILE), &jbytes).is_err() {
-        return Err(restored(
+    let jbytes = match serde_json::to_vec(&journal) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            let outcome = rollback_if_owned(
+                target,
+                &p.preview.after_sha256,
+                &p.original,
+                &mut restore_fn,
+            );
+            return Err(rollback_error(
+                outcome,
+                "native_stash:journal_failed_rolled_back",
+                "native_stash:journal_failed_rollback_skipped",
+                "native_stash:journal_failed_rollback_failed",
+            ));
+        }
+    };
+    // 已知崩溃窗口：目标替换成功、journal 尚未落盘时进程退出，会保留新字节但没有撤回点；
+    // list 据盘面如实返回 undo_available=false，而不是凭上次成功缓存一个假撤回按钮。
+    if crate::atomic::write_atomic(&journal_path(data_dir, target), &jbytes).is_err() {
+        let outcome = rollback_if_owned(
+            target,
+            &p.preview.after_sha256,
+            &p.original,
+            &mut restore_fn,
+        );
+        return Err(rollback_error(
+            outcome,
             "native_stash:journal_failed_rolled_back",
+            "native_stash:journal_failed_rollback_skipped",
             "native_stash:journal_failed_rollback_failed",
         ));
     }
@@ -682,7 +802,8 @@ where
     })
 }
 
-/// 事务核心：核对预览哈希 → 备份核验 → 原子写 → 重读复验 → 记撤回点。任一步失败不产生新撤回点。
+/// 事务核心：核对预览哈希 → 备份核验 → 最后一次复核 → 原子写 → 重读复验 → 记撤回点。
+/// 写后失败只回收仍等于本次 after 的字节；被外部改过则保留并报告严重恢复状态。
 pub fn apply_at(
     target: &Path,
     db: &Path,
@@ -701,12 +822,14 @@ pub fn apply_at(
         item_b,
         expected_before_sha,
         |p, b| crate::atomic::write_atomic(p, b),
+        verify_disk,
+        |p, b| crate::atomic::write_atomic(p, b),
     )
 }
 
 /// 撤回只恢复刚写入且此后未被改过的那一版；游戏之后保存过就拒绝，不覆盖新进度。
 pub fn undo_at(target: &Path, data_dir: &Path) -> Result<StashUndoResult, String> {
-    let jpath = data_dir.join(JOURNAL_FILE);
+    let jpath = journal_path(data_dir, target);
     if !jpath.is_file() {
         return Err("native_stash:nothing_to_undo".to_string());
     }
@@ -724,8 +847,13 @@ pub fn undo_at(target: &Path, data_dir: &Path) -> Result<StashUndoResult, String
     if crate::native_write::sha256_hex(&backup) != j.sha_before {
         return Err("native_stash:backup_corrupt".to_string());
     }
-    crate::atomic::write_atomic(target, &backup)
-        .map_err(|_| "native_stash:restore_failed".to_string())?;
+    match rollback_if_owned(target, &j.sha_after, &backup, |p, b| {
+        crate::atomic::write_atomic(p, b)
+    }) {
+        RollbackOutcome::Restored => {}
+        RollbackOutcome::Skipped => return Err("native_stash:undo_conflict".to_string()),
+        RollbackOutcome::Failed => return Err("native_stash:restore_failed".to_string()),
+    }
     if crate::native_write::sha256_hex(
         &fs::read(target).map_err(|_| "native_stash:verify_after_restore_failed".to_string())?,
     ) != j.sha_before
@@ -769,7 +897,11 @@ pub async fn native_stash_list(app: AppHandle, id: String) -> Result<StashInvent
     let db = crate::native::db_root(&app)
         .map_err(|_| "native_stash:database_unavailable".to_string())?;
     let lang = crate::server::data_language(&app, Some(&v));
-    inventory_loaded(&raw, &v, &db, &lang)
+    let mut inventory = inventory_loaded(&raw, &v, &db, &lang)?;
+    inventory.undo_available = app_data(&app)
+        .ok()
+        .is_some_and(|dir| undo_available_for(&path, &dir));
+    Ok(inventory)
 }
 
 #[tauri::command]
@@ -1075,8 +1207,10 @@ mod tests {
         assert_eq!(rc(&after), p.preview.after_sha256);
         assert_eq!(after, p.patched);
         assert_ne!(after, raw);
-        assert!(data.join(JOURNAL_FILE).is_file());
+        let jpath = journal_path(&data, &target);
+        assert!(jpath.is_file());
         assert_eq!(fs::read(&done.backup_path).unwrap(), raw);
+        assert!(undo_available_for(&target, &data));
         let undone = undo_at(&target, &data).unwrap();
         assert_eq!(
             (
@@ -1089,7 +1223,8 @@ mod tests {
         );
         assert_eq!(undone.profile_sha256, p.preview.before_sha256);
         assert_eq!(fs::read(&target).unwrap(), raw);
-        assert!(!data.join(JOURNAL_FILE).exists());
+        assert!(!jpath.exists());
+        assert!(!undo_available_for(&target, &data));
         assert_eq!(fs::read(&done.backup_path).unwrap(), raw);
         assert_eq!(
             undo_at(&target, &data).unwrap_err(),
@@ -1131,13 +1266,63 @@ mod tests {
         );
         assert_eq!(fs::read(&target).unwrap(), raw);
         let data = root.join("appdata");
-        let err = apply_at_impl(&target, &db, &data, "pmc", "a1", "b1", &before, |_, _| {
-            Err(std::io::Error::other("injected"))
-        })
+        let err = apply_at_impl(
+            &target,
+            &db,
+            &data,
+            "pmc",
+            "a1",
+            "b1",
+            &before,
+            |_, _| Err(std::io::Error::other("injected")),
+            |_, _, _| true,
+            |p, b| crate::atomic::write_atomic(p, b),
+        )
         .unwrap_err();
         assert_eq!(err, "native_stash:write_failed");
         assert_eq!(fs::read(&target).unwrap(), raw);
-        assert!(!data.join(JOURNAL_FILE).exists());
+        assert!(!journal_path(&data, &target).exists());
+        // 撕裂写不等于本次 after：不拥有它就保留现场并交由调用方显示严重恢复告警。
+        let err = apply_at_impl(
+            &target,
+            &db,
+            &data,
+            "pmc",
+            "a1",
+            "b1",
+            &before,
+            |path, _| {
+                crate::atomic::write_atomic(path, b"torn-write")?;
+                Err(std::io::Error::other("injected after torn write"))
+            },
+            |_, _, _| true,
+            |p, b| crate::atomic::write_atomic(p, b),
+        )
+        .unwrap_err();
+        assert_eq!(err, "native_stash:write_failed_rollback_skipped");
+        assert_eq!(fs::read(&target).unwrap(), b"torn-write");
+        assert!(!journal_path(&data, &target).exists());
+        // 写者已经完整落盘本次 after 后才报错时，文件仍归本次操作所有，可安全还原。
+        write(&target, &raw);
+        let err = apply_at_impl(
+            &target,
+            &db,
+            &data,
+            "pmc",
+            "a1",
+            "b1",
+            &before,
+            |path, bytes| {
+                crate::atomic::write_atomic(path, bytes)?;
+                Err(std::io::Error::other("injected after owned write"))
+            },
+            |_, _, _| true,
+            |p, b| crate::atomic::write_atomic(p, b),
+        )
+        .unwrap_err();
+        assert_eq!(err, "native_stash:write_failed_rolled_back");
+        assert_eq!(fs::read(&target).unwrap(), raw);
+        assert!(!journal_path(&data, &target).exists());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1160,16 +1345,109 @@ mod tests {
             &rc(&raw),
             |path, bytes| {
                 calls += 1;
-                let mut bad = bytes.to_vec();
-                bad.push(b' ');
-                crate::atomic::write_atomic(path, &bad)
+                crate::atomic::write_atomic(path, bytes)
             },
+            |_, _, _| false,
+            |p, b| crate::atomic::write_atomic(p, b),
         )
         .unwrap_err();
         assert_eq!(err, "native_stash:verify_failed_rolled_back");
         assert_eq!(calls, 1);
         assert_eq!(fs::read(&target).unwrap(), raw);
-        assert!(!data.join(JOURNAL_FILE).exists());
+        assert!(!journal_path(&data, &target).exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn verify_failure_never_overwrites_bytes_that_are_no_longer_ours() {
+        let root = scratch("verifyskip");
+        let db = make_db(&root);
+        let raw = raw_profile();
+        let target = root.join("profile.json");
+        let data = root.join("appdata");
+        write(&target, &raw);
+        let err = apply_at_impl(
+            &target,
+            &db,
+            &data,
+            "pmc",
+            "a1",
+            "b1",
+            &rc(&raw),
+            |path, bytes| {
+                let mut changed = bytes.to_vec();
+                changed.extend_from_slice(b"\r\n");
+                crate::atomic::write_atomic(path, &changed)
+            },
+            |_, _, _| false,
+            |p, b| crate::atomic::write_atomic(p, b),
+        )
+        .unwrap_err();
+        assert_eq!(err, "native_stash:verify_failed_rollback_skipped");
+        let kept = fs::read(&target).unwrap();
+        assert_ne!(kept, raw);
+        assert!(kept.ends_with(b"\r\n"));
+        assert!(!journal_path(&data, &target).exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rollback_failure_is_reported_without_claiming_original_is_back() {
+        let root = scratch("rollbackfailed");
+        let db = make_db(&root);
+        let raw = raw_profile();
+        let target = root.join("profile.json");
+        let data = root.join("appdata");
+        write(&target, &raw);
+        let v = crate::native_write::decode_profile(&raw).unwrap();
+        let p = prepare(&raw, &v, &db, "pmc", "a1", "b1").unwrap();
+        let err = apply_at_impl(
+            &target,
+            &db,
+            &data,
+            "pmc",
+            "a1",
+            "b1",
+            &rc(&raw),
+            |path, bytes| crate::atomic::write_atomic(path, bytes),
+            |_, _, _| false,
+            |_, _| Err(std::io::Error::other("injected rollback failure")),
+        )
+        .unwrap_err();
+        assert_eq!(err, "native_stash:verify_failed_rollback_failed");
+        assert_eq!(fs::read(&target).unwrap(), p.patched);
+        assert!(!journal_path(&data, &target).exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn journal_failure_never_overwrites_external_progress() {
+        let root = scratch("journalskip");
+        let db = make_db(&root);
+        let raw = raw_profile();
+        let target = root.join("profile.json");
+        let data = root.join("appdata");
+        write(&target, &raw);
+        // 目标槽被目录占住使 journal 落盘失败；复验回调模拟随后盘面出现外部新进度。
+        fs::create_dir_all(journal_path(&data, &target)).unwrap();
+        let err = apply_at_impl(
+            &target,
+            &db,
+            &data,
+            "pmc",
+            "a1",
+            "b1",
+            &rc(&raw),
+            |path, bytes| crate::atomic::write_atomic(path, bytes),
+            |path, _, _| {
+                crate::atomic::write_atomic(path, b"external-save").unwrap();
+                true
+            },
+            |p, b| crate::atomic::write_atomic(p, b),
+        )
+        .unwrap_err();
+        assert_eq!(err, "native_stash:journal_failed_rollback_skipped");
+        assert_eq!(fs::read(&target).unwrap(), b"external-save");
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1181,12 +1459,13 @@ mod tests {
         let target = root.join("profile.json");
         let data = root.join("appdata");
         write(&target, &raw);
-        fs::create_dir_all(data.join(JOURNAL_FILE)).unwrap();
+        fs::create_dir_all(journal_path(&data, &target)).unwrap();
         assert_eq!(
             apply_at(&target, &db, &data, "pmc", "a1", "b1", &rc(&raw)).unwrap_err(),
             "native_stash:journal_failed_rolled_back"
         );
         assert_eq!(fs::read(&target).unwrap(), raw);
+        assert!(!undo_available_for(&target, &data));
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1208,16 +1487,61 @@ mod tests {
             "native_stash:undo_conflict"
         );
         assert_eq!(fs::read(&target).unwrap(), later);
-        assert!(data.join(JOURNAL_FILE).is_file());
+        let jpath = journal_path(&data, &target);
+        assert!(jpath.is_file());
+        assert!(!undo_available_for(&target, &data));
         assert_eq!(fs::read(&done.backup_path).unwrap(), raw);
         write(&target, &saved);
+        assert!(undo_available_for(&target, &data));
         write(Path::new(&done.backup_path), b"tampered");
         assert_eq!(
             undo_at(&target, &data).unwrap_err(),
             "native_stash:backup_corrupt"
         );
         assert_eq!(fs::read(&target).unwrap(), saved);
-        assert!(data.join(JOURNAL_FILE).is_file());
+        assert!(jpath.is_file());
+        assert!(!undo_available_for(&target, &data));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn undo_points_are_isolated_per_profile_target() {
+        let root = scratch("undo-isolation");
+        let db = make_db(&root);
+        let raw = raw_profile();
+        let target_a = root.join("work/profile-a.json");
+        let target_b = root.join("work/profile-b.json");
+        let data = root.join("work/appdata");
+        write(&target_a, &raw);
+        write(&target_b, &raw);
+        assert!(!undo_available_for(&target_a, &data));
+        let v = crate::native_write::decode_profile(&raw).unwrap();
+        let p = prepare(&raw, &v, &db, "pmc", "a1", "b1").unwrap();
+        apply_at(&target_a, &db, &data, "pmc", "a1", "b1", &rc(&raw)).unwrap();
+        assert!(undo_available_for(&target_a, &data));
+        apply_at(&target_b, &db, &data, "pmc", "a1", "b1", &rc(&raw)).unwrap();
+        assert!(undo_available_for(&target_a, &data));
+        assert!(undo_available_for(&target_b, &data));
+        let ja = journal_path(&data, &target_a);
+        let jb = journal_path(&data, &target_b);
+        assert_ne!(ja, jb);
+        assert!(ja.is_file() && jb.is_file());
+        assert_eq!(fs::read(&target_a).unwrap(), p.patched);
+        assert_eq!(fs::read(&target_b).unwrap(), p.patched);
+        // B 后续产生新进度时，只让 B 的可撤回状态失效，不碰 A 的撤回点。
+        write(&target_b, b"profile-b-later-save");
+        assert!(undo_available_for(&target_a, &data));
+        assert!(!undo_available_for(&target_b, &data));
+        write(&target_b, &p.patched);
+        assert!(undo_available_for(&target_b, &data));
+        undo_at(&target_a, &data).unwrap();
+        assert_eq!(fs::read(&target_a).unwrap(), raw);
+        assert_eq!(fs::read(&target_b).unwrap(), p.patched);
+        assert!(!ja.exists() && jb.is_file());
+        assert!(!undo_available_for(&target_a, &data));
+        assert!(undo_available_for(&target_b, &data));
+        undo_at(&target_b, &data).unwrap();
+        assert_eq!(fs::read(&target_b).unwrap(), raw);
         let _ = fs::remove_dir_all(root);
     }
 }

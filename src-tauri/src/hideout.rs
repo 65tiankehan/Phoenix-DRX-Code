@@ -141,8 +141,7 @@ fn load_recipes(app: &AppHandle) -> Vec<Value> {
     let Some(db) = database_dir(app) else {
         return Vec::new();
     };
-    let Ok(txt) = fs::read_to_string(Path::new(&db).join("hideout").join("production.json"))
-    else {
+    let Ok(txt) = fs::read_to_string(Path::new(&db).join("hideout").join("production.json")) else {
         return Vec::new();
     };
     let Ok(v) = serde_json::from_str::<Value>(&txt) else {
@@ -201,9 +200,10 @@ pub fn load_hideout(app: &AppHandle, id: &str) -> Option<HideoutData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value =
-        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
-            .ok()?;
+    let raw: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
+    )
+    .ok()?;
     let pmc = raw.pointer("/characters/pmc");
 
     let lang = crate::server::data_language(app, Some(&raw));
@@ -240,8 +240,7 @@ pub fn load_hideout(app: &AppHandle, id: &str) -> Option<HideoutData> {
                         });
                     Some(HideoutAreaRow {
                         area_type: t,
-                        level: row.get("level").and_then(|v| v.as_f64()).unwrap_or(0.0)
-                            as i64,
+                        level: row.get("level").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
                         max_level: max_of(t),
                         name: area_name(names.as_ref(), t),
                         parent_type,
@@ -303,8 +302,7 @@ pub fn load_hideout(app: &AppHandle, id: &str) -> Option<HideoutData> {
                         .get("productionTime")
                         .and_then(|v| v.as_f64())
                         .unwrap_or(0.0);
-                    let (tpl, area_type) =
-                        recipe_meta.get(rid).copied().unwrap_or(("", 0));
+                    let (tpl, area_type) = recipe_meta.get(rid).copied().unwrap_or(("", 0));
                     let finished = ptime > 0.0 && progress >= ptime;
                     Some(HideoutCraftRow {
                         id: rid.to_string(),
@@ -342,7 +340,11 @@ pub fn load_hideout(app: &AppHandle, id: &str) -> Option<HideoutData> {
 // ———————— 写回 ————————
 
 /// 藏身处页写回：先强制备份（领域铁律），后整体替换三段数据
-pub fn save_hideout(app: &AppHandle, id: &str, data: &HideoutSaveData) -> Result<SaveResult, String> {
+pub fn save_hideout(
+    app: &AppHandle,
+    id: &str,
+    data: &HideoutSaveData,
+) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
@@ -542,7 +544,10 @@ mod tests {
             sec.get("constructing").and_then(|v| v.as_bool()),
             Some(false)
         );
-        assert_eq!(sec.get("slots").and_then(|v| v.as_array()).map(|a| a.len()), Some(0));
+        assert_eq!(
+            sec.get("slots").and_then(|v| v.as_array()).map(|a| a.len()),
+            Some(0)
+        );
 
         // 有槽位的区域，槽位必须原样保留
         let stash = out
@@ -550,7 +555,10 @@ mod tests {
             .find(|a| a.get("type").and_then(|v| v.as_i64()) == Some(20))
             .unwrap();
         assert_eq!(
-            stash.get("slots").and_then(|v| v.as_array()).map(|a| a.len()),
+            stash
+                .get("slots")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len()),
             Some(2)
         );
     }
@@ -609,7 +617,10 @@ mod tests {
             .find(|a| a.get("type").and_then(|v| v.as_i64()) == Some(1))
             .unwrap();
         assert_eq!(
-            security.get("stages").and_then(|s| s.as_object()).map(|o| o.len()),
+            security
+                .get("stages")
+                .and_then(|s| s.as_object())
+                .map(|o| o.len()),
             Some(4),
             "stages 数决定上限，读到才能算出 3 级"
         );
@@ -630,7 +641,10 @@ mod tests {
         let infos = parse_area_infos(txt);
         assert_eq!(infos.len(), 1);
         assert_eq!(
-            infos[0].get("stages").and_then(|s| s.as_object()).map(|o| o.len()),
+            infos[0]
+                .get("stages")
+                .and_then(|s| s.as_object())
+                .map(|o| o.len()),
             Some(5)
         );
     }
@@ -639,8 +653,14 @@ mod tests {
     fn capped_level_zeroes_are_not_forced_when_cap_unknown() {
         // 数据库未收录的区域不能被压成 0（cap 缺失时保持原值）
         let rows = vec![
-            HideoutAreaSet { area_type: 1, level: 2 },
-            HideoutAreaSet { area_type: 21, level: 1 },
+            HideoutAreaSet {
+                area_type: 1,
+                level: 2,
+            },
+            HideoutAreaSet {
+                area_type: 21,
+                level: 1,
+            },
         ];
         let mut maxes: HashMap<i64, i64> = HashMap::new();
         maxes.insert(1, 3);
@@ -664,10 +684,10 @@ mod tests {
     #[ignore = "需要本机真实存档 E:\\EFT\\SPT_Runtime\\user\\profiles"]
     fn real_profile_areas_only_change_requested_level() {
         let dir = r"E:\EFT\SPT_Runtime\user\profiles";
-        let Some(entry) = fs::read_dir(dir)
-            .ok()
-            .and_then(|it| it.filter_map(|e| e.ok()).find(|e| e.path().extension().is_some_and(|x| x == "json")))
-        else {
+        let Some(entry) = fs::read_dir(dir).ok().and_then(|it| {
+            it.filter_map(|e| e.ok())
+                .find(|e| e.path().extension().is_some_and(|x| x == "json"))
+        }) else {
             return;
         };
         let txt = fs::read_to_string(entry.path()).unwrap();

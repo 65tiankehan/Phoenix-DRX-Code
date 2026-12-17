@@ -221,7 +221,10 @@ fn locale_exists(app: &AppHandle, lang: &str) -> bool {
 /// 数据名查找表（`locales/global/<lang>.json`），语言跟随游戏（`Game.ini`），
 /// 取不到时回落 `en.json`。character / clothing / assistant 三处数据名共用这一条口径，
 /// 避免各自写死 `en.json` 导致「界面九语但数据名全英文」。
-pub(crate) fn locale_names(app: &AppHandle, profile: Option<&serde_json::Value>) -> serde_json::Value {
+pub(crate) fn locale_names(
+    app: &AppHandle,
+    profile: Option<&serde_json::Value>,
+) -> serde_json::Value {
     let Some(db) = crate::character::database_dir(app) else {
         return serde_json::Value::Null;
     };
@@ -235,7 +238,8 @@ pub(crate) fn locale_names(app: &AppHandle, profile: Option<&serde_json::Value>)
 }
 
 /// 校验服务器根目录并采集实时状态
-pub fn check_server(root_path: &str) -> ServerStatus {    let dir = spt_dir(root_path);
+pub fn check_server(root_path: &str) -> ServerStatus {
+    let dir = spt_dir(root_path);
     let exe_ok = dir.join("SPT.Server.exe").exists();
     let profiles_dir = dir.join("user").join("profiles");
     let profiles_ok = profiles_dir.exists();
@@ -332,7 +336,11 @@ pub fn use_server(app: &AppHandle, id: &str) -> Result<bool, String> {
 pub fn current_server(app: &AppHandle) -> Option<ServerRow> {
     let config = load_config(app);
     let current_id = config.current_server_id.as_ref()?;
-    config.servers.iter().find(|s| &s.id == current_id).map(row_of)
+    config
+        .servers
+        .iter()
+        .find(|s| &s.id == current_id)
+        .map(row_of)
 }
 
 /// 应用级标志快照（启动页/引导页首启编排用；与服务器登记同库 config.json）
@@ -489,10 +497,8 @@ mod tests {
     #[test]
     #[ignore = "需要本机 SPT 安装 E:\\EFT"]
     fn real_game_language_resolves_to_chinese() {
-        let ini = std::fs::read_to_string(
-            r"E:\EFT\SPT_Runtime\user\sptSettings\Game.ini",
-        )
-        .expect("读 Game.ini 失败");
+        let ini = std::fs::read_to_string(r"E:\EFT\SPT_Runtime\user\sptSettings\Game.ini")
+            .expect("读 Game.ini 失败");
         // 存档 id 会随玩家开新档变化，取任意一份真实档即可（本用例只验语言探测口径）
         let dir = std::path::Path::new(r"E:\EFT\SPT_Runtime\user\profiles");
         let path = std::fs::read_dir(dir)
@@ -521,4 +527,3 @@ mod tests {
         assert!(m4.contains("柯尔特"), "中文名不是中文：{}", m4);
     }
 }
-

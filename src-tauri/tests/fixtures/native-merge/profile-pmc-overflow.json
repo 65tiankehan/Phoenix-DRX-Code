@@ -1,0 +1,52 @@
+{
+  "info": { "note": "合成夹具 · 保留中文与转义\n", "nested": { "keep": true } },
+  "spt": { "version": "5.0.0 - synthetic-fixture-only" },
+  "big": 18446744073709551615,
+  "ratio": 1.25,
+  "unknownTopLevel": { "list": [1, 2, 3], "flag": false },
+  "characters": {
+    "pmc": {
+      "Inventory": {
+        "stash": "stash_pmc",
+        "unknownExtra": { "keep": true },
+        "items": [
+          { "_id": "stash_pmc", "_tpl": "STASH_TPL" },
+          { "_id": "ammo_target", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 0, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 50, "SpawnedInSession": false } },
+          { "_id": "ammo_source", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 1, "y": 0, "r": 0 }, "upd": { "Stack\u004fbjectsCount": 50, "SpawnedInSession": false } },
+          { "_id": "ammo_full", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 2, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 80, "SpawnedInSession": false } },
+          { "_id": "ammo_small", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 3, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 30, "SpawnedInSession": false } },
+          { "_id": "ammo_raw", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 4, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 10 } },
+          { "_id": "ammo_over", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 5, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 81, "SpawnedInSession": false } },
+          { "_id": "ammo_zero", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 6, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 0, "SpawnedInSession": false } },
+          { "_id": "container_pmc", "_tpl": "GRID_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 10, "y": 10, "r": 0 }, "upd": { "StackObjectsCount": 20 } },
+          { "_id": "ammo_nested", "_tpl": "AMMO_TPL", "parentId": "container_pmc", "slotId": "hideout", "upd": { "StackObjectsCount": 50, "SpawnedInSession": false } },
+          { "_id": "ammo_child", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 7, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 50, "SpawnedInSession": false } },
+          { "_id": "ammo_child_kid", "_tpl": "AMMO_TPL", "parentId": "ammo_child", "slotId": "main", "upd": { "StackObjectsCount": 1, "SpawnedInSession": false } },
+          { "_id": "cash_target", "_tpl": "CASH_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 0, "y": 1, "r": 0 }, "upd": { "StackObjectsCount": 7 } },
+          { "_id": "cash_source", "_tpl": "CASH_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 1, "y": 1, "r": 0 }, "upd": { "StackObjectsCount": 98 } },
+          { "_id": "cash_full", "_tpl": "CASH_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 2, "y": 1, "r": 0 }, "upd": { "StackObjectsCount": 100 } },
+          { "_id": "huge_target", "_tpl": "CAP_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 0, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 900000 } },
+          { "_id": "huge_source", "_tpl": "CAP_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 1, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 200000 } },
+          { "_id": "gun_a", "_tpl": "GUN_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 2, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 10 } },
+          { "_id": "gun_b", "_tpl": "GUN_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 3, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 15 } },
+          { "_id": "single_a", "_tpl": "SINGLE_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 4, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 1 } },
+          { "_id": "single_b", "_tpl": "SINGLE_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 5, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 1 } },
+          { "_id": "ammo_badkey", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 6, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 10, "SpawnedInSession": false, "FireMode": "burst" } },
+          { "_id": "ammo_badbool", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 7, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 10, "SpawnedInSession": "yes" } },
+          { "_id": "ammo_strcount", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 8, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": "10", "SpawnedInSession": false } },
+          { "_id": "ammo_mismatch", "_tpl": "AMMO_TPL", "parentId": "stash_pmc", "slotId": "hideout", "location": { "x": 9, "y": 2, "r": 0 }, "upd": { "StackObjectsCount": 50, "SpawnedInSession": true } }
+        ]
+      }
+    },
+    "scav": {
+      "Inventory": {
+        "stash": "stash_scav",
+        "items": [
+          { "_id": "stash_scav", "_tpl": "STASH_TPL" },
+          { "_id": "scav_target", "_tpl": "AMMO_TPL", "parentId": "stash_scav", "slotId": "hideout", "location": { "x": 0, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 70, "SpawnedInSession": false } },
+          { "_id": "scav_source", "_tpl": "AMMO_TPL", "parentId": "stash_scav", "slotId": "hideout", "location": { "x": 1, "y": 0, "r": 0 }, "upd": { "StackObjectsCount": 20, "SpawnedInSession": false } }
+        ]
+      }
+    }
+  }
+}

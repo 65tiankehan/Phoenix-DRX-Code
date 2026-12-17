@@ -18,7 +18,7 @@ use tauri::AppHandle;
 
 pub const FIELD: &str = "upd.StackObjectsCount";
 const JOURNAL_PREFIX: &str = "native-stack-journal-";
-const COUNT_CAP: i64 = 1_000_000;
+pub(crate) const COUNT_CAP: i64 = 1_000_000;
 
 const ELIGIBLE_PREFIXES: &[&str] = &[
     "item_meds_",
@@ -124,7 +124,7 @@ fn templates(db: &Path) -> Result<serde_json::Map<String, Value>, String> {
         .map_err(|_| "native_stack:template_unusable".to_string())
 }
 
-fn eligible_template(tpl: &Value) -> Option<(String, i64)> {
+pub(crate) fn eligible_template(tpl: &Value) -> Option<(String, i64)> {
     if tpl.get("_type").and_then(Value::as_str) != Some("Item") {
         return None;
     }

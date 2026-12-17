@@ -12,6 +12,7 @@
 
   let { profileId }: { profileId: string } = $props()
 
+  type ErrorView = { text: string; critical: boolean }
   let inventory = $state<PhxNativeStashInventory | null>(null)
   let pickedA = $state<PhxNativeStashCandidate | null>(null)
   let pickedB = $state<PhxNativeStashCandidate | null>(null)
@@ -19,13 +20,17 @@
   let failed = $state(false)
   let busy = $state(false)
   let error = $state('')
+  let errorCritical = $state(false)
   let preview = $state<PhxNativeStashSwapPreview | null>(null)
   let applied = $state<PhxNativeStashApplyResult | null>(null)
   let undone = $state<PhxNativeStashUndoResult | null>(null)
-  let canUndo = $state(true)
   let confirmOpen = $state(false)
   let undoOpen = $state(false)
+  // 计数器只用于异步应答归属；generation 每次挂载/换档递增。
+  let generation = 0
+  let opSeq = 0
   let loadSeq = 0
+  const canUndo = $derived(inventory?.undoAvailable === true && !errorCritical)
 
   function roleName(key: string): string {
     if (key === 'pmc') return t('native.role.pmc')
@@ -37,14 +42,28 @@
     return c.itemName || c.templateId || c.itemNameA || c.templateIdA || ''
   }
 
-  function errText(e: unknown): string {
-    const code = String((e as { message?: string } | null)?.message ?? e)
-    if (code.includes('nothing_to_undo')) return t('native.stash.err.nothingToUndo')
-    if (code.includes('profile_changed') || code.includes('undo_conflict')) return t('native.stash.err.changed')
+  function errorCode(e: unknown): string {
+    return String((e as { message?: string } | null)?.message ?? e)
+  }
+
+  function errView(e: unknown): ErrorView {
+    const code = errorCode(e)
+    // 回滚被跳过/失败、恢复或恢复后复核失败都保留严重告警，绝不显示普通“原档未动”错误。
+    if (
+      code.includes('rollback_failed') ||
+      code.includes('rollback_skipped') ||
+      code.includes('restore_failed') ||
+      code.includes('verify_after_restore_failed')
+    )
+      return { text: t('native.stack.err.unsafeState'), critical: true }
+    if (code.includes('nothing_to_undo'))
+      return { text: t('native.stash.err.nothingToUndo'), critical: false }
+    if (code.includes('profile_changed') || code.includes('undo_conflict'))
+      return { text: t('native.stash.err.changed'), critical: false }
     if (code.includes('backup_corrupt') || code.includes('backup_unavailable') || code.includes('backup_verify_failed'))
-      return t('native.stash.err.backupUnreadable')
-    if (code.includes('no_change')) return t('native.stash.err.noChange')
-    if (code.includes('footprint_mismatch')) return t('native.stash.err.mismatch')
+      return { text: t('native.stash.err.backupUnreadable'), critical: false }
+    if (code.includes('no_change')) return { text: t('native.stash.err.noChange'), critical: false }
+    if (code.includes('footprint_mismatch')) return { text: t('native.stash.err.mismatch'), critical: false }
     if (
       code.includes('inventory_shape_unknown') ||
       code.includes('stash_shape_unknown') ||
@@ -59,17 +78,38 @@
       code.includes('layout_invalid') ||
       code.includes('bad_role')
     )
-      return t('native.stash.err.unsupported')
-    if (code.includes('gate_blocked')) return t('native.stash.err.blocked')
-    if (code.includes('backup_failed')) return t('native.stash.err.backupFailed')
-    return t('native.stash.err.generic')
+      return { text: t('native.stash.err.unsupported'), critical: false }
+    if (code.includes('gate_blocked')) return { text: t('native.stash.err.blocked'), critical: false }
+    if (code.includes('backup_failed')) return { text: t('native.stash.err.backupFailed'), critical: false }
+    // 写入失败、journal 读写失败或未知错误用中性文案，不推断盘上仍是原档。
+    return { text: t('native.stack.err.generic'), critical: false }
+  }
+
+  function showError(e: unknown): void {
+    const view = errView(e)
+    error = view.text
+    errorCritical = view.critical
+  }
+
+  function clearError(): void {
+    error = ''
+    errorCritical = false
+  }
+
+  function setUndoAvailable(value: boolean): void {
+    if (inventory) inventory = { ...inventory, undoAvailable: value }
+  }
+
+  function isCurrent(id: string, gen: number): boolean {
+    return gen === generation && id === profileId
   }
 
   function resetPick(): void {
+    if (busy) return
     pickedA = null
     pickedB = null
     preview = null
-    error = ''
+    if (!errorCritical) clearError()
   }
 
   function adopt(inv: PhxNativeStashInventory): void {
@@ -81,15 +121,16 @@
 
   async function reload(id: string, showLoading = true): Promise<void> {
     const seq = ++loadSeq
+    const gen = generation
     if (showLoading) loading = true
     failed = false
     try {
       const inv = await phxNativeStash.list(id)
-      if (seq !== loadSeq) return
+      if (seq !== loadSeq || !isCurrent(id, gen)) return
       adopt(inv)
       loading = false
     } catch {
-      if (seq !== loadSeq) return
+      if (seq !== loadSeq || !isCurrent(id, gen)) return
       failed = true
       loading = false
     }
@@ -97,18 +138,30 @@
 
   $effect(() => {
     const id = profileId
-    if (!id) return
+    // 换档即换代：旧档应答不得写回新档，两个确认框在切档时都收起。
+    generation += 1
+    opSeq += 1
+    loadSeq += 1
     inventory = null
     pickedA = null
     pickedB = null
     applied = null
     undone = null
     preview = null
-    error = ''
-    canUndo = true
+    failed = false
+    busy = false
+    confirmOpen = false
+    undoOpen = false
+    clearError()
+    if (!id) {
+      loading = false
+      return
+    }
+    loading = true
     void reload(id)
     return () => {
       loadSeq += 1
+      opSeq += 1
     }
   })
 
@@ -122,8 +175,8 @@
   })
 
   function choose(c: PhxNativeStashCandidate): void {
-    if (busy) return
-    error = ''
+    if (busy || errorCritical) return
+    clearError()
     preview = null
     applied = null
     undone = null
@@ -139,41 +192,59 @@
 
   async function previewSwap(): Promise<void> {
     if (busy || !pickedA || !pickedB) return
+    const id = profileId
+    const gen = generation
+    const op = ++opSeq
+    const a = pickedA
+    const b = pickedB
     busy = true
-    error = ''
+    clearError()
+    applied = null
+    undone = null
+    preview = null
     try {
-      preview = await phxNativeStash.preview(profileId, pickedA.role, pickedA.itemId, pickedB.itemId)
-      applied = null
-      undone = null
+      const next = await phxNativeStash.preview(id, a.role, a.itemId, b.itemId)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      preview = next
     } catch (e) {
-      error = errText(e)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      showError(e)
     } finally {
-      busy = false
+      if (gen === generation && op === opSeq) busy = false
     }
   }
 
   function askApply(): void {
-    if (!preview || busy) return
+    if (!preview || busy || errorCritical) return
     confirmOpen = true
   }
 
   async function doApply(): Promise<void> {
     const p = preview
-    if (!p || busy) return
+    if (!p || busy || errorCritical) return
+    const id = profileId
+    const gen = generation
+    const op = ++opSeq
+    let accepted = false
+    confirmOpen = false
     busy = true
-    error = ''
+    clearError()
     try {
-      const res = await phxNativeStash.apply(profileId, p.role, p.itemA, p.itemB, p.beforeSha256)
+      const res = await phxNativeStash.apply(id, p.role, p.itemA, p.itemB, p.beforeSha256)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      accepted = true
       applied = res
       undone = null
       preview = null
-      canUndo = true
-      await reload(profileId, false)
+      setUndoAvailable(true)
+      await reload(id, false)
     } catch (e) {
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen) || accepted) return
       preview = null
-      error = errText(e)
+      showError(e)
+      if (errorCritical) setUndoAvailable(false)
     } finally {
-      busy = false
+      if (gen === generation && op === opSeq) busy = false
     }
   }
 
@@ -183,21 +254,29 @@
   }
 
   async function doUndo(): Promise<void> {
-    if (busy) return
+    if (busy || !canUndo) return
+    const id = profileId
+    const gen = generation
+    const op = ++opSeq
+    undoOpen = false
     busy = true
-    error = ''
+    clearError()
+    setUndoAvailable(false)
     try {
-      const res = await phxNativeStash.undo(profileId)
+      const res = await phxNativeStash.undo(id)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
       undone = res
       applied = null
       preview = null
-      canUndo = false
-      await reload(profileId, false)
+      await reload(id, false)
     } catch (e) {
-      if (String((e as { message?: string } | null)?.message ?? e).includes('nothing_to_undo')) canUndo = false
-      error = errText(e)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      // 任一撤回拒绝都使此前可撤回判断失效，重新读取核验前保持禁用。
+      setUndoAvailable(false)
+      preview = null
+      showError(e)
     } finally {
-      busy = false
+      if (gen === generation && op === opSeq) busy = false
     }
   }
 
@@ -213,7 +292,7 @@
   )
 </script>
 
-<section class="native-stash">
+<section class="native-stash" aria-busy={busy}>
   <div class="swap-head">
     <div>
       <div class="swap-title">{t('native.stash.title')}</div>
@@ -245,7 +324,7 @@
       <div class="notice ok" role="status"><b>{t('native.stash.undone')}</b></div>
     {/if}
     {#if error}
-      <div class="notice err" role="alert">{error}</div>
+      <div class="notice err" class:critical={errorCritical} role="alert">{error}</div>
     {/if}
 
     {#if pickedA}
@@ -412,6 +491,10 @@
   .notice.err {
     color: var(--phx-danger);
     background: var(--phx-danger-bg);
+  }
+  .notice.err.critical {
+    box-shadow: inset 0 0 0 1px var(--phx-danger);
+    font-weight: 600;
   }
   .notice code {
     overflow-wrap: anywhere;

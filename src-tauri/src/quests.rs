@@ -57,8 +57,8 @@ pub struct QuestRow {
     pub cond_total: i64,
     /// 条件里已勾掉的条数（档案 completedConditions ∩ 条件 id 集）
     pub cond_done: i64,
-  /// 逐条条件是否完成（与 templates 条件顺序一致；条件超过 40 条时为空 = 只给汇总）
-  pub cond_flags: Vec<bool>,
+    /// 逐条条件是否完成（与 templates 条件顺序一致；条件超过 40 条时为空 = 只给汇总）
+    pub cond_flags: Vec<bool>,
     /// 奖励摘要：经验 / 商人好感 / 卢布（其余奖励类型不进摘要，不拼凑）
     pub reward_exp: i64,
     pub reward_standing: f64,
@@ -180,9 +180,15 @@ fn resolve_status(quest_type: &str, current: &str, requested: &str) -> String {
     let cur_num = status_num(current);
     let picked = legal.iter().find(|s| {
         let n = status_num(s);
-        if req_num < cur_num { n > req_num } else { n < req_num }
+        if req_num < cur_num {
+            n > req_num
+        } else {
+            n < req_num
+        }
     });
-    picked.map(|s| s.to_string()).unwrap_or_else(|| current.to_string())
+    picked
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| current.to_string())
 }
 
 // ———————— 任务上下文（服务器数据目录一次读齐） ————————
@@ -260,7 +266,8 @@ fn reward_summary(quest: &Value) -> (i64, f64, i64) {
                     if let Some(items) = r.get("items").and_then(|v| v.as_array()) {
                         for it in items {
                             // 只统计卢布现金；其他物品奖励没有统一「数量」口径，不累加
-                            if it.get("_tpl").and_then(|v| v.as_str()) == Some("5449016a4bdc2d6f028b456f")
+                            if it.get("_tpl").and_then(|v| v.as_str())
+                                == Some("5449016a4bdc2d6f028b456f")
                             {
                                 money += it
                                     .pointer("/upd/StackObjectsCount")
@@ -306,7 +313,9 @@ fn cond_progress(qid: &str, archive: Option<&Value>, ctx: &QuestCtx) -> (i64, i6
         // 条件特别多的任务只给汇总，避免一行圆点刷屏
         Vec::new()
     } else {
-        ids.iter().map(|id| finished.contains(&id.as_str())).collect()
+        ids.iter()
+            .map(|id| finished.contains(&id.as_str()))
+            .collect()
     };
     (total, done, flags)
 }
@@ -389,7 +398,8 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
                     continue;
                 };
                 if let Some(ep) = p.get("endProduct").and_then(|v| v.as_str()) {
-                    ctx.craft_end_product.insert(rid.to_string(), ep.to_string());
+                    ctx.craft_end_product
+                        .insert(rid.to_string(), ep.to_string());
                 }
                 if !p.get("locked").and_then(|v| v.as_bool()).unwrap_or(false) {
                     continue;
@@ -413,7 +423,10 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
 
     // locales/global/{language}.json，缺失回退 en.json
     for lang in [language, "en"] {
-        let path = db.join("locales").join("global").join(format!("{}.json", lang));
+        let path = db
+            .join("locales")
+            .join("global")
+            .join(format!("{}.json", lang));
         let Ok(Value::Object(map)) =
             serde_json::from_str::<Value>(&fs::read_to_string(path).unwrap_or_default())
         else {
@@ -530,9 +543,10 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value =
-        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
-            .ok()?;
+    let raw: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
+    )
+    .ok()?;
     let pmc = raw.pointer("/characters/pmc")?;
     let language = crate::server::data_language(app, Some(&raw));
     let mut ctx = load_ctx(app, &language);
@@ -557,17 +571,17 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
             let status = status_of(entry);
             let (qtype, trader, quest_name) = resolve_row_info(qid, &ctx);
             let (cond_total, cond_done, cond_flags) = cond_progress(qid, Some(entry), &ctx);
-            let (reward_exp, reward_standing, reward_money) = ctx
-                .quest_rewards
-                .get(qid)
-                .copied()
-                .unwrap_or((0, 0.0, 0));
+            let (reward_exp, reward_standing, reward_money) =
+                ctx.quest_rewards.get(qid).copied().unwrap_or((0, 0.0, 0));
             rows.push(QuestRow {
                 qid: qid.to_string(),
                 qtype,
                 trader,
                 status: status.clone(),
-                start_time: entry.get("startTime").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                start_time: entry
+                    .get("startTime")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0),
                 status_timers: entry
                     .get("statusTimers")
                     .cloned()
@@ -606,9 +620,7 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
     let missing_ids: Vec<String> = ctx
         .template_ids
         .iter()
-        .filter(|qid| {
-            !present.contains(qid.as_str()) && !ctx.event_quests.contains(qid.as_str())
-        })
+        .filter(|qid| !present.contains(qid.as_str()) && !ctx.event_quests.contains(qid.as_str()))
         .cloned()
         .collect();
     let missing: Vec<QuestRow> = missing_ids
@@ -616,11 +628,8 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         .map(|qid| {
             let (qtype, trader, quest_name) = resolve_row_info(qid, &ctx);
             let (cond_total, cond_done, cond_flags) = cond_progress(qid, None, &ctx);
-            let (reward_exp, reward_standing, reward_money) = ctx
-                .quest_rewards
-                .get(qid)
-                .copied()
-                .unwrap_or((0, 0.0, 0));
+            let (reward_exp, reward_standing, reward_money) =
+                ctx.quest_rewards.get(qid).copied().unwrap_or((0, 0.0, 0));
             QuestRow {
                 qid: qid.clone(),
                 qtype,
@@ -726,10 +735,7 @@ pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<S
                         // 降级到未开始（≤ AvailableForStart）：清 completedConditions
                         //（参考 ProfileSaver.cs：不清理会导致再升级时条件视为已完成）
                         if final_status == "Locked" || final_status == "AvailableForStart" {
-                            obj.insert(
-                                "completedConditions".to_string(),
-                                Value::Array(Vec::new()),
-                            );
+                            obj.insert("completedConditions".to_string(), Value::Array(Vec::new()));
                         }
                     }
                     if let Some(recipes) = ctx.craft_by_quest.get(&qid) {
@@ -750,9 +756,10 @@ pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<S
         });
         // 三轮：新增条目（Locked 起 + 目标状态计时）
         for row in &data.rows {
-            if quests.iter().any(|e| {
-                e.get("qid").and_then(|v| v.as_str()) == Some(row.qid.as_str())
-            }) {
+            if quests
+                .iter()
+                .any(|e| e.get("qid").and_then(|v| v.as_str()) == Some(row.qid.as_str()))
+            {
                 continue;
             }
             let (qtype, _, _) = resolve_row_info(&row.qid, &ctx);
@@ -839,10 +846,9 @@ mod tests {
     #[test]
     #[ignore = "需要本机 SPT 安装 E:\\EFT"]
     fn real_quest_templates_expose_conditions_and_rewards() {
-        let txt = std::fs::read_to_string(
-            r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\quests.json",
-        )
-        .expect("读 templates/quests.json 失败");
+        let txt =
+            std::fs::read_to_string(r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\quests.json")
+                .expect("读 templates/quests.json 失败");
         let v: Value = serde_json::from_str(&txt).unwrap();
         let map = v.as_object().expect("4.1 起应为字典");
         let mut with_cond = 0;

@@ -143,6 +143,8 @@ export interface PhxNativeScalarInventory {
   profileSha256: string
   field: string
   candidates: PhxNativeScalarCandidate[]
+  /** 后端按当前档、目标槽 journal 和备份实算；不是上次 apply 的本地缓存 */
+  undoAvailable: boolean
 }
 
 export interface PhxNativeScalarPreview {
@@ -157,6 +159,10 @@ export interface PhxNativeScalarPreview {
   maxValue: number
   beforeSha256: string
   afterSha256: string
+  /** 当前数据库模板完整对象的域分离指纹；模板变化时旧预览不可执行 */
+  templateFingerprint: string
+  /** 绑定请求、前后哈希、模板及计数结果的计划摘要；应用时由 Rust 重算核对 */
+  planDigest: string
 }
 
 export interface PhxNativeScalarApplyResult {
@@ -214,6 +220,8 @@ export interface PhxNativeStashInventory {
   field: string
   rule: string
   candidates: PhxNativeStashCandidate[]
+  /** 后端按目标专属撤回槽、当前档与备份实测；没有匹配撤回点时保持禁用。 */
+  undoAvailable: boolean
 }
 
 export interface PhxNativeStashSwapPreview {
@@ -341,6 +349,193 @@ export const phxNativeStack = {
   undo: (id: string): Promise<PhxNativeStackUndoResult> => invoke('native_stack_undo', { id })
 }
 
+// —— SPT 5.0 同模板两叠溢出合并（实验；仅后端命令与类型，界面由后续批次接入） ——
+// 字段名逐个对照 src-tauri/src/native_merge.rs 与 native_merge_cmd.rs 的 camelCase serde 输出。
+// 只在两叠之和严格超过模板上限时成立：目标补满、来源保留正数，不新增 id、删除或拆叠。
+export type MergeErrorDisposition = 'W0' | 'W1' | 'W2' | 'W3'
+
+export interface MergeErrorContext {
+  role?: string
+  targetId?: string
+  sourceId?: string
+  field?: string
+  expectedSha256?: string
+  observedSha256?: string
+}
+
+/**
+ * Rust `MergeError` 的 camelCase 线形；旧命令仍可能以 `native_merge:<code>` 字符串拒绝。
+ * `code` 兼容裸内部码与 Rust 当前携带 `native_merge:` 前缀的写法；`message` 保留旧分类前缀。
+ */
+export interface MergeError {
+  code: string
+  disposition: MergeErrorDisposition
+  stage: string
+  operationId?: string
+  /** 保留旧字符串码，旧分类器仍可提取同一个 code。 */
+  message: string
+  context?: MergeErrorContext
+}
+
+export type PhxNativeMergeError = MergeError
+
+const MERGE_DISPOSITIONS: readonly MergeErrorDisposition[] = ['W0', 'W1', 'W2', 'W3']
+// 仅限定稳定码的字符集，不把未来新增码当作畸形；处置级别以 disposition 为准。
+const MERGE_ERROR_CODE = /^[A-Za-z0-9_]{1,128}$/
+const MERGE_ERROR_PREFIX = 'native_merge:'
+// 对齐 Rust `native_merge_txn::valid_operation_id`：ASCII 字母数字及 . _ -，1..128 字节。
+const MERGE_OPERATION_ID = /^[A-Za-z0-9._-]{1,128}$/
+const MERGE_CONTEXT_KEYS: readonly (keyof MergeErrorContext)[] = [
+  'role', 'targetId', 'sourceId', 'field', 'expectedSha256', 'observedSha256'
+]
+
+export function isNativeMergeOperationId(value: unknown): value is string {
+  return typeof value === 'string' && MERGE_OPERATION_ID.test(value)
+}
+
+export function newNativeMergeOperationId(): string {
+  return globalThis.crypto.randomUUID()
+}
+
+/** 校验完整结构化错误；损坏、缺字段、码不一致或未知处置均返回 null。 */
+export function parseMergeError(value: unknown): MergeError | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (typeof raw.code !== 'string') return null
+  const code = raw.code.startsWith(MERGE_ERROR_PREFIX)
+    ? raw.code.slice(MERGE_ERROR_PREFIX.length)
+    : raw.code
+  if (!MERGE_ERROR_CODE.test(code)) return null
+  if (typeof raw.disposition !== 'string'
+    || !MERGE_DISPOSITIONS.includes(raw.disposition as MergeErrorDisposition)) return null
+  if (typeof raw.stage !== 'string' || raw.stage.trim().length === 0) return null
+  if (typeof raw.message !== 'string') return null
+  const at = raw.message.lastIndexOf(MERGE_ERROR_PREFIX)
+  if (at < 0) return null
+  const legacyCode = raw.message.slice(at + MERGE_ERROR_PREFIX.length).match(/^[A-Za-z0-9_]+/)?.[0]
+  if (legacyCode !== code) return null
+  if (raw.operationId !== undefined && !isNativeMergeOperationId(raw.operationId)) return null
+  let context: MergeErrorContext | undefined
+  if (raw.context !== undefined) {
+    if (typeof raw.context !== 'object' || raw.context === null || Array.isArray(raw.context)) return null
+    const source = raw.context as Record<string, unknown>
+    context = {}
+    for (const key of MERGE_CONTEXT_KEYS) {
+      const entry = source[key]
+      if (entry !== undefined && typeof entry !== 'string') return null
+      if (typeof entry === 'string') context[key] = entry
+    }
+  }
+  return {
+    code: raw.code,
+    disposition: raw.disposition as MergeErrorDisposition,
+    stage: raw.stage,
+    message: raw.message,
+    ...(raw.operationId === undefined ? {} : { operationId: raw.operationId as string }),
+    ...(context === undefined ? {} : { context })
+  }
+}
+
+export function isMergeError(value: unknown): value is MergeError {
+  return parseMergeError(value) !== null
+}
+
+export interface PhxNativeMergeStatus {
+  profileSha256: string
+  field: string
+  /** 当前档仍等于合并写后版本，且专属 journal 与备份均通过哈希核对时才为 true */
+  undoAvailable: boolean
+  /** 后端持久恢复判定；只有新的 status 权威字段能解除 gate。 */
+  recoveryRequired: boolean
+  recoveryReason: string | null
+  applyBlocked: boolean
+  undoBlocked: boolean
+  pendingUndoOperationId: string | null
+}
+
+export interface PhxNativeMergePreview {
+  role: string
+  templateId: string
+  /** 本次实际采用的堆叠模板上限与固定占地属性的 SHA-256；应用前用于拒绝对话期间换模板 */
+  templateFingerprint: string
+  /** 覆盖所预览完整计划的带域摘要；目标、来源、上限与计数任一变化都会失配 */
+  planDigest: string
+  itemName: string
+  targetId: string
+  sourceId: string
+  field: string
+  maxCount: number
+  moved: number
+  targetBefore: number
+  targetAfter: number
+  sourceBefore: number
+  sourceAfter: number
+  beforeSha256: string
+  afterSha256: string
+}
+
+export interface PhxNativeMergeApplyResult {
+  preview: PhxNativeMergePreview
+  backupPath: string
+  operationId: string
+  /** A 已应用/幂等已应用，但审计补账尚未确认；不是回滚失败。 */
+  auditPending: boolean
+}
+
+export interface PhxNativeMergeUndoResult {
+  role: string
+  targetId: string
+  sourceId: string
+  field: string
+  restoredTargetCount: number
+  restoredSourceCount: number
+  profileSha256: string
+  operationId: string
+  applyOperationId: string
+  alreadyUndone: boolean
+  auditPending: boolean
+}
+
+export const phxNativeMerge = {
+  /** 只读核对合并专属撤回点；不列出候选，候选由堆叠清单提供并须经预览逐对判定 */
+  status: (id: string): Promise<PhxNativeMergeStatus> => invoke('native_merge_status', { id }),
+  /** 只在内存中规划指定一对堆叠的溢出合并；不写盘、不建备份或撤回点 */
+  preview: (
+    id: string,
+    role: string,
+    targetId: string,
+    sourceId: string
+  ): Promise<PhxNativeMergePreview> =>
+    invoke('native_merge_preview', { id, role, targetId, sourceId }),
+  /**
+   * 确认后调用；写前哈希、模板指纹或计划摘要不符时在备份前拒绝，不写入。
+   * 可重试调用方必须传入并复用同一 operationId；省略时仅本次调用生成随机 UUID。
+   */
+  apply: (
+    id: string,
+    role: string,
+    targetId: string,
+    sourceId: string,
+    expectedBeforeSha256: string,
+    expectedTemplateFingerprint: string,
+    expectedPlanDigest: string,
+    operationId?: string
+  ): Promise<PhxNativeMergeApplyResult> =>
+    invoke('native_merge_apply', {
+      id, role, targetId, sourceId, expectedBeforeSha256,
+      expectedTemplateFingerprint, expectedPlanDigest,
+      operationId: operationId ?? newNativeMergeOperationId()
+    }),
+  /**
+   * 只恢复盘面仍等于本次合并写后版本且备份完整的原档；外部新保存后拒绝覆盖。
+   * 可重试调用方必须传入并复用同一 operationId；省略时仅本次调用生成随机 UUID。
+   */
+  undo: (id: string, operationId?: string): Promise<PhxNativeMergeUndoResult> =>
+    invoke('native_merge_undo', {
+      id, operationId: operationId ?? newNativeMergeOperationId()
+    })
+}
+
 // —— 原生 SPT 5.0 单件固定占地移动：只改已证固定占地的普通单件的 location.x/y ——
 // 字段名逐个对照 src-tauri/src/native_move.rs 的 #[serde(rename_all = "camelCase")] 输出。
 export interface PhxNativeMoveCandidate {
@@ -359,6 +554,8 @@ export interface PhxNativeMoveInventory {
   field: string
   rule: string
   candidates: PhxNativeMoveCandidate[]
+  /** 后端按目标专属撤回槽、当前档与备份实测；没有匹配撤回点时保持禁用。 */
+  undoAvailable: boolean
 }
 
 export interface PhxNativeMovePreview {

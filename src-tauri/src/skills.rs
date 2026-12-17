@@ -108,13 +108,7 @@ pub(crate) fn parse_mastering(txt: &str) -> HashMap<String, MasteringEntry> {
                         .collect()
                 })
                 .unwrap_or_default();
-            table.insert(
-                name.to_string(),
-                MasteringEntry {
-                    cap: l2 + l3,
-                    tpls,
-                },
-            );
+            table.insert(name.to_string(), MasteringEntry { cap: l2 + l3, tpls });
         }
     }
     table
@@ -232,11 +226,7 @@ fn read_group(
 /// - 武器熟练（auto_add_masterings）：PMC/Scav 双侧 Mastering 数组存在时，对照
 ///   globals config.mastering 补缺失行 {Id, Progress: 0}（空数组也照补）；
 /// 两个开关都关时直接返回，档案零扰动。
-fn auto_add_missing(
-    app: &AppHandle,
-    mtable: &HashMap<String, MasteringEntry>,
-    raw: &mut Value,
-) {
+fn auto_add_missing(app: &AppHandle, mtable: &HashMap<String, MasteringEntry>, raw: &mut Value) {
     let s = settings::get(app);
     if !s.auto_add_scav_skills && !s.auto_add_masterings {
         return;
@@ -297,9 +287,10 @@ pub fn load_skills(app: &AppHandle, id: &str) -> Option<SkillsData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let mut raw: Value =
-        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
-            .ok()?;
+    let mut raw: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
+    )
+    .ok()?;
     let mtable = mastering_table(app);
     // 设置开关开启时在内存里补全缺失行（不改文件；用户保存时才随 save_skills 落盘）
     auto_add_missing(app, &mtable, &mut raw);
@@ -347,15 +338,15 @@ pub fn save_skills(app: &AppHandle, id: &str, data: &SkillsSaveData) -> Result<S
         }
         let is_mastering = row.group == "Mastering";
         let cap = if is_mastering {
-            mtable.get(&row.id).map(|e| e.cap).unwrap_or(COMMON_SKILL_MAX)
+            mtable
+                .get(&row.id)
+                .map(|e| e.cap)
+                .unwrap_or(COMMON_SKILL_MAX)
         } else {
             COMMON_SKILL_MAX
         };
         let arr = raw
-            .pointer_mut(&format!(
-                "/characters/{}/Skills/{}",
-                row.side, row.group
-            ))
+            .pointer_mut(&format!("/characters/{}/Skills/{}", row.side, row.group))
             .and_then(|v| v.as_array_mut());
         let Some(arr) = arr else { continue };
         if let Some(item) = arr

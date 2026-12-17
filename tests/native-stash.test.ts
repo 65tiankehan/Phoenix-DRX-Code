@@ -15,7 +15,8 @@ describe('原生仓库等占地换位只开放四个坐标整数', () => {
 
   it('白名单、固定朝向与更新字段都被后端锁住', () => {
     expect(rust).toContain('pub const FIELD: &str = "location.x/y"')
-    expect(rust).toContain('pub const JOURNAL_FILE: &str = "native-stash-last.json"')
+    expect(rust).toContain('const JOURNAL_PREFIX: &str = "native-stash-journal-"')
+    expect(rust).toContain('pub undo_available: bool')
     for (const family of ['item_meds_', 'item_food_', 'item_drink_', 'item_money_', 'patron_']) {
       expect(rust).toContain(`"${family}"`)
     }
@@ -25,20 +26,20 @@ describe('原生仓库等占地换位只开放四个坐标整数', () => {
     expect(rust).toContain('return Err("native_stash:footprint_mismatch".to_string())')
   })
 
-  it('事务顺序是核对预览哈希 → 备份并核验 → 原子写 → 复验 → 记撤回点', () => {
-    const start = rust.indexOf('fn apply_at_impl<F>(')
+  it('事务顺序是核对预览哈希 → 备份并核验 → 原子写 → 复验 → 分槽记撤回点，失败走所有权补偿', () => {
+    const start = rust.indexOf('fn apply_at_impl')
     const end = rust.indexOf('pub fn apply_at(', start)
     expect(start).toBeGreaterThan(-1)
     expect(end).toBeGreaterThan(start)
     const body = rust.slice(start, end)
     const marks = [
       'before != expected_before_sha',
-      'let backup = crate::native_write::backup_original(data_dir, target, &raw)',
+      'backup_original',
       'backup_bytes != raw',
-      'crate::native_write::sha256_hex(&current) != before',
-      'write_fn(target, &p.patched).is_err()',
-      'if !verify_disk(target, &p.preview.after_sha256, &p.preview)',
-      'crate::atomic::write_atomic(data_dir.join(JOURNAL_FILE), &jbytes)',
+      'sha256_hex(&current) != before',
+      'write_fn(target, &p.patched)',
+      'verify_fn(target, &p.preview.after_sha256, &p.preview)',
+      'write_atomic(&journal_path(data_dir, target), &jbytes)',
     ]
     let last = -1
     for (const mark of marks) {
@@ -46,8 +47,12 @@ describe('原生仓库等占地换位只开放四个坐标整数', () => {
       expect(at, mark).toBeGreaterThan(last)
       last = at
     }
-    expect(rust).toContain('return Err("native_stash:undo_conflict".to_string())')
-    expect(rust).toContain('return Err("native_stash:backup_corrupt".to_string())')
+    expect(rust).toContain('native_stash:write_failed_rollback_skipped')
+    expect(rust).toContain('native_stash:verify_failed_rollback_failed')
+    expect(rust).toContain('native_stash:journal_failed_rollback_skipped')
+    expect(rust).toContain('undo_available_for')
+    expect(rust).toContain('native_stash:undo_conflict')
+    expect(rust).toContain('native_stash:backup_corrupt')
     expect(rust).toContain('verify_after_restore_failed')
   })
 
@@ -65,9 +70,12 @@ describe('原生仓库等占地换位只开放四个坐标整数', () => {
   it('界面先选两件再预览、确认写入与撤回，明确标为实验且没有硬编码色值', () => {
     expect(ui).toContain("t('native.write.testBadge')")
     expect(ui).toContain("t('native.stash.confirmApply')")
-    expect(ui).toContain('phxNativeStash.preview(profileId, pickedA.role, pickedA.itemId, pickedB.itemId)')
-    expect(ui).toContain('phxNativeStash.apply(profileId, p.role, p.itemA, p.itemB, p.beforeSha256)')
-    expect(ui).toContain('phxNativeStash.undo(profileId)')
+    expect(ui).toContain('phxNativeStash.preview(id, a.role, a.itemId, b.itemId)')
+    expect(ui).toContain('phxNativeStash.apply(id, p.role, p.itemA, p.itemB, p.beforeSha256)')
+    expect(ui).toContain('phxNativeStash.undo(id)')
+    expect(ui).toContain("inventory?.undoAvailable === true && !errorCritical")
+    expect(ui).toContain("t('native.stack.err.unsafeState')")
+    expect(ui).toContain('if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return')
     expect(ui).toContain('disabled={busy || !canUndo}')
     expect(ui).toContain("c.width === a.width && c.height === a.height")
     expect(ui).toContain('background: var(--phx-surface-2)')

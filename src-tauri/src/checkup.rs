@@ -70,7 +70,14 @@ impl Sink {
         }
     }
 
-    fn push(&mut self, code: &str, severity: &str, detail: String, id: Option<String>, name: String) {
+    fn push(
+        &mut self,
+        code: &str,
+        severity: &str,
+        detail: String,
+        id: Option<String>,
+        name: String,
+    ) {
         *self.counts.entry(code.to_string()).or_insert(0) += 1;
         self.issues.push(CheckupIssue {
             code: code.to_string(),
@@ -340,10 +347,7 @@ pub fn checkup(app: &AppHandle, id: &str) -> Result<CheckupReport, String> {
                             sink.push(
                                 "geometry",
                                 "error",
-                                format!(
-                                    "它和「{}」压在同一个格子上，游戏只会保留一件。",
-                                    other
-                                ),
+                                format!("它和「{}」压在同一个格子上，游戏只会保留一件。", other),
                                 Some(kid.to_string()),
                                 kname.clone(),
                             );
@@ -393,10 +397,7 @@ pub fn checkup(app: &AppHandle, id: &str) -> Result<CheckupReport, String> {
                             sink.push(
                                 "geometry",
                                 "error",
-                                format!(
-                                    "它和「{}」压在同一个格子上，游戏只会保留一件。",
-                                    other
-                                ),
+                                format!("它和「{}」压在同一个格子上，游戏只会保留一件。", other),
                                 Some(iid.to_string()),
                                 name.clone(),
                             );
@@ -466,11 +467,7 @@ pub fn checkup(app: &AppHandle, id: &str) -> Result<CheckupReport, String> {
         }
     }
 
-    let errors = sink
-        .issues
-        .iter()
-        .filter(|i| i.severity == "error")
-        .count();
+    let errors = sink.issues.iter().filter(|i| i.severity == "error").count();
     let warns = sink.issues.len() - errors;
     let mut counts: Vec<CheckupCount> = sink
         .counts

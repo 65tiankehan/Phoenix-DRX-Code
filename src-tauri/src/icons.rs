@@ -74,7 +74,10 @@ fn data_url(bytes: &[u8]) -> String {
 
 /// 读缓存：只返回本地已有的，不联网
 #[tauri::command]
-pub async fn icons_cached(app: AppHandle, tpls: Vec<String>) -> Result<HashMap<String, String>, String> {
+pub async fn icons_cached(
+    app: AppHandle,
+    tpls: Vec<String>,
+) -> Result<HashMap<String, String>, String> {
     let dir = cache_dir(&app)?;
     let mut out = HashMap::new();
     for tpl in tpls {
@@ -93,7 +96,10 @@ pub async fn icons_cached(app: AppHandle, tpls: Vec<String>) -> Result<HashMap<S
 
 /// 补图：本地没有的就按需下载，返回这批 tpl 里能拿到的图标
 #[tauri::command]
-pub async fn icons_ensure(app: AppHandle, tpls: Vec<String>) -> Result<HashMap<String, String>, String> {
+pub async fn icons_ensure(
+    app: AppHandle,
+    tpls: Vec<String>,
+) -> Result<HashMap<String, String>, String> {
     let dir = cache_dir(&app)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))

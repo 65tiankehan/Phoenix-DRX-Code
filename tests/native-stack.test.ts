@@ -147,3 +147,119 @@ describe('原生仓库堆叠数量只开放一个受控整数', () => {
     }
   })
 })
+
+describe('原生仓库等占地交换与单件移动共用撤回槽、条件补偿和迟到应答防线', () => {
+  type Surface = {
+    name: string
+    module: string
+    rust: string
+    ui: string
+    command: string
+    journalPrefix: string
+    tests: string[]
+  }
+  const surfaces: Surface[] = [
+    {
+      name: 'stash',
+      module: 'native_stash',
+      rust: readFileSync('src-tauri/src/native_stash.rs', 'utf8'),
+      ui: readFileSync('src/lib/components/PhxNativeStash.svelte', 'utf8'),
+      command: 'phxNativeStash',
+      journalPrefix: 'native-stash-journal-',
+      tests: [
+        'verify_failure_never_overwrites_bytes_that_are_no_longer_ours',
+        'rollback_failure_is_reported_without_claiming_original_is_back',
+        'journal_failure_never_overwrites_external_progress',
+        'undo_points_are_isolated_per_profile_target'
+      ]
+    },
+    {
+      name: 'move',
+      module: 'native_move',
+      rust: readFileSync('src-tauri/src/native_move.rs', 'utf8'),
+      ui: readFileSync('src/lib/components/PhxNativeMove.svelte', 'utf8'),
+      command: 'phxNativeMove',
+      journalPrefix: 'native-move-journal-',
+      tests: [
+        'verify_failure_preserves_bytes_when_owner_no_longer_matches',
+        'rollback_failure_is_reported_without_claiming_original_is_back',
+        'journal_failure_never_overwrites_external_progress',
+        'undo_points_are_isolated_per_profile_target'
+      ]
+    }
+  ]
+
+  it.each(surfaces)('$name：写前复核、按目标分槽、所有权感知补偿与真实可撤回状态', (surface) => {
+    const rust = surface.rust
+    const module = surface.module
+    expect(rust).toContain(`const JOURNAL_PREFIX: &str = "${surface.journalPrefix}"`)
+    expect(rust).not.toContain('JOURNAL_FILE')
+    expect(rust).toContain('fn journal_path(data_dir: &Path, target: &Path) -> PathBuf')
+    expect(rust).toContain('fn undo_available_for(target: &Path, data_dir: &Path) -> bool')
+    expect(rust).toContain('pub undo_available: bool')
+    expect(rust).toContain('inventory.undo_available = app_data(&app)')
+    expect(rust).toContain('fn rollback_if_owned<')
+    expect(rust).toContain('return RollbackOutcome::Skipped;')
+    const start = rust.indexOf('fn apply_at_impl<')
+    const end = rust.indexOf('pub fn apply_at(', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const body = rust.slice(start, end)
+    const finalCheck = body.indexOf('current != raw')
+    const write = body.indexOf('write_fn(target, &', finalCheck)
+    expect(finalCheck).toBeGreaterThan(-1)
+    expect(write).toBeGreaterThan(finalCheck)
+    expect(body).toContain('rollback_if_owned(')
+    for (const code of [
+      'verify_failed_rolled_back',
+      'verify_failed_rollback_skipped',
+      'verify_failed_rollback_failed',
+      'journal_failed_rolled_back',
+      'journal_failed_rollback_skipped',
+      'journal_failed_rollback_failed'
+    ])
+      expect(rust).toContain(`${module}:${code}`)
+    expect(rust).toMatch(/match rollback_if_owned\(target, &(?:j\.sha_after|journal\.sha_after), &backup,/)
+    expect(rust).toContain(`return Err("${module}:undo_conflict".to_string())`)
+    expect(rust).toContain(`return Err("${module}:restore_failed".to_string())`)
+    expect(rust).toContain(`${module}:verify_after_restore_failed`)
+    for (const test of surface.tests) expect(rust).toContain(`fn ${test}()`)
+  })
+
+  it('ipc.ts 两个 inventory 都声明后端计算的 undoAvailable', () => {
+    const ipc = readFileSync('src/lib/ipc.ts', 'utf8')
+    for (const name of ['PhxNativeStashInventory', 'PhxNativeMoveInventory']) {
+      const at = ipc.indexOf(`export interface ${name} {`)
+      expect(at, name).toBeGreaterThan(-1)
+      const block = ipc.slice(at, ipc.indexOf('\n}', at) + 2)
+      expect(block, name).toContain('undoAvailable: boolean')
+    }
+  })
+
+  it.each(surfaces)('$name：界面消费后端可撤回状态，严重错误诚实上浮，迟到应答不污染新档', (surface) => {
+    const ui = surface.ui
+    expect(ui).toContain(`inventory?.undoAvailable === true`)
+    expect(ui).not.toMatch(/\blet undoAvailable\b/)
+    expect(ui).toContain('setUndoAvailable(true)')
+    expect(ui).toContain('setUndoAvailable(false)')
+    expect(ui).toContain('function isCurrent(id: string, gen: number): boolean')
+    expect(ui).toContain('if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return')
+    expect(ui).toContain('generation += 1')
+    expect(ui).toContain('opSeq += 1')
+    expect(ui).toContain('loadSeq += 1')
+    expect(ui).toContain('confirmOpen = false')
+    expect(ui).toContain('undoOpen = false')
+    expect(ui).toContain('class:critical={errorCritical}')
+    expect(ui).toContain('role="alert"')
+    for (const code of ['rollback_failed', 'rollback_skipped', 'restore_failed', 'verify_after_restore_failed'])
+      expect(ui).toContain(`code.includes('${code}')`)
+    if (surface.name === 'stash') {
+      expect(ui).toContain("t('native.stack.err.unsafeState')")
+      expect(ui).toContain("t('native.stack.err.generic')")
+      expect(ui).not.toContain("t('native.stash.err.generic')")
+    } else {
+      expect(ui).toContain("t('native.move.err.unsafeState')")
+      expect(ui).toContain("code.endsWith('native_move:write_failed')")
+    }
+  })
+})

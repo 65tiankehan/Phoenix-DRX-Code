@@ -12,19 +12,30 @@
 
   let { profileId }: { profileId: string } = $props()
 
+  type ErrorView = { text: string; critical: boolean }
+
   let inventory = $state<PhxNativeScalarInventory | null>(null)
   let drafts = $state<Record<string, string>>({})
   let loading = $state(true)
   let failed = $state(false)
   let busy = $state(false)
   let error = $state('')
+  let errorCritical = $state(false)
   let preview = $state<PhxNativeScalarPreview | null>(null)
   let applied = $state<PhxNativeScalarApplyResult | null>(null)
   let undone = $state<PhxNativeScalarUndoResult | null>(null)
-  let canUndo = $state(true)
   let confirmOpen = $state(false)
   let undoOpen = $state(false)
+  // 这三个计数器只用于异步应答归属，不是响应式状态；generation 每次切档递增。
+  let generation = 0
+  let opSeq = 0
   let loadSeq = 0
+
+  const canUndo = $derived(inventory?.undoAvailable === true && !errorCritical)
+
+  function keyOf(c: { role: string; itemId: string }): string {
+    return `${c.role}:${c.itemId}`
+  }
 
   function roleName(key: string): string {
     if (key === 'pmc') return t('native.role.pmc')
@@ -32,39 +43,69 @@
     return key
   }
 
-  function errText(e: unknown): string {
+  function errView(e: unknown): ErrorView {
     const code = String((e as { message?: string } | null)?.message ?? e)
-    if (code.includes('nothing_to_undo')) return t('native.write.err.nothingToUndo')
-    if (code.includes('profile_changed') || code.includes('undo_conflict')) return t('native.write.err.changed')
-    if (code.includes('backup_corrupt') || code.includes('backup_unavailable')) return t('native.write.err.backupUnreadable')
+    // 任何回滚未完成/被跳过、恢复失败或恢复后复验失败，都不能伪装成“原档未动”。
+    if (
+      code.includes('rollback_failed') ||
+      code.includes('rollback_skipped') ||
+      code.includes('restore_failed') ||
+      code.includes('verify_after_restore_failed')
+    )
+      return { text: t('native.stack.err.unsafeState'), critical: true }
+    if (code.includes('nothing_to_undo')) return { text: t('native.write.err.nothingToUndo'), critical: false }
+    if (code.includes('profile_changed') || code.includes('undo_conflict'))
+      return { text: t('native.write.err.changed'), critical: false }
+    if (code.includes('backup_corrupt') || code.includes('backup_unavailable') || code.includes('backup_verify_failed'))
+      return { text: t('native.write.err.backupUnreadable'), critical: false }
     if (code.includes('value_out_of_range') || code.includes('existing_value_out_of_range'))
-      return t('native.write.err.outOfRange')
-    if (code.includes('no_change')) return t('native.write.err.noChange')
+      return { text: t('native.write.err.outOfRange'), critical: false }
+    if (code.includes('no_change')) return { text: t('native.write.err.noChange'), critical: false }
     if (code.includes('unsupported_item') || code.includes('item_not_found') || code.includes('item_id_ambiguous'))
-      return t('native.write.err.unsupported')
-    if (code.includes('gate_blocked')) return t('native.write.err.blocked')
-    if (code.includes('backup_failed')) return t('native.write.err.backupFailed')
-    return t('native.write.err.generic')
+      return { text: t('native.write.err.unsupported'), critical: false }
+    if (code.includes('gate_blocked')) return { text: t('native.write.err.blocked'), critical: false }
+    if (code.includes('backup_failed')) return { text: t('native.write.err.backupFailed'), critical: false }
+    return { text: t('native.write.err.generic'), critical: false }
+  }
+
+  function showError(e: unknown): void {
+    const view = errView(e)
+    error = view.text
+    errorCritical = view.critical
+  }
+
+  function clearError(): void {
+    error = ''
+    errorCritical = false
+  }
+
+  function setUndoAvailable(value: boolean): void {
+    if (inventory) inventory = { ...inventory, undoAvailable: value }
+  }
+
+  function isCurrent(id: string, gen: number): boolean {
+    return gen === generation && id === profileId
   }
 
   function adopt(inv: PhxNativeScalarInventory): void {
     inventory = inv
     const next: Record<string, string> = {}
-    for (const c of inv.candidates) next[c.itemId] = String(c.value)
+    for (const c of inv.candidates) next[keyOf(c)] = String(c.value)
     drafts = next
   }
 
   async function reload(id: string, showLoading = true): Promise<void> {
     const seq = ++loadSeq
+    const gen = generation
     if (showLoading) loading = true
     failed = false
     try {
       const inv = await phxNative.scalarList(id)
-      if (seq !== loadSeq) return
+      if (seq !== loadSeq || !isCurrent(id, gen)) return
       adopt(inv)
       loading = false
     } catch {
-      if (seq !== loadSeq) return
+      if (seq !== loadSeq || !isCurrent(id, gen)) return
       failed = true
       loading = false
     }
@@ -72,92 +113,137 @@
 
   $effect(() => {
     const id = profileId
-    if (!id) return
+    // 换档即换代：旧档已发出的 IPC 不能写回新档的界面状态；两个确认框一律收起。
+    generation += 1
+    opSeq += 1
+    loadSeq += 1
     inventory = null
+    drafts = {}
     applied = null
     undone = null
     preview = null
-    error = ''
-    canUndo = true
+    failed = false
+    busy = false
+    confirmOpen = false
+    undoOpen = false
+    clearError()
+    if (!id) {
+      loading = false
+      return
+    }
+    loading = true
     void reload(id)
     return () => {
       loadSeq += 1
+      opSeq += 1
     }
   })
 
+  function editStarted(): void {
+    if (busy) return
+    preview = null
+    applied = null
+    undone = null
+    if (!errorCritical) clearError()
+  }
+
   async function previewFor(c: PhxNativeScalarCandidate): Promise<void> {
     if (busy) return
-    error = ''
-    preview = null
-    const text = (drafts[c.itemId] ?? '').trim()
+    const text = (drafts[keyOf(c)] ?? '').trim()
     if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+      clearError()
       error = t('native.write.err.integer')
       return
     }
     const next = Number(text)
     if (next < 0 || next > c.maxValue) {
+      clearError()
       error = t('native.write.err.outOfRange')
       return
     }
+    const id = profileId
+    const gen = generation
+    const op = ++opSeq
     busy = true
+    clearError()
+    preview = null
+    applied = null
+    undone = null
     try {
-      const p = await phxNative.scalarPreview(profileId, c.role, c.itemId, next)
+      const p = await phxNative.scalarPreview(id, c.role, c.itemId, next)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
       preview = p
-      applied = null
-      undone = null
     } catch (e) {
-      error = errText(e)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      showError(e)
     } finally {
-      busy = false
+      if (gen === generation && op === opSeq) busy = false
     }
   }
 
   function askApply(): void {
-    if (!preview || busy) return
+    if (!preview || busy || errorCritical) return
     confirmOpen = true
   }
 
   async function doApply(): Promise<void> {
     const p = preview
     if (!p || busy) return
+    const id = profileId
+    const gen = generation
+    const op = ++opSeq
+    let accepted = false
+    confirmOpen = false
     busy = true
-    error = ''
+    clearError()
     try {
-      const res = await phxNative.scalarApply(profileId, p.role, p.itemId, p.newValue, p.beforeSha256)
+      const res = await phxNative.scalarApply(id, p.role, p.itemId, p.newValue, p.beforeSha256)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      accepted = true
       applied = res
       undone = null
       preview = null
-      canUndo = true
-      await reload(profileId, false)
+      setUndoAvailable(true)
+      await reload(id, false)
     } catch (e) {
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen) || accepted) return
       preview = null
-      error = errText(e)
+      showError(e)
+      if (errorCritical) setUndoAvailable(false)
     } finally {
-      busy = false
+      if (gen === generation && op === opSeq) busy = false
     }
   }
 
   function askUndo(): void {
-    if (busy) return
+    if (busy || !canUndo || errorCritical) return
     undoOpen = true
   }
 
   async function doUndo(): Promise<void> {
-    if (busy) return
+    if (busy || !canUndo) return
+    const id = profileId
+    const gen = generation
+    const op = ++opSeq
+    undoOpen = false
     busy = true
-    error = ''
+    clearError()
     try {
-      const res = await phxNative.scalarUndo(profileId)
+      const res = await phxNative.scalarUndo(id)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
       undone = res
       applied = null
       preview = null
-      canUndo = false
-      await reload(profileId, false)
+      setUndoAvailable(false)
+      await reload(id, false)
     } catch (e) {
-      if (String((e as { message?: string } | null)?.message ?? e).includes('nothing_to_undo')) canUndo = false
-      error = errText(e)
+      if (gen !== generation || op !== opSeq || !isCurrent(id, gen)) return
+      // 任一撤回拒绝都意味着此前 list 给出的可撤回判断已经失效，重新核验前保持禁用。
+      setUndoAvailable(false)
+      preview = null
+      showError(e)
     } finally {
-      busy = false
+      if (gen === generation && op === opSeq) busy = false
     }
   }
 
@@ -186,6 +272,10 @@
 
   <div class="med-test">{t('native.write.testBadge')}</div>
 
+  {#if error}
+    <div class="notice err" class:critical={errorCritical} role="alert">{error}</div>
+  {/if}
+
   {#if loading}
     <div class="med-state" aria-live="polite">{t('native.write.loading')}</div>
   {:else if failed}
@@ -212,10 +302,6 @@
         <b>{t('native.write.undone', { value: undone.restoredValue })}</b>
       </div>
     {/if}
-    {#if error}
-      <div class="notice err" role="alert">{error}</div>
-    {/if}
-
     {#if preview}
       <div class="preview-box" role="status">
         <div class="preview-main">
@@ -238,7 +324,7 @@
       <div class="med-state">{t('native.write.empty')}</div>
     {:else}
       <ul class="med-list">
-        {#each inventory.candidates as c (`${c.role}:${c.itemId}`)}
+        {#each inventory.candidates as c (keyOf(c))}
           <li class="med-row">
             <div class="med-info">
               <div class="med-name-line">
@@ -256,7 +342,8 @@
                   inputmode="numeric"
                   autocomplete="off"
                   aria-label={t('native.write.newValueFor', { name: c.itemName || c.templateId })}
-                  bind:value={drafts[c.itemId]}
+                  bind:value={drafts[keyOf(c)]}
+                  oninput={editStarted}
                   disabled={busy}
                 />
                 <span class="max">/ {c.maxValue}</span>
@@ -356,6 +443,10 @@
   .notice.err {
     color: var(--phx-danger);
     background: var(--phx-danger-bg);
+  }
+  .notice.err.critical {
+    box-shadow: inset 0 0 0 1px var(--phx-danger);
+    font-weight: 600;
   }
   .notice code {
     overflow-wrap: anywhere;

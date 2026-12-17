@@ -1,0 +1,44 @@
+{
+  "status": [
+    "applyBlocked",
+    "field",
+    "pendingUndoOperationId",
+    "profileSha256",
+    "recoveryReason",
+    "recoveryRequired",
+    "undoAvailable",
+    "undoBlocked"
+  ],
+  "preview": [
+    "afterSha256",
+    "beforeSha256",
+    "field",
+    "itemName",
+    "maxCount",
+    "moved",
+    "planDigest",
+    "role",
+    "sourceAfter",
+    "sourceBefore",
+    "sourceId",
+    "targetAfter",
+    "targetBefore",
+    "targetId",
+    "templateFingerprint",
+    "templateId"
+  ],
+  "apply": ["auditPending", "backupPath", "operationId", "preview"],
+  "undo": [
+    "alreadyUndone",
+    "applyOperationId",
+    "auditPending",
+    "field",
+    "operationId",
+    "profileSha256",
+    "restoredSourceCount",
+    "restoredTargetCount",
+    "role",
+    "sourceId",
+    "targetId"
+  ]
+}

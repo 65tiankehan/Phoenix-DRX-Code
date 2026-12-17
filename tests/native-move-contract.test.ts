@@ -43,7 +43,8 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
       'preview = null',
       'applied = null',
       'undone = null',
-      'undoAvailable = false',
+      'failed = false',
+      'busy = false',
       'confirmOpen = false',
       'undoOpen = false',
       'clearError()'
@@ -83,7 +84,7 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
     expect(applyFn).not.toContain('afterSha256')
     expect(applyFn).not.toContain('phxNativeMove.preview')
     expect(applyFn.indexOf('applied = result')).toBeLessThan(applyFn.indexOf('await reload(id, false)'))
-    expect(applyFn).toContain('undoAvailable = true')
+    expect(applyFn).toContain('setUndoAvailable(true)')
 
     expect(code).toContain('<dd><code>{preview.beforeSha256}</code></dd>')
     expect(code).toContain('<dd><code>{preview.afterSha256}</code></dd>')
@@ -93,7 +94,7 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
     expect(code).not.toMatch(/text-overflow:\s*ellipsis/)
   })
 
-  it('确认前有独立危险弹窗，明确只动 location.x/y；文案诚实标注未做游戏加载保存复验', () => {
+  it('确认前有独立危险弹窗，明确只动 location.x/y；文案诚实标注只验证了隔离副本', () => {
     expect(code).toContain('const confirmBody = $derived(')
     expect(code).toContain("let confirmOpen = $state(false)")
     expect(code).toContain('if (!preview || busy || errorCritical) return')
@@ -103,7 +104,7 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
     expect(code).toContain('danger')
     expect(code).toContain("t('native.write.testBadge')")
     expect(component).toContain('native.move.confirmBody: 将把「{name}」从（{fromX}, {fromY}）移到（{toX}, {toY}），模板固定占地 {width} × {height}。只改该物品的 location.x/y 两个整数坐标，不改占地、旋转、堆叠数量、内容或其他物品。')
-    expect(component).toContain('仅隔离副本验证，游戏加载保存未做')
+    expect(component).toContain('已在隔离副本通过 SPT 5.0.0 服务端与客户端加载、界面核对、正常退出保存和重读验证；原正式真实档仍只读')
     expect(component).toContain('native.move.note: 只移动同一角色仓库根内一件未旋转、无子件且模板固定占地的普通单件物品')
     expect(rust).toContain('pub const FIELD: &str = "location.x/y";')
   })
@@ -129,20 +130,22 @@ describe('原生单件固定占地移动：独立实验卡只提交可核验的�
     const applyFn = code.slice(code.indexOf('async function doApply'), code.indexOf('function askUndo'))
     expect(applyFn).toContain('preview = null')
     expect(applyFn).toContain('showError(e)')
-    expect(applyFn).toContain('if (errorCritical) undoAvailable = false')
+    expect(applyFn).toContain('if (errorCritical) setUndoAvailable(false)')
   })
 
   it('撤回只在后端可用且有真实撤回点时开放，冲突后收起资格并显示冲突错误', () => {
-    expect(code).toContain("typeof phxNativeMove.undo === 'function' && !errorCritical")
+    expect(code).toContain("inventory?.undoAvailable === true && typeof phxNativeMove.undo === 'function' && !errorCritical")
     expect(code).toContain('disabled={busy || !canUndo}')
-    expect(code).toContain("let undoAvailable = $state(false)")
+    expect(code.replace(/\s+/g, ' ')).toContain(
+      "const canUndo = $derived( inventory?.undoAvailable === true && typeof phxNativeMove.undo === 'function' && !errorCritical )"
+    )
     expect(code).not.toMatch(/undoAvailable\s*=\s*true\s*[,;$]/)
     const undoFn = code.slice(code.indexOf('async function doUndo'), code.indexOf('</script>'))
-    expect(undoFn).toContain("if (busy || errorCritical || !undoAvailable) return")
+    expect(undoFn).toContain('if (busy || !canUndo) return')
     expect(undoFn).toContain("typeof phxNativeMove.undo !== 'function'")
     expect(undoFn).toContain('const result = await phxNativeMove.undo(id)')
-    expect(undoFn).toContain('undoAvailable = false')
-    expect(undoFn.indexOf('undoAvailable = false')).toBeLessThan(undoFn.indexOf('await phxNativeMove.undo(id)'))
+    expect(undoFn).toContain('setUndoAvailable(false)')
+    expect(undoFn.indexOf('setUndoAvailable(false)')).toBeLessThan(undoFn.indexOf('await phxNativeMove.undo(id)'))
     expect(undoFn).toContain('showError(e)')
     expect(code).toContain("heading={t('native.move.undoTitle')}")
     expect(code).toContain("text={t('native.move.undoBody')}")

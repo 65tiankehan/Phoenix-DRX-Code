@@ -56,7 +56,10 @@ pub struct Catalog {
 
 fn as_i64(v: Option<&Value>) -> i64 {
     match v {
-        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .or_else(|| n.as_f64().map(|f| f as i64))
+            .unwrap_or(0),
         Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
         _ => 0,
     }
@@ -81,7 +84,10 @@ pub fn catalog(app: &AppHandle) -> Option<Catalog> {
 /// 与 `AppHandle` 解耦的入口，供真机测试直接喂数据库目录。
 pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
     let names: Value = std::fs::read_to_string(
-        Path::new(&db).join("locales").join("global").join(format!("{}.json", lang)),
+        Path::new(&db)
+            .join("locales")
+            .join("global")
+            .join(format!("{}.json", lang)),
     )
     .ok()
     .and_then(|t| serde_json::from_str(&t).ok())
@@ -143,7 +149,10 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
     let mut depth_of: HashMap<&str, u8> = HashMap::new();
     for id in &nodes {
         let mut depth = 0u8;
-        let mut cur = map.get(*id).and_then(|v| v.get("_parent")).and_then(|p| p.as_str());
+        let mut cur = map
+            .get(*id)
+            .and_then(|v| v.get("_parent"))
+            .and_then(|p| p.as_str());
         let mut guard = 0;
         while let Some(p) = cur {
             guard += 1;
@@ -157,7 +166,10 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
             if nodes.contains(p) {
                 depth += 1;
             }
-            cur = map.get(p).and_then(|x| x.get("_parent")).and_then(|x| x.as_str());
+            cur = map
+                .get(p)
+                .and_then(|x| x.get("_parent"))
+                .and_then(|x| x.as_str());
         }
         if depth > 0 {
             depth_of.insert(id, depth);
@@ -229,7 +241,10 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
                     break;
                 }
             }
-            cur = map.get(p).and_then(|x| x.get("_parent")).and_then(|x| x.as_str());
+            cur = map
+                .get(p)
+                .and_then(|x| x.get("_parent"))
+                .and_then(|x| x.as_str());
         }
         let leaf = match chain.first() {
             Some(l) => (*l).to_string(),
@@ -241,7 +256,10 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
         let name = {
             let n = name_of(&names, tpl);
             if n.is_empty() {
-                v.get("_name").and_then(|x| x.as_str()).unwrap_or("").to_string()
+                v.get("_name")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string()
             } else {
                 n
             }
@@ -282,10 +300,17 @@ mod tests {
         let cat = catalog_from_db(r"E:\EFT\SPT_Runtime\SPT_Data\database", "ch").expect("读不到库");
         let level1 = cat.categories.iter().filter(|c| c.depth == 1).count();
         assert_eq!(level1, 12, "一级分类应为 12 个，实际 {}", level1);
-        assert!(cat.categories.len() >= 100, "分类过少：{}", cat.categories.len());
+        assert!(
+            cat.categories.len() >= 100,
+            "分类过少：{}",
+            cat.categories.len()
+        );
         assert!(cat.items.len() > 4000, "物品过少：{}", cat.items.len());
         assert_eq!(cat.orphans, 0, "有 {} 个物品没归到分类", cat.orphans);
-        assert!(cat.categories.iter().all(|c| !c.name.is_empty()), "分类名不能为空");
+        assert!(
+            cat.categories.iter().all(|c| !c.name.is_empty()),
+            "分类名不能为空"
+        );
 
         // M4A1：叶子分类应为「武器」，其祖先链上要有「组合物品」
         let m4 = cat
@@ -293,7 +318,11 @@ mod tests {
             .iter()
             .find(|i| i.tpl == "5447a9cd4bdc2dbd208b4567")
             .expect("M4A1 缺失");
-        let leaf = cat.categories.iter().find(|c| c.id == m4.leaf).expect("叶子分类缺失");
+        let leaf = cat
+            .categories
+            .iter()
+            .find(|c| c.id == m4.leaf)
+            .expect("叶子分类缺失");
         assert_eq!(leaf.name, "突击步枪");
         let mut ancestors: Vec<String> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
@@ -317,16 +346,33 @@ mod tests {
                 }
             }
         }
-        assert!(missing.is_empty(), "祖先链断在 {:?}（M4A1 leaf={}）", missing, m4.leaf);
-        assert!(ancestors.contains(&"武器".to_string()), "祖先链 {:?}", ancestors);
-        assert!(ancestors.contains(&"组合物品".to_string()), "祖先链 {:?}", ancestors);
+        assert!(
+            missing.is_empty(),
+            "祖先链断在 {:?}（M4A1 leaf={}）",
+            missing,
+            m4.leaf
+        );
+        assert!(
+            ancestors.contains(&"武器".to_string()),
+            "祖先链 {:?}",
+            ancestors
+        );
+        assert!(
+            ancestors.contains(&"组合物品".to_string()),
+            "祖先链 {:?}",
+            ancestors
+        );
         assert!(m4.name.contains("M4A1"), "名称异常：{}", m4.name);
         assert!(m4.w > 0 && m4.h > 0, "尺寸异常：{}x{}", m4.w, m4.h);
 
         // 每个物品的叶子分类都必须存在于分类表，且能上溯到某个一级分类
         let ids: HashSet<&str> = cat.categories.iter().map(|c| c.id.as_str()).collect();
         for it in &cat.items {
-            assert!(ids.contains(it.leaf.as_str()), "{} 的叶子分类不在表里", it.tpl);
+            assert!(
+                ids.contains(it.leaf.as_str()),
+                "{} 的叶子分类不在表里",
+                it.tpl
+            );
         }
     }
 
@@ -337,7 +383,12 @@ mod tests {
         let cat = catalog_from_db(r"E:\EFT\SPT_Runtime\SPT_Data\database", "ch").expect("读不到库");
         let json = serde_json::to_string(&cat).unwrap();
         let rows = cat.items.len();
-        println!("items={} bytes={} per_row={}", rows, json.len(), json.len() / rows.max(1));
+        println!(
+            "items={} bytes={} per_row={}",
+            rows,
+            json.len(),
+            json.len() / rows.max(1)
+        );
         assert!(json.len() < 4_000_000, "序列化过大：{} 字节", json.len());
     }
 }

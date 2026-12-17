@@ -42,6 +42,28 @@ where
     result
 }
 
+/// 仅当目标不存在时排他创建，写入并同步完整字节；不改动既有目标。
+///
+/// 目标已存在时由 `create_new` 返回 `AlreadyExists`。创建成功后的写入或同步失败
+/// 只清理本次调用创建的路径，并返回原始错误。
+pub fn write_new<P, B>(path: P, bytes: B) -> std::io::Result<()>
+where
+    P: AsRef<Path>,
+    B: AsRef<[u8]>,
+{
+    let path = path.as_ref();
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let result = file.write_all(bytes.as_ref()).and_then(|_| file.sync_all());
+    drop(file);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
 /// 临时文件名：同目录、带 pid 与计数，避免两个窗口同时写时互相踩。
 fn unique_tmp(dir: &Path, name: &str) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,8 +82,12 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("phx-atomic-{}-{}", tag, std::process::id()));
-        let _ = fs::create_dir_all(&dir);
+        // 与 native_write 测试一致：放到 crate 的 target 下，避开收紧的系统 TEMP 权限。
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("phx-atomic-{}-{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
         dir
     }
 
@@ -101,6 +127,35 @@ mod tests {
         let err = write_atomic(&blocked, b"nope");
         assert!(err.is_err(), "写目录应当失败");
         assert_eq!(fs::read_to_string(&path).unwrap(), "keep-me");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_new_creates_complete_bytes() {
+        let dir = temp_dir("write-new-ok");
+        let path = dir.join("new.bin");
+        let mut payload = vec![0x00, 0xff, 0x7f, 0x80];
+        payload.extend((0..16_384).map(|i| (i % 251) as u8));
+
+        write_new(&path, &payload).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), payload);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_new_rejects_existing_file_without_touching_it() {
+        let dir = temp_dir("write-new-exists");
+        let path = dir.join("existing.bin");
+        let original = b"keep existing bytes";
+        fs::write(&path, original).unwrap();
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+
+        let err = write_new(&path, b"replacement").unwrap_err();
+
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
         let _ = fs::remove_dir_all(&dir);
     }
 

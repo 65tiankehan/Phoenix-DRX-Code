@@ -284,9 +284,10 @@ pub fn load_char(app: &AppHandle, id: &str) -> Option<CharData> {
         return None;
     }
     let dir = profiles_dir(app)?;
-    let raw: Value =
-        serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
-            .ok()?;
+    let raw: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?,
+    )
+    .ok()?;
     let pmc = raw.pointer("/characters/pmc");
     let info = pmc.and_then(|p| p.get("Info"));
     Some(CharData {
@@ -309,7 +310,10 @@ pub fn load_char(app: &AppHandle, id: &str) -> Option<CharData> {
         game_version: raw
             .pointer("/spt/version")
             .and_then(|v| v.as_str())
-            .or_else(|| info.and_then(|i| i.get("GameVersion")).and_then(|v| v.as_str()))
+            .or_else(|| {
+                info.and_then(|i| i.get("GameVersion"))
+                    .and_then(|v| v.as_str())
+            })
             .unwrap_or("")
             .to_string(),
         prestige_max: prestige_max(app),
@@ -516,23 +520,24 @@ pub fn load_options(app: &AppHandle) -> CharOptions {
             if let Some(items) = v.as_object() {
                 let mut pockets: Vec<CharPocketItem> = items
                     .values()
-                    .filter(|it| {
-                        it.get("_parent").and_then(|p| p.as_str()) == Some(POCKETS_PARENT)
-                    })
+                    .filter(|it| it.get("_parent").and_then(|p| p.as_str()) == Some(POCKETS_PARENT))
                     .filter_map(|it| {
                         let id = it.get("_id").and_then(|i| i.as_str())?;
                         let slots = slots_count(it);
                         let special = special_slots_count(it);
-                        let local =
-                            names
-                                .as_ref()
-                                .and_then(|n| n.get(format!("{} Name", id)))
-                                .and_then(|x| x.as_str())
-                                .unwrap_or(id)
-                                .to_string();
+                        let local = names
+                            .as_ref()
+                            .and_then(|n| n.get(format!("{} Name", id)))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or(id)
+                            .to_string();
                         let mut name = format!("{} ({})", local, slots);
                         if special > 0 {
-                            name += &format!(" + {} ({})", special_slots_header(names.as_ref()), special);
+                            name += &format!(
+                                " + {} ({})",
+                                special_slots_header(names.as_ref()),
+                                special
+                            );
                         }
                         Some(CharPocketItem {
                             id: id.to_string(),
@@ -569,7 +574,9 @@ fn num_like(original: Option<&Value>, v: f64) -> Value {
 /// 数值一律强转整数。
 fn write_side(side: Option<&mut Value>, data: &CharSideData, is_pmc: bool) {
     let Some(side) = side else { return };
-    let Some(info) = side.get_mut("Info") else { return };
+    let Some(info) = side.get_mut("Info") else {
+        return;
+    };
     // 阵营：仅 PMC 写 Info.Side（Scav 固定 Savage，不触碰）
     if is_pmc && !data.side.is_empty() {
         info["Side"] = json!(data.side);
@@ -600,8 +607,12 @@ fn write_side(side: Option<&mut Value>, data: &CharSideData, is_pmc: bool) {
         }
     }
 
-    let Some(health) = side.get_mut("Health") else { return };
-    let Some(body) = health.get_mut("BodyParts") else { return };
+    let Some(health) = side.get_mut("Health") else {
+        return;
+    };
+    let Some(body) = health.get_mut("BodyParts") else {
+        return;
+    };
     for (key, vital) in [
         ("Head", data.health.head),
         ("Chest", data.health.chest),
@@ -813,7 +824,9 @@ mod tests {
             .and_then(|x| x.as_array())
             .expect("预设缺 _items");
         assert!(
-            items.iter().any(|i| i.get("_id").and_then(|x| x.as_str()) == Some(root)),
+            items
+                .iter()
+                .any(|i| i.get("_id").and_then(|x| x.as_str()) == Some(root)),
             "_parent 不在 _items 里"
         );
     }
@@ -904,8 +917,9 @@ mod tests {
     #[test]
     #[ignore = "需要本机 SPT 安装 E:\\EFT"]
     fn real_prestige_template_has_four_tiers() {
-        let txt = fs::read_to_string(r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\prestige.json")
-            .expect("读 prestige.json 失败");
+        let txt =
+            fs::read_to_string(r"E:\EFT\SPT_Runtime\SPT_Data\database\templates\prestige.json")
+                .expect("读 prestige.json 失败");
         assert_eq!(parse_prestige_max(&txt), 4, "转生档位数不对");
         let v: Value = serde_json::from_str(&txt).expect("解析失败");
         let ids: Vec<&str> = v["elements"]

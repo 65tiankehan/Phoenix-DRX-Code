@@ -29,6 +29,10 @@ mod issues;
 mod migrate;
 mod modclean;
 mod native;
+pub mod native_merge;
+pub mod native_merge_error;
+pub mod native_merge_txn;
+mod native_merge_cmd;
 mod native_move;
 mod native_stack;
 mod native_stash;
@@ -808,6 +812,10 @@ pub fn run() {
             native_move::native_move_preview,
             native_move::native_move_apply,
             native_move::native_move_undo,
+            native_merge_cmd::native_merge_status,
+            native_merge_cmd::native_merge_preview,
+            native_merge_cmd::native_merge_apply,
+            native_merge_cmd::native_merge_undo,
             char_load,
             char_options,
             char_save,

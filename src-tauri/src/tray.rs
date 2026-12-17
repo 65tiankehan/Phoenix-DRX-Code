@@ -73,7 +73,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } => {
                 let (pos, size) = match (rect.position, rect.size) {
-                    (Position::Physical(p), Size::Physical(s)) => (p.cast::<f64>(), s.cast::<f64>()),
+                    (Position::Physical(p), Size::Physical(s)) => {
+                        (p.cast::<f64>(), s.cast::<f64>())
+                    }
                     (Position::Logical(p), Size::Logical(s)) => {
                         (p.to_physical(1.0), s.to_physical(1.0))
                     }

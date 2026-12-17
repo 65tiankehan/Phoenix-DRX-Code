@@ -160,12 +160,14 @@ pub fn facts_from_value(v: &Value) -> TplFacts {
         // 老库（3.5.1 这一代）把 armorClass 这类数值写成字符串 "6"，新库是数字 6：
         // 两种都要认，否则旧件等级一律读成 0，插板一个都补不出来。
         let num = |k: &str| {
-            props.get(k).and_then(|x| {
-                x.as_f64()
-                    .or_else(|| x.as_i64().map(|v| v as f64))
-                    .or_else(|| x.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
-            })
-            .map(|x| x as i64)
+            props
+                .get(k)
+                .and_then(|x| {
+                    x.as_f64()
+                        .or_else(|| x.as_i64().map(|v| v as f64))
+                        .or_else(|| x.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+                })
+                .map(|x| x as i64)
         };
         if let Some(w) = num("Width") {
             if let Some(h) = num("Height") {
@@ -183,10 +185,7 @@ pub fn facts_from_value(v: &Value) -> TplFacts {
         if let Some(s) = num("StackMaxSize") {
             out.stack_max.insert(tpl.clone(), s.max(1));
         }
-        if let Some(g) = props
-            .pointer("/Grids/0/_props")
-            .and_then(|x| x.as_object())
-        {
+        if let Some(g) = props.pointer("/Grids/0/_props").and_then(|x| x.as_object()) {
             let h = g.get("cellsH").and_then(|x| x.as_f64());
             let v = g.get("cellsV").and_then(|x| x.as_f64());
             if let (Some(h), Some(v)) = (h, v) {
@@ -251,7 +250,10 @@ pub fn facts_from_value(v: &Value) -> TplFacts {
 /// 为什么非要本地化表：`_props.Name` 是键（`<tpl> Name`），跨版本换了 tpl 键也跟着换，
 /// 拿它当同名判据等于永远匹配不到。真名（"6B13 assault armor"）才是 R2 换号的绳。
 fn attach_names(facts: &mut TplFacts, dir: &str) {
-    let p = Path::new(dir).join("locales").join("global").join("en.json");
+    let p = Path::new(dir)
+        .join("locales")
+        .join("global")
+        .join("en.json");
     let Ok(text) = fs::read_to_string(&p) else {
         return;
     };
@@ -338,12 +340,20 @@ impl Database {
     /// 目录里没有 `templates/items.json` 会返回 Err —— 调用方要么把它当「这套库不完整」
     /// 报给用户，要么在测试里造一个临时库；**不要**在调用处吞掉错误假装成功。
     pub fn load(dir: &str) -> Result<Database, String> {
-        let (path, base) = locate(dir)
-            .ok_or_else(|| format!("找不到模板库：{}（也不在 {} 或 db/ 下）", items_path(dir).display(), dir))?;
+        let (path, base) = locate(dir).ok_or_else(|| {
+            format!(
+                "找不到模板库：{}（也不在 {} 或 db/ 下）",
+                items_path(dir).display(),
+                dir
+            )
+        })?;
         let stamp = stamp_of(&path).ok_or_else(|| format!("找不到模板库：{}", path.display()))?;
         let txt = fs::read_to_string(&path).map_err(|e| format!("读模板库失败：{e}"))?;
-        let v: Value = serde_json::from_str(&txt).map_err(|e| format!("模板库不是合法 JSON：{e}"))?;
-        let map = v.as_object().ok_or_else(|| "模板库顶层不是对象".to_string())?;
+        let v: Value =
+            serde_json::from_str(&txt).map_err(|e| format!("模板库不是合法 JSON：{e}"))?;
+        let map = v
+            .as_object()
+            .ok_or_else(|| "模板库顶层不是对象".to_string())?;
 
         let tpl_count = map.len();
         let node_count = map
@@ -438,7 +448,10 @@ mod tests {
     /// 分类节点与真物品要分开计数：图鉴里的条目数是 item_count，不是 tpl_count。
     #[test]
     fn counts_nodes_and_items_separately() {
-        let dir = temp_db("count", r#"{"n1":{"_type":"Node"},"a":{"_parent":"n1"},"b":{"_props":{}}}"#);
+        let dir = temp_db(
+            "count",
+            r#"{"n1":{"_type":"Node"},"a":{"_parent":"n1"},"b":{"_props":{}}}"#,
+        );
         let db = Database::load(&dir).expect("应能建库");
         assert_eq!(db.tpl_count, 3);
         assert_eq!(db.node_count, 1);
@@ -487,7 +500,10 @@ mod tests {
     fn only_db_module_joins_the_items_json_path() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders: Vec<String> = Vec::new();
-        for entry in std::fs::read_dir(&dir).expect("读 src 目录").filter_map(|e| e.ok()) {
+        for entry in std::fs::read_dir(&dir)
+            .expect("读 src 目录")
+            .filter_map(|e| e.ok())
+        {
             let path = entry.path();
             if path.extension().and_then(|s| s.to_str()) != Some("rs") {
                 continue;

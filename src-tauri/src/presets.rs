@@ -113,7 +113,9 @@ fn load_profile(app: &AppHandle, id: &str) -> Option<Value> {
 fn equipment_view(b: &Value, db: &ItemsDb) -> Option<EquipmentPresetView> {
     let id = build_id(b)?.to_string();
     let name = build_name(b)?.to_string();
-    let root = pick(b, "root", "Root").and_then(|v| v.as_str()).unwrap_or("");
+    let root = pick(b, "root", "Root")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let items = pick(b, "items", "Items").and_then(|v| v.as_array())?;
 
     let row_of = |it: &Value| -> Option<StashItemRow> {
@@ -154,9 +156,7 @@ fn equipment_view(b: &Value, db: &ItemsDb) -> Option<EquipmentPresetView> {
     let pockets: Vec<StashItemRow> = match in_slot("Pockets") {
         Some(container) => items
             .iter()
-            .filter(|it| {
-                it.get("parentId").and_then(|v| v.as_str()) == Some(container.id.as_str())
-            })
+            .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(container.id.as_str()))
             .filter_map(row_of)
             .collect(),
         None => Vec::new(),
@@ -407,9 +407,9 @@ pub fn build_import(
                 pick(&b, "items", "Items")
                     .and_then(|v| v.as_array())
                     .and_then(|items| {
-                        items.iter().find(|it| {
-                            it.get("_id").and_then(|v| v.as_str()) == Some(root)
-                        })
+                        items
+                            .iter()
+                            .find(|it| it.get("_id").and_then(|v| v.as_str()) == Some(root))
                     })
                     .and_then(|it| it.get("_tpl").and_then(|v| v.as_str()))
                     .map(|tpl| db.is_weapon(tpl))
@@ -518,7 +518,10 @@ mod tests {
     /// 玩家一删档就 panic（2026-12-03 之前一直红着）
     fn real_profile_with_builds() -> Value {
         let dir = Path::new(r"E:\EFT\SPT_Runtime\user\profiles");
-        for e in std::fs::read_dir(dir).expect("读 profiles 目录失败").flatten() {
+        for e in std::fs::read_dir(dir)
+            .expect("读 profiles 目录失败")
+            .flatten()
+        {
             let p = e.path();
             if p.extension().and_then(|s| s.to_str()) != Some("json") {
                 continue;
