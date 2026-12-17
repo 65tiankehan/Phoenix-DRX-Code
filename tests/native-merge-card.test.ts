@@ -15,7 +15,7 @@ import {
   mergeErrorKey,
   type NativeMergeCardGateway
 } from '../src/lib/nativeMergeCard'
-import { canApply, canUndo, type MergeError } from '../src/lib/nativeMergeState'
+import { canApply, canPreview, canUndo, type MergeError } from '../src/lib/nativeMergeState'
 
 /** 与 Rust 输出夹具同源；状态新字段补齐为正常开放态。 */
 const raw = JSON.parse(readFileSync('src-tauri/tests/fixtures/native-merge/ui-state.json', 'utf8')) as {
@@ -463,6 +463,23 @@ describe('原生合并卡片 · 无 DOM 控制器与真实命令回执', () => {
       expect(mergeErrorKey(error(code))).toBe('native.merge.err.unsupported')
     }
     expect(mergeErrorKey(error('some_new_code'))).toBe('native.merge.err.generic')
+  })
+
+  it('已有选叠但尚无当前预览时，预览入口可用，写入入口等待预览', async () => {
+    const { controller } = await openSelected()
+    let merge = controller.snapshot().merge
+    expect(canPreview(merge)).toBe(true)
+    expect(canApply(merge)).toBe(false)
+
+    const source = readFileSync('src/lib/components/PhxNativeMerge.svelte', 'utf8')
+    expect(source).toContain('disabled={busy || !canPreview(merge)}')
+    expect(source).toContain('disabled={busy || !canApply(merge)}')
+
+    expect(await controller.preview()).toBe(true)
+    merge = controller.snapshot().merge
+    expect(canPreview(merge)).toBe(true)
+    expect(canApply(merge)).toBe(true)
+    controller.dispose()
   })
 
   it('卡片只在自绘确认回调发真实写入，不使用原生弹窗、原生提示或硬编码颜色', () => {

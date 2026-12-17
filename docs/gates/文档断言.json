@@ -510,7 +510,7 @@
     },
     {
       "id": "plan-050-s4-merge-preview-and-write-core",
-      "say": "0.5.0 S4 拆叠/合并已有同模板两叠溢出补满目标且来源留正数的只读候选核、事务化确认写/撤回内核和命令适配；只改已有数量，不新增 id、不删记录、不拆叠，尚无界面或真实游戏验收",
+      "say": "0.5.0 S4 拆叠/合并已有同模板两叠溢出补满目标且来源留正数的只读候选核、事务化确认写/撤回内核和命令适配；只改已有数量，不新增 id、不删记录、不拆叠；最小合并卡片另在 E7 完成隔离编辑器与目标 5.0.0BE 实机回环",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
       "anchor": "同模板两叠溢出计数合并已有只读预览核 `native_merge::preview_merge`、事务化确认写/撤回 `apply_merge_transaction`/`undo_merge_transaction` 与命令适配",
       "probe": {
@@ -534,9 +534,9 @@
     },
     {
       "id": "plan-050-s4-merge-card-mounted",
-      "say": "0.5.0 S4 最小合并卡片已挂原生实验区并由 DOM 控制器调用 phxNativeMerge 四命令，只完成合成夹具/纯状态/静态契约验证，尚无编辑器或目标实机验收",
+      "say": "0.5.0 S4 最小合并卡片已挂原生实验区并由 DOM 控制器调用 phxNativeMerge 四命令；在 E7 修复预览入口状态缺陷并完成隔离编辑器与目标 5.0.0BE 实机回环",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "最小合并卡片已挂在原生实验区，经 DOM 控制器消费真实命令夹具与纯状态回执守卫；尚无编辑器或目标实机验收。",
+      "anchor": "最小合并卡片已挂在原生实验区并在 E7 修复无当前预览时预览键被误禁用，完成隔离编辑器预览→确认写→撤回→再写，以及目标 SPT 5.0.0BE 真实加载显示目标 80/来源 40、正常退出再启动保持。",
       "probe": {
         "kind": "grep",
         "path": "src",
@@ -649,6 +649,18 @@
         "kind": "grep",
         "path": "src/lib/i18n/zh-CN.json",
         "pattern": "\"native\\.merge\\.(title|preview|apply|undo)\"",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-merge-e7-real-loop",
+      "say": "0.5.0 S4 E7 批次修复已有选叠但无当前预览时预览入口被误禁用的状态缺陷，并以真实编辑器与隔离目标 SPT 5.0.0BE 复验同模板两叠 M855 合并、撤回、再写、正常退出与重启保持",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "目标 5.0.0BE（`SPT 5.0.0 (BEM) c8ab681 | 1.3.5.148982 | PvE`）真实加载 `UNHEARD`／PvE 并进入角色仓库",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/components/PhxNativeMerge.svelte",
+        "pattern": "disabled=\\{busy \\|\\| !canPreview\\(merge\\)\\}",
         "expect": "present"
       }
     }

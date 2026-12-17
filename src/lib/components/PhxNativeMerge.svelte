@@ -9,6 +9,7 @@
   import {
     canApply,
     canEditDraft,
+    canPreview,
     canUndo,
     hasCurrentPreview
   } from '$lib/nativeMergeState'
@@ -260,7 +261,7 @@
         <button
           type="button"
           class="wbtn primary"
-          disabled={busy || !canApply(merge)}
+          disabled={busy || !canPreview(merge)}
           onclick={() => void controller.preview()}
         >
           {t('native.merge.preview')}
