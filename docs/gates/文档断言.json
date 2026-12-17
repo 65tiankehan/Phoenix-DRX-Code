@@ -702,13 +702,37 @@
     },
     {
       "id": "plan-050-s4-split-builder-memory-only",
-      "say": "0.5.0 S4 拆叠候选新字节构造仍仅驻留内存，不落盘、不备份、不创建写事务账本或宣称新写能力",
+      "say": "0.5.0 S4 拆叠的纯内存构造入口 `prepare_split`／`patched_from_plan` 只生成候选字节，落盘写链由独立 `native_split_txn` 承担",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
       "anchor": "纯内存构造 `native_split::prepare_split`／`patched_from_plan` 仅生成候选字节，不落盘、不备份、不创建写事务账本",
       "probe": {
         "kind": "grep",
         "path": "src-tauri/src/native_split.rs",
         "pattern": "pub fn prepare_split|pub\\(crate\\) fn patched_from_plan|pub struct PreparedSplit",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-txn-library-write-chain",
+      "say": "0.5.0 S4 拆叠已在独立库模块 native_split_txn 落排他备份、密封分槽账本、替换前 COMMITTING、完整复验后 APPLIED、独立撤回意图与 UNDONE 墓碑",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "新增 `src-tauri/src/native_split_txn.rs` 并在 `lib.rs` 注册为库模块，只消费 `native_split::prepare_split` 的候选字节",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split_txn.rs",
+        "pattern": "pub fn apply_split_transaction|pub fn undo_split_transaction|let committing = persist_manifest|\\.body\\.phase = Phase::Undone",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-txn-recovery-lock",
+      "say": "0.5.0 S4 拆叠独立事务扫描会把坏账本、坏备份、外部盘面或意外状态持久标为 NEEDS_RECOVERY 并锁闭后续 apply/undo，同时补齐缺失的 UNDONE 墓碑",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "扫描补齐缺失的 `UNDONE` 墓碑",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split_txn.rs",
+        "pattern": "pub fn inspect_ledger|fn sealed_recovery|DiskStatus::External|LedgerState::NeedsRecovery",
         "expect": "present"
       }
     }

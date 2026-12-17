@@ -35,6 +35,7 @@ pub mod native_merge_txn;
 mod native_merge_cmd;
 mod native_move;
 pub mod native_split;
+pub mod native_split_txn;
 mod native_stack;
 mod native_stash;
 mod native_warehouse;
