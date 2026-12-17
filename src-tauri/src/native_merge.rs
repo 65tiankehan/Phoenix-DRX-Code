@@ -217,6 +217,11 @@ mod strict_json {
     }
 }
 
+/// 只读严格解码服务：供同一 S4 家族的新规划器复用重复键拒绝，不改变合并写链。
+pub(crate) fn strict_decode(raw: &[u8]) -> Result<Value, ()> {
+    strict_json::decode_profile(raw)
+}
+
 const TEMPLATE_DOMAIN: &[u8] = b"phoenix-drx:native-merge:template:v1\0";
 const PLAN_DOMAIN: &str = "phoenix-drx:native-merge:plan:v1";
 const ELIGIBLE_PREFIXES: [&str; 5] = [

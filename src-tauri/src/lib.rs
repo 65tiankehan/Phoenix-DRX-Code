@@ -34,6 +34,7 @@ pub mod native_merge_error;
 pub mod native_merge_txn;
 mod native_merge_cmd;
 mod native_move;
+pub mod native_split;
 mod native_stack;
 mod native_stash;
 mod native_warehouse;

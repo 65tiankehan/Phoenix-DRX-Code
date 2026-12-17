@@ -476,6 +476,26 @@ fn inventory_loaded(
     })
 }
 
+/// 只读库存阻挡快照：复用已验收的保守占用证明，供后续按空位规划的新链读取。
+/// 返回 (列数, 行数, [(x, y, 宽, 高)])；不写盘，也不改变本模块移动资格。
+pub(crate) fn proven_layout(
+    raw_value: &Value,
+    db: &Path,
+    role: &str,
+) -> Result<(i64, i64, Vec<(i64, i64, i64, i64)>), String> {
+    let items = templates(db)?;
+    let board = board(raw_value, &items, role)?;
+    let occupied = occupancy(&board, &items)?;
+    Ok((
+        board.cells_h,
+        board.cells_v,
+        occupied
+            .into_iter()
+            .map(|(_, rect)| (rect.x, rect.y, rect.width, rect.height))
+            .collect(),
+    ))
+}
+
 /// 纯内存列源：只读库/档，返回可搬源及其当前占地；目标由预览按坐标验证。
 pub fn inspect_inventory(db: &Path, raw: &[u8], lang: &str) -> Result<MoveInventory, String> {
     let value = crate::native_write::decode_profile(raw)

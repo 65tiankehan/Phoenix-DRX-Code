@@ -663,6 +663,54 @@
         "pattern": "disabled=\\{busy \\|\\| !canPreview\\(merge\\)\\}",
         "expect": "present"
       }
+    },
+    {
+      "id": "plan-050-s4-split-planner-read-only",
+      "say": "0.5.0 S4 拆叠首片只落纯内存只读规划器，返回可核验的 SplitPlan，不写盘、不注册命令、不生成备份或事务账本，也不宣称新写能力",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "拆叠首片 `native_split::preview_split` 仅返回纯内存 `SplitPlan`，不写盘、不注册 Tauri 命令、不生成备份或事务账本",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split.rs",
+        "pattern": "pub struct SplitPlan|pub fn preview_split\\(|RULE: &str =",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-planner-core-tests",
+      "say": "0.5.0 S4 拆叠规划器已有合成 JSON 夹具上的核心纯函数定向验证，覆盖确定性、数量与 ID 碰撞、严格结构、模板、占用及摘要绑定",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "核心纯函数定向 `cargo test --lib native_split` **9 passed / 0 failed**",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split.rs",
+        "pattern": "fn new_id_requires_24_lowercase_hex_and_no_global_collision|fn unproven_or_full_layout_never_invents_a_free_cell|fn digest_binds_raw_bytes_template_name_not_needed_and_plan_facts",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-builder-core-tests",
+      "say": "0.5.0 S4 拆叠第二片已有合成 JSON 夹具上的纯内存记录构造定向验证，覆盖精确追加一条新叠、只改来源计数、缺省会话标记、BOM/CRLF 保留与计划绑定",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "核心纯函数定向 `cargo test --lib native_split` **12 passed / 0 failed**",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split.rs",
+        "pattern": "fn builder_appends_one_exact_stack_and_only_lowers_source_count|fn builder_omits_absent_session_flag_and_keeps_bom_crlf_outside_patch|fn builder_rejects_stale_mutated_or_cross_raw_plan_without_writing",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-builder-memory-only",
+      "say": "0.5.0 S4 拆叠候选新字节构造仍仅驻留内存，不落盘、不备份、不创建写事务账本或宣称新写能力",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "纯内存构造 `native_split::prepare_split`／`patched_from_plan` 仅生成候选字节，不落盘、不备份、不创建写事务账本",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/native_split.rs",
+        "pattern": "pub fn prepare_split|pub\\(crate\\) fn patched_from_plan|pub struct PreparedSplit",
+        "expect": "present"
+      }
     }
   ]
 }

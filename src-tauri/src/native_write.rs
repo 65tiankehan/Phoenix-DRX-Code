@@ -258,14 +258,14 @@ pub fn inspect_inventory(db: &Path, raw: &[u8], lang: &str) -> Result<ScalarInve
     inventory_loaded(raw, &v, db, lang)
 }
 
-fn skip_ws(b: &[u8], mut i: usize) -> usize {
+pub(crate) fn skip_ws(b: &[u8], mut i: usize) -> usize {
     while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
         i += 1;
     }
     i
 }
 
-fn skip_string(b: &[u8], i: &mut usize) -> Result<(), String> {
+pub(crate) fn skip_string(b: &[u8], i: &mut usize) -> Result<(), String> {
     let bad = || "native_write:scalar_span_lost".to_string();
     if b.get(*i) != Some(&b'"') {
         return Err(bad());
@@ -284,7 +284,7 @@ fn skip_string(b: &[u8], i: &mut usize) -> Result<(), String> {
     Err(bad())
 }
 
-fn skip_value(b: &[u8], i: &mut usize) -> Result<(), String> {
+pub(crate) fn skip_value(b: &[u8], i: &mut usize) -> Result<(), String> {
     let bad = || "native_write:scalar_span_lost".to_string();
     *i = skip_ws(b, *i);
     match b.get(*i).copied() {
