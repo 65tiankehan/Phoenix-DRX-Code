@@ -797,15 +797,27 @@
       }
     },
     {
-      "id": "plan-050-s4-split-cmd-no-frontend-yet",
-      "say": "0.5.0 S4 拆叠命令层已编译注册，但尚未接 TypeScript 封装、卡片或编辑器/目标实机验收",
+      "id": "plan-050-s4-split-ui-ipc-wired",
+      "say": "0.5.0 S4 拆叠已接 TypeScript IPC 封装、错误解析并接入最小实验卡片，编辑器与目标实机验收仍待集中进行",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "拆叠尚未接 TypeScript 封装、卡片或编辑器/目标实机验收",
+      "anchor": "新增 TypeScript IPC 封装、纯状态机、无 DOM 控制器与首页原生实验区最小拆叠卡片",
       "probe": {
         "kind": "grep",
         "path": "src/lib/ipc.ts",
-        "pattern": "native_split_status|native_split_preview|native_split_apply|native_split_undo",
-        "expect": "absent"
+        "pattern": "export const phxNativeSplit = \\{|export function parseSplitError\\(|invoke\\('native_split_status'|invoke\\('native_split_preview'|invoke\\('native_split_apply'\\(|invoke\\('native_split_undo'\\(",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "plan-050-s4-split-ui-direct-tests",
+      "say": "0.5.0 S4 拆叠最小前端已有 IPC 契约、纯状态机与无 DOM 控制器三组合成夹具定向验证",
+      "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
+      "anchor": "前端三组定向测试 `native-split-contract`／`native-split-state`／`native-split-card` **19 passed / 0 failed**",
+      "probe": {
+        "kind": "grep",
+        "path": "tests/native-split-card.test.ts",
+        "pattern": "NativeSplitCardController|splitCandidatesLastWins|迟到真实计划",
+        "expect": "present"
       }
     }
   ]

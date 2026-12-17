@@ -39,6 +39,7 @@
   import PhxNativeStash from '$lib/components/PhxNativeStash.svelte'
   import PhxNativeStack from '$lib/components/PhxNativeStack.svelte'
   import PhxNativeMerge from '$lib/components/PhxNativeMerge.svelte'
+  import PhxNativeSplit from '$lib/components/PhxNativeSplit.svelte'
   import PhxNativeMove from '$lib/components/PhxNativeMove.svelte'
 
   /** 骨架镜像占位行序号（boot 层内部件用） */
@@ -662,6 +663,7 @@
           <PhxNativeStash profileId={currentId} />
           <PhxNativeStack profileId={currentId} />
           <PhxNativeMerge profileId={currentId} />
+          <PhxNativeSplit profileId={currentId} />
           <PhxNativeMove profileId={currentId} />
 
           <div class="section-title">{t('native.roles.title')}</div>

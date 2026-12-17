@@ -536,6 +536,187 @@ export const phxNativeMerge = {
     })
 }
 
+// —— SPT 5.0 单来源拆分（实验） ——
+// 字段名逐个对照 src-tauri/src/native_split.rs、native_split_cmd.rs 与 native_split_error.rs。
+export type SplitErrorDisposition = 'W0' | 'W1' | 'W2' | 'W3'
+
+export interface SplitErrorContext {
+  role?: string
+  sourceId?: string
+  newId?: string
+  field?: string
+  expectedSha256?: string
+  observedSha256?: string
+  expectedTemplateFingerprint?: string
+  expectedPlanDigest?: string
+}
+
+export interface SplitError {
+  code: string
+  disposition: SplitErrorDisposition
+  stage: string
+  operationId?: string
+  message: string
+  context?: SplitErrorContext
+}
+
+export interface PhxNativeSplitStatus {
+  profileSha256: string
+  field: string
+  undoAvailable: boolean
+  recoveryRequired: boolean
+  recoveryReason: string | null
+  applyBlocked: boolean
+  undoBlocked: boolean
+  pendingUndoOperationId: string | null
+}
+
+export interface PhxNativeSplitPlan {
+  rule: string
+  role: string
+  templateId: string
+  itemName: string
+  sourceId: string
+  newId: string
+  field: string
+  maxCount: number
+  sourceBefore: number
+  sourceAfter: number
+  newCount: number
+  sourceX: number
+  sourceY: number
+  destinationX: number
+  destinationY: number
+  destinationR: number
+  beforeSha256: string
+  templateFingerprint: string
+  planDigest: string
+}
+
+export interface PhxNativeSplitApplyResult {
+  alreadyApplied: boolean
+  auditPending: boolean
+  operationId: string
+  backupPath: string
+  beforeSha256: string
+  afterSha256: string
+  planDigest: string
+  sourceBefore: number
+  sourceAfter: number
+  newCount: number
+  newId: string
+}
+
+export interface PhxNativeSplitUndoResult {
+  alreadyUndone: boolean
+  auditPending: boolean
+  operationId: string
+  applyOperationId: string
+  restoredSha256: string
+}
+
+const SPLIT_ERROR_DISPOSITIONS: readonly SplitErrorDisposition[] = ['W0', 'W1', 'W2', 'W3']
+const SPLIT_ERROR_CODE = /^[A-Za-z0-9_]{1,128}$/
+const SPLIT_ERROR_PREFIX = 'native_split:'
+// Rust 的 message 可能保留底层 native_split_txn: 前缀；入口错误使用 native_split:。
+const SPLIT_MESSAGE_PREFIX = /native_split(?:_txn)?:/
+const SPLIT_CONTEXT_KEYS: readonly (keyof SplitErrorContext)[] = [
+  'role', 'sourceId', 'newId', 'field', 'expectedSha256', 'observedSha256',
+  'expectedTemplateFingerprint', 'expectedPlanDigest'
+]
+
+/** 拆叠事务沿用同一 ASCII 操作 ID 约束；与合并使用同一实现。 */
+export const isNativeSplitOperationId = isNativeMergeOperationId
+export const newNativeSplitOperationId = newNativeMergeOperationId
+
+/**
+ * 校验 Rust 结构化拆叠错误。与合并相同，code 兼容带/不带 native_split: 前缀；
+ * message 允许 native_split: 或 native_split_txn:，但最后一个前缀后的内部码必须一致。
+ */
+export function parseSplitError(value: unknown): SplitError | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (typeof raw.code !== 'string') return null
+  const code = raw.code.startsWith(SPLIT_ERROR_PREFIX)
+    ? raw.code.slice(SPLIT_ERROR_PREFIX.length)
+    : raw.code
+  if (!SPLIT_ERROR_CODE.test(code)) return null
+  if (typeof raw.disposition !== 'string'
+    || !SPLIT_ERROR_DISPOSITIONS.includes(raw.disposition as SplitErrorDisposition)) return null
+  if (typeof raw.stage !== 'string' || raw.stage.trim().length === 0) return null
+  if (typeof raw.message !== 'string') return null
+  const prefix = [...raw.message.matchAll(new RegExp(SPLIT_MESSAGE_PREFIX, 'g'))].at(-1)
+  if (!prefix || prefix.index === undefined) return null
+  const legacyCode = raw.message.slice(prefix.index + prefix[0].length).match(/^[A-Za-z0-9_]+/)?.[0]
+  if (legacyCode !== code) return null
+  if (raw.operationId !== undefined && !isNativeSplitOperationId(raw.operationId)) return null
+  let context: SplitErrorContext | undefined
+  if (raw.context !== undefined) {
+    if (typeof raw.context !== 'object' || raw.context === null || Array.isArray(raw.context)) return null
+    const source = raw.context as Record<string, unknown>
+    context = {}
+    for (const key of SPLIT_CONTEXT_KEYS) {
+      const entry = source[key]
+      if (entry !== undefined && typeof entry !== 'string') return null
+      if (typeof entry === 'string') context[key] = entry
+    }
+  }
+  return {
+    code: raw.code,
+    disposition: raw.disposition as SplitErrorDisposition,
+    stage: raw.stage,
+    message: raw.message,
+    ...(raw.operationId === undefined ? {} : { operationId: raw.operationId as string }),
+    ...(context === undefined ? {} : { context })
+  }
+}
+
+export const phxNativeSplit = {
+  /** 只读核对拆叠专属事务门禁与撤回点；不产生备份或撤回点 */
+  status: (id: string): Promise<PhxNativeSplitStatus> => invoke('native_split_status', { id }),
+  /** 只在内存中规划拆叠；新叠 ID 由后端生成，返回完整绑定摘要 */
+  preview: (
+    id: string,
+    role: string,
+    sourceId: string,
+    newCount: number
+  ): Promise<PhxNativeSplitPlan> =>
+    invoke('native_split_preview', { id, role, sourceId, newCount }),
+  /**
+   * 确认后调用；写前哈希、模板指纹或计划摘要过期时在备份前拒绝。
+   * 可重试调用方必须复用同一 operationId；省略时仅本次调用生成随机 UUID。
+   */
+  apply: (
+    id: string,
+    role: string,
+    sourceId: string,
+    newId: string,
+    newCount: number,
+    expectedBeforeSha256: string,
+    expectedTemplateFingerprint: string,
+    expectedPlanDigest: string,
+    operationId?: string
+  ): Promise<PhxNativeSplitApplyResult> =>
+    invoke('native_split_apply', {
+      id, role, sourceId, newId, newCount, expectedBeforeSha256,
+      expectedTemplateFingerprint, expectedPlanDigest,
+      operationId: operationId ?? newNativeSplitOperationId()
+    }),
+  /**
+   * 只恢复盘面仍等于本次拆分写后版本的原档；expectedAfterSha256 用于拒绝对更新保存覆盖。
+   * 可重试调用方必须复用同一 operationId。
+   */
+  undo: (
+    id: string,
+    operationId?: string,
+    expectedAfterSha256?: string
+  ): Promise<PhxNativeSplitUndoResult> =>
+    invoke('native_split_undo', {
+      id, operationId: operationId ?? newNativeSplitOperationId(),
+      ...(expectedAfterSha256 === undefined ? {} : { expectedAfterSha256 })
+    })
+}
+
 // —— 原生 SPT 5.0 单件固定占地移动：只改已证固定占地的普通单件的 location.x/y ——
 // 字段名逐个对照 src-tauri/src/native_move.rs 的 #[serde(rename_all = "camelCase")] 输出。
 export interface PhxNativeMoveCandidate {
