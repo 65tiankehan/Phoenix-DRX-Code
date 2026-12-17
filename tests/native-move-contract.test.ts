@@ -104,7 +104,7 @@ describe('原生整叠固定占地移动：独立实验卡只提交可核验的�
     expect(code).toContain('danger')
     expect(code).toContain("t('native.write.testBadge')")
     expect(component).toContain('native.move.confirmBody: 将把「{name}」的整叠 {count} 件从（{fromX}, {fromY}）移到（{toX}, {toY}），模板固定占地 {width} × {height}。只改该叠的 location.x/y 两个整数坐标，不改物品编号、占地、旋转、堆叠数量、内容或其他物品。写入前自动备份原档，写入后重新读取核对。')
-    expect(component).toContain('本版整叠迁移目前只通过隔离函数测试，尚未经过目标游戏实机验收；原正式真实档仍只读，请只在隔离副本上试用。')
+    expect(component).toContain('本版整叠迁移已在隔离编辑器与隔离目标 5.0.0BE 完成单样本验收；原正式真实档仍只读，请只在隔离副本上试用。')
     expect(component).toContain('native.move.note: 只移动同一角色仓库根内一叠未旋转、无子件且模板固定占地的普通整叠（也可只有一件），整叠原样迁移。')
     expect(code).toContain('count: preview.stackCount')
     expect(code).toContain('count: c.stackCount')

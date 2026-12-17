@@ -869,14 +869,14 @@
       }
     },
     {
-      "id": "plan-050-s4-whole-stack-v2-real-boundary",
-      "say": "0.5.0 S4 整叠迁移 v2 目前只过合成/核心/纯状态测试，尚未进行本版真实编辑器或目标 5.0.0BE 实机验收，旧 E5/E8 不冒充 v2",
+      "id": "plan-050-s4-whole-stack-v2-e9-real-boundary",
+      "say": "0.5.0 S4 整叠迁移 v2 已在 E9 隔离编辑器与隔离目标 SPT 5.0.0BE 完成单样本验收：整叠 80 发 M855 仅从 (3,0) 移到 (4,41)，两次正常退出并重启后仍保持；原正式真实档保持只读，旧 E5/E8 不冒充 v2",
       "doc": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-      "anchor": "尚未进行本版真实编辑器与目标 5.0.0BE 实机验收",
+      "anchor": "E9 隔离目标 SPT 5.0.0BE：整叠迁移 v2 在真实仓库读回 M855 80 发、原格为空，两次正常退出并重启后仍保持",
       "probe": {
         "kind": "grep",
         "path": "docs/plans/0.5.0-5.0.0BE原生适配.md",
-        "pattern": "尚未进行本版真实编辑器与目标 5.0.0BE 实机验收",
+        "pattern": "Game exited with code 0x00000000 after 00:06:40|Game exited with code 0x00000000 after 00:04:21",
         "expect": "present"
       }
     }
