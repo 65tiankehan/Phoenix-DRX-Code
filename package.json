@@ -1,7 +1,7 @@
 {
   "name": "phoenix-drx",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "scripts": {
     "dev": "vite dev",
@@ -11,6 +11,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:functions": "node tools/function-accept/run.mjs",
     "gate": "npm run check && npm run lint && npm run test",
     "tauri": "tauri"
   },

@@ -30,8 +30,8 @@ use crate::character::database_dir;
 use crate::inspect::{build_view, InspectDb};
 use crate::profile::{is_safe_id, profiles_dir, SaveResult};
 use crate::stash::{
-    item_row, locales_table, new_item_id, place_build_tree, EquipSlotRow, ItemsDb, StashItemRow,
-    EQUIP_SLOTS,
+    is_pocket_cell_item, item_row, locales_table, new_item_id, place_build_tree,
+    read_special_slots, EquipSlotRow, ItemsDb, StashItemRow, EQUIP_SLOTS,
 };
 
 // ———————— 类型 ————————
@@ -46,6 +46,8 @@ pub struct EquipmentPresetView {
     pub slots: Vec<EquipSlotRow>,
     /// 口袋容器（Pockets 槽物品）内的物品
     pub pockets: Vec<StashItemRow>,
+    /// SPT 5 口袋容器下的 SpecialSlot*（模板声明顺序，只读展示 / 检视）
+    pub special_slots: Vec<EquipSlotRow>,
     /// 任一槽 / 口袋物品不在物品库（红三角）
     pub has_modded: bool,
 }
@@ -151,23 +153,30 @@ fn equipment_view(b: &Value, db: &ItemsDb) -> Option<EquipmentPresetView> {
         .collect();
 
     // 口袋容器（Pockets 槽物品）内的直接子项
-    let pockets: Vec<StashItemRow> = match in_slot("Pockets") {
-        Some(container) => items
-            .iter()
-            .filter(|it| {
-                it.get("parentId").and_then(|v| v.as_str()) == Some(container.id.as_str())
-            })
-            .filter_map(row_of)
-            .collect(),
-        None => Vec::new(),
+    let (pockets, special_slots): (Vec<StashItemRow>, Vec<EquipSlotRow>) = match in_slot("Pockets") {
+        Some(container) => (
+            items
+                .iter()
+                .filter(|it| is_pocket_cell_item(it, container.id.as_str()))
+                .filter_map(row_of)
+                .collect(),
+            read_special_slots(items, container.id.as_str(), db),
+        ),
+        None => (Vec::new(), Vec::new()),
     };
     has_modded = has_modded || pockets.iter().any(|p| p.modded);
+    has_modded = has_modded
+        || special_slots
+            .iter()
+            .filter_map(|s| s.item.as_ref())
+            .any(|p| p.modded);
 
     Some(EquipmentPresetView {
         id,
         name,
         slots,
         pockets,
+        special_slots,
         has_modded,
     })
 }
@@ -243,8 +252,9 @@ fn with_profile(
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    let backup_path = backup_before_write(app, &path)?;
     f(&mut raw)?;
+    // 先在内存完成校验与修改；只有确实要写盘的请求才产生自动备份。
+    let backup_path = backup_before_write(app, &path)?;
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
     crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
@@ -279,6 +289,20 @@ fn safe_filename(name: &str) -> String {
     name.chars()
         .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
         .collect()
+}
+
+/// 为“全部导出”分配互不覆盖的文件名。Windows 文件系统不区分大小写，
+/// 所以连仅大小写不同的预设名也须避开；首个保留原名，后续追加 (1)、(2)…
+fn unique_export_filename(prefix: &str, name: &str, used: &mut Vec<String>) -> String {
+    let safe = safe_filename(name);
+    let mut candidate = format!("{}-{}.json", prefix, safe);
+    let mut n = 1;
+    while used.iter().any(|u| u.to_lowercase() == candidate.to_lowercase()) {
+        candidate = format!("{}-{}({}).json", prefix, safe, n);
+        n += 1;
+    }
+    used.push(candidate.clone());
+    candidate
 }
 
 // ———————— 写侧命令 ————————
@@ -494,12 +518,13 @@ pub fn builds_export_all(
         .and_then(|v| v.as_array())
         .ok_or("userbuilds 缺失")?;
     let mut n = 0;
+    let mut used = Vec::new();
     for b in builds {
         let Some(bid) = build_id(b) else {
             continue;
         };
         let name = build_name(b).unwrap_or(bid);
-        let path = Path::new(dir).join(format!("{}-{}.json", prefix, safe_filename(name)));
+        let path = Path::new(dir).join(unique_export_filename(prefix, name, &mut used));
         crate::atomic::write_atomic(
             &path,
             serde_json::to_string_pretty(b).map_err(|e| e.to_string())?,
@@ -569,5 +594,28 @@ mod tests {
             assert!(build_id(b).is_some(), "预设缺 id");
             assert!(build_name(b).is_some(), "预设缺名字");
         }
+    }
+
+    #[test]
+    fn export_all_avoids_sanitized_and_case_insensitive_collisions() {
+        let mut used = Vec::new();
+        let names = ["边缘/名称", "边缘:名称", "Edge", "edge", "Edge(1)"];
+        let files: Vec<String> = names
+            .iter()
+            .map(|name| unique_export_filename("武器预设", name, &mut used))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                "武器预设-边缘_名称.json",
+                "武器预设-边缘_名称(1).json",
+                "武器预设-Edge.json",
+                "武器预设-edge(1).json",
+                "武器预设-Edge(1)(1).json",
+            ]
+        );
+        let unique: std::collections::HashSet<String> =
+            files.iter().map(|name| name.to_lowercase()).collect();
+        assert_eq!(unique.len(), names.len());
     }
 }

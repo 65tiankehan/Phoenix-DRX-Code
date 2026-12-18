@@ -13,7 +13,7 @@ use crate::arsenal::{arsenal_load, ArsenalSet};
 use crate::character::database_dir;
 use crate::clothing::{clothing_load, clothing_save};
 use crate::profile::{get_current_profile_id, profiles_dir};
-use crate::quests::{save_quests, QuestsSaveData};
+use crate::quests::{save_quests_patch, QuestSaveRow};
 use crate::skills::{load_skills, save_skills, SkillsSaveData, SkillsSaveRow};
 use crate::traders::{load_traders, save_traders, TradersSaveData, TraderSaveRow};
 
@@ -24,7 +24,7 @@ use crate::traders::{load_traders, save_traders, TradersSaveData, TraderSaveRow}
 pub enum AiOp {
     /// 全部战斗与身体素质技能设为 N 级（1..=51，Progress=N*100 夹 cap；跳过 bot 技能）
     SkillsAll { level: i64 },
-    /// 全部商人忠诚等级 4 + 好感 1.0（销售额与解锁态不动）
+    /// 按各商人自身最高等级与等级段门槛全部拉满（补足销售额/好感、解锁，保留更高现值）
     TradersMax,
     /// 按任务 qid 完成任务（save_quests 全量差分，含配方联动与备份）
     QuestsComplete { qids: Vec<String> },
@@ -109,7 +109,7 @@ pub async fn assistant_context(app: AppHandle) -> Result<AssistantContext, Strin
             }
         }
 
-        let suits_data = clothing_load(app.clone()).await?;
+        let suits_data = clothing_load(app.clone(), Some(id.clone())).await?;
         let suits: Vec<String> = suits_data.suits.iter().map(|s| s.name.clone()).collect();
         let heads = suits_data.heads.iter().map(|h| h.name.clone()).collect();
         let voices = suits_data.voices.iter().map(|v| v.name.clone()).collect();
@@ -159,17 +159,8 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
         }
         AiOp::TradersMax => {
             let data = load_traders(app, &id).ok_or("商人数据读取失败")?;
-            let traders: Vec<TraderSaveRow> = data
-                .traders
-                .iter()
-                .map(|r| TraderSaveRow {
-                    id: r.id.clone(),
-                    loyalty_level: 4,
-                    sales_sum: r.sales_sum,
-                    standing: r.standing.max(1.0),
-                    unlocked: r.unlocked,
-                })
-                .collect();
+            let traders: Vec<TraderSaveRow> =
+                data.traders.iter().map(crate::traders::maxed_trader_row).collect();
             save_traders(
                 app,
                 &id,
@@ -181,8 +172,12 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
             if qids.is_empty() {
                 return Err("任务列表为空".into());
             }
-            let rows = qids.iter().map(|q| crate::quests::QuestSaveRow { qid: q.clone(), status: "Success".into() }).collect();
-            save_quests(app, &id, &QuestsSaveData { rows })?;
+            let rows: Vec<QuestSaveRow> = qids
+                .iter()
+                .map(|q| QuestSaveRow { qid: q.clone(), status: "Success".into() })
+                .collect();
+            // 只传目标子集会让 save 的“全量差分”把目标之外的任务全删掉；改成后端补丁路径。
+            save_quests_patch(app, &id, &rows)?;
             Ok(())
         }
         AiOp::MoneySet { rub, eur, usd } => {
@@ -199,19 +194,20 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
             Ok(())
         }
         AiOp::ClothingUnlockAll { head, voice } => {
-            let d = clothing_load(app.clone()).await?;
+            let d = clothing_load(app.clone(), Some(id.clone())).await?;
             let owned: Vec<String> = d.suits.iter().map(|s| s.suite_id.clone()).collect();
             clothing_save(
                 app.clone(),
                 owned,
                 head.clone().unwrap_or_else(|| d.current_head.clone()),
                 voice.clone().unwrap_or_else(|| d.current_voice.clone()),
+                Some(id.clone()),
             )
             .await?;
             Ok(())
         }
         AiOp::SetLook { head, voice } => {
-            let d = clothing_load(app.clone()).await?;
+            let d = clothing_load(app.clone(), Some(id.clone())).await?;
             if head.is_none() && voice.is_none() {
                 return Err("头型与语音都为空".into());
             }
@@ -221,6 +217,7 @@ async fn run_op(app: &AppHandle, op: &AiOp) -> Result<(), String> {
                 owned,
                 head.clone().unwrap_or_else(|| d.current_head.clone()),
                 voice.clone().unwrap_or_else(|| d.current_voice.clone()),
+                Some(id.clone()),
             )
             .await?;
             Ok(())

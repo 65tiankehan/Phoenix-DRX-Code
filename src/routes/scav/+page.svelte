@@ -1,7 +1,7 @@
 <script lang="ts">
   // 11 Scav 页：按 docs/prototypes/11-scav.html 稿图逐项落地。
   // 两子页签：Scav 装备（12 槽 + 口袋内嵌行，与 09 装备子页同构）/ Scav 口袋（增强子页：平铺表 + 单框过滤）。
-  // 数据源 characters.scav（PMC 数据不动）；保存模式即时保存（仅 RemoveItems，写入前 Rust 侧自动备份）。
+  // 数据源 characters.scav（PMC 数据不动）；保存模式即时保存（删除 / 余量上限编辑 / 特殊槽移动互换，写入前 Rust 侧自动备份）。
   // 口袋为装备特殊槽（SlotId=Pockets）：装备子页内嵌行与口袋子页展示同一份数据，删除双向联动。
   import { onMount } from 'svelte'
   import { goto } from '$app/navigation'
@@ -9,7 +9,14 @@
   import { listen } from '@tauri-apps/api/event'
   import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
-  import { phxProfile, phxScav, type PhxStashItemRow, type PhxScavOp } from '$lib/ipc'
+  import {
+    phxProfile,
+    phxScav,
+    type PhxItemLimitRow,
+    type PhxItemLimitsInput,
+    type PhxStashItemRow,
+    type PhxScavOp
+  } from '$lib/ipc'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
   import PhxTooltip from '$lib/components/PhxTooltip.svelte'
@@ -32,6 +39,12 @@
   let equipment = $state<{ slot: string; item: PhxStashItemRow | null }[]>([])
   let pockets = $state<PhxStashItemRow[]>([])
   let pocketsName = $state('')
+  /** SPT 5 口袋容器上的独立 SpecialSlot*：支持余量/上限编辑、合法移动互换、检视与单件删除，不计入普通口袋或清空装备。 */
+  let specialSlots = $state<{ slot: string; item: PhxStashItemRow | null }[]>([])
+  let spSel = $state('')
+  let limitCurrent = $state('')
+  let limitMaximum = $state('')
+  let limitError = $state('')
   let loaded = $state(false)
   /** 首次加载中：骨架屏缓冲；数据到位或确认无档案后关闭 */
   let booting = $state(true)
@@ -48,6 +61,19 @@
     const q = fName.trim().toLowerCase()
     return q ? pockets.filter((p) => p.name.toLowerCase().includes(q)) : pockets
   })
+  const spSelRow = $derived(specialSlots.find((s) => s.item?.id === spSel) ?? null)
+  const spSelItem = $derived(spSelRow?.item ?? null)
+  const limitMeta = $derived(spSelItem?.limit ?? null)
+
+  // 选中物品或保存后重读时，把可编辑数值同步为最新上限/余量。
+  $effect(() => {
+    const lim = spSelItem?.limit ?? null
+    if (lim) {
+      limitCurrent = String(lim.current)
+      limitMaximum = String(lim.maximum)
+      limitError = ''
+    }
+  })
 
   const metaText = $derived(loaded ? t('scav.meta.loaded') : t('stash.meta.none'))
 
@@ -59,9 +85,62 @@
     return hit === key ? '' : hit
   }
 
+  function specialName(slot: string): string {
+    const m = /^SpecialSlot(\d+)$/.exec(slot)
+    return m ? t('stash.special.label', { n: m[1] }) : slot
+  }
+
+  function selectSpecial(id: string | undefined): void {
+    playSound('ui')
+    spSel = id ? (spSel === id ? '' : id) : ''
+  }
+
+  /** 只接受非负有限数字（整数或小数），其余输入不发往存档。 */
+  function parseLimitInput(raw: string): number | null {
+    const s = raw.trim()
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null
+    const n = Number(s)
+    return Number.isFinite(n) ? n : null
+  }
+
+  function readLimitInputs(lim: PhxItemLimitRow): PhxItemLimitsInput | null {
+    const current = parseLimitInput(limitCurrent)
+    if (current === null) {
+      limitError = t('stash.limit.invalid')
+      playSound('alert')
+      return null
+    }
+    const maximum = lim.editableMaximum ? parseLimitInput(limitMaximum) : lim.maximum
+    if (maximum === null) {
+      limitError = t('stash.limit.invalid')
+      playSound('alert')
+      return null
+    }
+    return { current, maximum }
+  }
+
+  async function saveSelectedLimit(): Promise<void> {
+    const it = spSelItem
+    const lim = limitMeta
+    if (!it || !lim || saving) return
+    const input = readLimitInputs(lim)
+    if (!input) return
+    limitError = ''
+    playSound('ui')
+    const ok = await runOps([{ op: 'setItemLimits', id: it.id, ...input }], true)
+    if (ok) toast.success(t('stash.limit.saved'))
+    else playSound('alert')
+  }
+
+  function moveSpecial(id: string, slot: string): void {
+    if (saving) return
+    playSound('ui')
+    void runOps([{ op: 'moveInSpecialSlot', id, slot }], true)
+  }
+
   /** 即时保存：op 列表交 Rust 逐条执行；reload = 成功后重读对账 */
-  async function runOps(ops: PhxScavOp[], reload: boolean): Promise<void> {
-    if (!currentId || !ops.length) return
+  async function runOps(ops: PhxScavOp[], reload: boolean): Promise<boolean> {
+    if (!currentId || !ops.length) return false
     const id = currentId
     saving = true
     try {
@@ -69,10 +148,12 @@
       playSound('success')
       toast.success(t('scav.toast.saved'))
       if (reload) await loadAll(id)
+      return true
     } catch (e) {
       toast.error(t('stash.toast.failed'))
       if (typeof e === 'string' && e) toast.error(e)
       if (reload) await loadAll(id)
+      return false
     } finally {
       saving = false
     }
@@ -97,6 +178,8 @@
       // 装备槽与口袋同一份物品 ID 空间：两处状态同步移除（双向联动）
       equipment = equipment.map((s) => (s.item?.id === dlgId ? { ...s, item: null } : s))
       pockets = pockets.filter((p) => p.id !== dlgId)
+      specialSlots = specialSlots.map((s) => (s.item?.id === dlgId ? { ...s, item: null } : s))
+      if (spSel === dlgId) spSel = ''
       void runOps([{ op: 'removeItems', ids: [dlgId] }], true)
     } else {
       // 清空装备与 PMC 口径一致：装备槽全部物品 + 口袋清空
@@ -117,12 +200,15 @@
       equipment = []
       pockets = []
       pocketsName = ''
+      specialSlots = []
+      spSel = ''
       loaded = false
       return
     }
     equipment = data.equipment
     pockets = data.pockets
     pocketsName = data.pocketsName
+    specialSlots = data.specialSlots ?? []
     loaded = true
   }
 
@@ -137,6 +223,8 @@
       equipment = []
       pockets = []
       pocketsName = ''
+      specialSlots = []
+      spSel = ''
       booting = false
       return
     }
@@ -153,6 +241,149 @@
     }
   })
 </script>
+
+{#snippet limitFields(lim: PhxItemLimitRow)}
+  <div class="limbox">
+    <span class="limtitle">
+      {t('stash.limit.title')} · {t(`stash.limit.kind.${lim.kind}` as MessageKey)}
+    </span>
+    <label class="limfield">
+      {t('stash.limit.current')}
+      <input
+        class="limin"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        aria-label={t('stash.limit.current')}
+        value={limitCurrent}
+        oninput={(e) => {
+          limitCurrent = e.currentTarget.value
+          limitError = ''
+        }}
+      />
+    </label>
+    {#if lim.editableMaximum}
+      <label class="limfield">
+        {t('stash.limit.maximum')}
+        <input
+          class="limin"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          aria-label={t('stash.limit.maximum')}
+          value={limitMaximum}
+          oninput={(e) => {
+            limitMaximum = e.currentTarget.value
+            limitError = ''
+          }}
+        />
+      </label>
+    {:else}
+      <span class="limfield">
+        {t('stash.limit.maximum')}
+        <span class="limfixed">{lim.maximum} · {t('stash.limit.fixed')}</span>
+      </span>
+    {/if}
+    <button class="limapply" type="button" disabled={saving} onclick={() => void saveSelectedLimit()}>
+      {t('stash.limit.apply')}
+    </button>
+    {#if limitError}<span class="limerr" role="alert">{limitError}</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet specialPanel()}
+  <section class="qgroup spsec">
+    <div class="ghead">
+      <span class="gtitle">{t('stash.special.title')}</span>
+      <span class="gcount">{specialSlots.filter((s) => s.item).length} / {specialSlots.length}</span>
+    </div>
+    <div class="qcard">
+      <div class="spcards">
+        {#each specialSlots as sp (sp.slot)}
+          {@const active = !!sp.item && spSel === sp.item.id}
+          <button
+            class="spitem"
+            class:on={active}
+            class:vacant={!sp.item}
+            type="button"
+            aria-pressed={active}
+            aria-label={sp.item
+              ? `${specialName(sp.slot)} · ${sp.item.name}`
+              : `${specialName(sp.slot)} · ${t('stash.special.empty')}`}
+            onclick={() => selectSpecial(sp.item?.id)}
+          >
+            {#if sp.item}
+              <PhxItemIcon tpl={sp.item.tpl} name={sp.item.name} size="sm" square />
+              <span class="spinfo">
+                <span class="spname">{sp.item.name}{sp.item.count > 1 ? ` ×${sp.item.count}` : ''}</span>
+                <span class="spid">{specialName(sp.slot)} · {sp.item.tpl}</span>
+              </span>
+            {:else}
+              <span class="spempty-ico">—</span>
+              <span class="spinfo">
+                <span class="spname dim">{specialName(sp.slot)}</span>
+                <span class="spid">{t('stash.special.empty')}</span>
+              </span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+      {#if spSelItem}
+        {@const it = spSelItem}
+        <div class="spdetail">
+          <PhxItemIcon tpl={it.tpl} name={it.name} size="sm" square />
+          <div class="iname">{it.name}{it.count > 1 ? ` ×${it.count}` : ''}</div>
+          <span class="mmod" class:show={it.modded}><PhxIcon markup={ICON.warn} /></span>
+          <span class="iid">{it.tpl}</span>
+          {#if limitMeta}{@render limitFields(limitMeta)}{/if}
+          <span class="fspacer"></span>
+          {#if it.isWeapon}
+            <PhxTooltip label={t('stash.aria.inspect')}>
+              <button
+                class="abtn"
+                type="button"
+                aria-label={t('stash.aria.inspect')}
+                onclick={() => {
+                  playSound('pop')
+                  goto(resolve(`/inspect?id=${it.id}`))
+                }}
+              >
+                <PhxIcon markup={ICON.search} />
+              </button>
+            </PhxTooltip>
+          {/if}
+          <PhxTooltip label={t('stash.aria.del')}>
+            <button class="abtn del" type="button" aria-label={t('stash.aria.del')} disabled={saving} onclick={() => askRemove(it.id)}>
+              <PhxIcon markup={ICON.trash} />
+            </button>
+          </PhxTooltip>
+        </div>
+        {#if specialSlots.length > 1}
+          <div class="spdest">
+            <span class="splabel">{t('stash.special.detail')}</span>
+            {#each specialSlots as target (target.slot)}
+              {#if target.slot !== spSelRow?.slot}
+                <button
+                  class="spmove"
+                  type="button"
+                  disabled={saving}
+                  onclick={() => moveSpecial(it.id, target.slot)}
+                >
+                  {t('stash.special.swapTo', { slot: specialName(target.slot) })}
+                </button>
+              {/if}
+            {/each}
+          </div>
+          <div class="sphint">{t('stash.special.swapNote')}</div>
+        {:else}
+          <div class="sphint">{t('stash.special.note')}</div>
+        {/if}
+      {:else}
+        <div class="sphint">{t('stash.special.note')}</div>
+      {/if}
+    </div>
+  </section>
+{/snippet}
 
 <div class="page">
   <header class="main-head">
@@ -306,6 +537,7 @@
           </div>
           <div class="tfoot">{t('scav.foot.equip', { n: equipment.length })}</div>
         </section>
+        {#if specialSlots.length}{@render specialPanel()}{/if}
       {:else}
         <!-- 口袋变体只读展示卡（变体切换归「角色」页，Scav 侧只读） -->
         <div class="vcard">
@@ -343,6 +575,7 @@
             <div class="tfoot">{t('scav.foot.pocket', { n: visPockets.length, m: pockets.length })}</div>
           {/if}
         </section>
+        {#if specialSlots.length}{@render specialPanel()}{/if}
       {/if}
     </div>
   {:else}
@@ -356,7 +589,7 @@
   heading={dlgKind === 'one' ? t('scav.dlg.rm.title') : t('scav.dlg.equip.title')}
   text={dlgKind === 'one'
     ? t('scav.dlg.rm.text', {
-        name: [...equipment.flatMap((s) => (s.item ? [s.item] : [])), ...pockets].find(
+        name: [...equipment.flatMap((s) => (s.item ? [s.item] : [])), ...pockets, ...specialSlots.flatMap((s) => (s.item ? [s.item] : []))].find(
           (i) => i.id === dlgId
         )?.name ?? ''
       })
@@ -690,6 +923,189 @@
     font-size: 12px;
     color: var(--phx-text-3);
     padding: 7px 14px 7px 26px;
+  }
+  /* ---- 特殊槽：独立装备槽卡片，不计入普通口袋或装备槽计数 ---- */
+  .spcards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .spitem {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 0.5px solid var(--phx-sep);
+    background: var(--phx-surface-2);
+    color: var(--phx-text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .spitem:not(.vacant):hover,
+  .spitem:focus-visible {
+    border-color: var(--phx-accent-dim);
+  }
+  .spitem.on {
+    border-color: var(--phx-accent);
+    background: var(--phx-fill-quaternary);
+  }
+  .spitem.vacant {
+    background: transparent;
+    opacity: 0.72;
+  }
+  .spinfo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+  .spname {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spname.dim,
+  .spid {
+    color: var(--phx-text-3);
+  }
+  .spid {
+    font-size: 10.5px;
+    font-family: var(--phx-font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spempty-ico {
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--phx-text-3);
+    flex: none;
+  }
+  .spdetail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-top: 0.5px solid var(--phx-sep);
+    font-size: 12px;
+  }
+  .spdetail .iname {
+    flex: 0 1 auto;
+  }
+  .spdetail > .limbox {
+    flex: 1 1 360px;
+  }
+  .limbox {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 8px;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--phx-text-2);
+  }
+  .limtitle {
+    color: var(--phx-text-3);
+    white-space: nowrap;
+  }
+  .limfield {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .limin {
+    width: 68px;
+    height: 24px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border-radius: 6px;
+    border: 1px solid var(--phx-accent-dim);
+    outline: none;
+    background: var(--phx-surface);
+    color: var(--phx-text);
+    font: inherit;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .limin:focus {
+    border-color: var(--phx-accent);
+  }
+  .limfixed {
+    color: var(--phx-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .limapply {
+    height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--phx-accent);
+    color: var(--phx-on-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .limapply:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .limerr {
+    flex-basis: 100%;
+    color: var(--phx-red);
+  }
+  .spdest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px 8px;
+  }
+  .splabel {
+    font-size: 11.5px;
+    color: var(--phx-text-2);
+    margin-right: 2px;
+  }
+  .spmove {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 0.5px solid var(--phx-sep);
+    background: var(--phx-surface);
+    color: var(--phx-text);
+    font-family: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .spmove:not(:disabled):hover,
+  .spmove:focus-visible {
+    border-color: var(--phx-accent);
+    color: var(--phx-accent);
+  }
+  .spmove:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .sphint {
+    padding: 0 14px 10px;
+    font-size: 11.5px;
+    color: var(--phx-text-3);
+    line-height: 1.45;
+  }
+  .spcards + .sphint {
+    padding-top: 0;
   }
 
   /* ---- 口袋变体卡（口袋子页顶部） ---- */

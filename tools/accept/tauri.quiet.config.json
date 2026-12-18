@@ -1,0 +1,24 @@
+{
+  "identifier": "com.phoenix.drx.quietaccept",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Phoenix-DRX Quiet Acceptance",
+        "width": 1100,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 640,
+        "center": true,
+        "decorations": false,
+        "shadow": false,
+        "transparent": true,
+        "alwaysOnTop": false,
+        "resizable": true,
+        "visible": false,
+        "focus": false,
+        "skipTaskbar": true
+      }
+    ]
+  }
+}

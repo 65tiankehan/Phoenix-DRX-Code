@@ -24,13 +24,20 @@
     type PhxAiConfigView,
     type PhxIssueHandling,
     type PhxProfileMeta,
-    type PhxServerRow
+    type PhxServerRow,
+    type PhxSettings
   } from '$lib/ipc'
   import { toast } from '$lib/toast.svelte'
   import PhxSwitch from '$lib/components/PhxSwitch.svelte'
   import PhxDropdown from '$lib/components/PhxDropdown.svelte'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
   import { setIconsEnabled } from '$lib/icons.svelte'
+  import {
+    cloneSettings,
+    createSettingsSaveController,
+    keyHintFromKey,
+    normalizeIssueHandling
+  } from '$lib/settingsModel'
 
   let booting = $state(true)
   let loaded = $state(false)
@@ -54,39 +61,9 @@
   let festiveAvatars = $state(false)
   let issueHandling = $state<PhxIssueHandling>('ask')
   // 物品图标开关：即时生效，关掉后页面里的图位立刻回落成首字色块
-  $effect(() => setIconsEnabled(itemIcons))
-
-  // armed 门：onMount 回填触发的 $effect 静默跑过，用户交互后才真正保存+提示。
-  // armed 刻意不用 $state —— 回填后置 true 不应反过来再触发本 effect。
-  let armed = false
   $effect(() => {
-    const c = checkUpdates
-    const a = autoAddMasterings
-    const s = autoAddScavSkills
-    const sp = showSponsor
-    const ic = itemIcons
-    const fa = festiveAvatars
-    const h = issueHandling
-    const aiCfg = ai
-    if (!armed || !aiCfg) return
-    void phxSettings
-      .set({
-        checkUpdates: c,
-        autoAddMasterings: a,
-        autoAddScavSkills: s,
-        showSponsor: sp,
-        itemIcons: ic,
-        festiveAvatars: fa,
-        issueHandling: h,
-        ai: {
-          enabled: aiCfg.enabled,
-          provider: aiCfg.provider,
-          baseUrl: aiCfg.baseUrl,
-          model: aiCfg.model,
-          pageEntries: aiCfg.pageEntries
-        }
-      })
-      .then(() => toast.success(t('settings.toast.saved')))
+    if (!loaded) return
+    setIconsEnabled(itemIcons)
   })
 
   // —— 服务器与账号（01 屏职责去重：此处只读展示 + 跳转）——
@@ -107,35 +84,36 @@
       navIntent.checkup = false
       void tick().then(() => openCheckup())
     }
-    try {
-      const [settings, server, pid, metas, aiCfg] = await Promise.all([
-        phxSettings.get(),
-        phxServer.current(),
-        phxProfile.current(),
-        phxProfile.list(),
-        phxAi.getConfig().catch(() => null)
-      ])
-      checkUpdates = settings.checkUpdates
-      autoAddMasterings = settings.autoAddMasterings
-      autoAddScavSkills = settings.autoAddScavSkills
-      showSponsor = settings.showSponsor
-      itemIcons = settings.itemIcons
-      festiveAvatars = settings.festiveAvatars
-      issueHandling = settings.issueHandling
-      if (aiCfg) ai = aiCfg
-      // 兜底：AI 视图加载失败也不能卡死整页保存链（settings.ai 自带同值字段）
-      else ai = { ...settings.ai, hasKey: false, keyHint: null }
-      serverRow = server
-      profileId = pid
-      profileMetas = metas
-    } finally {
-      await tick() // 先让回填触发的保存 effect 以未武装状态跑完
-      armed = true
-      loaded = true
-      booting = false
-      // mod 物品扫描是只读、可能扫大库，放后台跑，失败就静默留 null（按钮置灰）
-      loadModClean()
+    const [settingsRes, serverRes, pidRes, metasRes, aiRes] = await Promise.allSettled([
+      phxSettings.get(),
+      phxServer.current(),
+      phxProfile.current(),
+      phxProfile.list(),
+      phxAi.getConfig()
+    ])
+    // 设置本体读取失败时绝不能拿默认值武装可编辑页面，否则下一次改动会覆盖磁盘真实配置。
+    if (settingsRes.status === 'rejected') {
+      toast.error(String(settingsRes.reason))
+      return
     }
+    const settings = settingsRes.value
+    const aiCfg = aiRes.status === 'fulfilled' ? aiRes.value : null
+    // 可持久化字段只以 settings.json 为基线；凭据视图单独合并，避免两个异步结果互相覆盖。
+    ai = {
+      ...cloneSettings(settings).ai,
+      hasKey: aiCfg?.hasKey ?? false,
+      keyHint: aiCfg?.keyHint ?? null
+    }
+    applyPersistedSettings(settings)
+    if (serverRes.status === 'fulfilled') serverRow = serverRes.value
+    if (pidRes.status === 'fulfilled') profileId = pidRes.value
+    if (metasRes.status === 'fulfilled') profileMetas = metasRes.value
+    await tick()
+    saveController.reset(settings)
+    loaded = true
+    booting = false
+    // mod 物品扫描是只读、可能扫大库，放后台跑，失败就静默留 null（按钮置灰）
+    loadModClean()
   })
 
   // 语言下拉：由语种注册表生成，标签用各语种本族名，不随界面语言翻译
@@ -176,9 +154,67 @@
   let aiKeyEditing = $state(false)
   let aiKeyInput = $state('')
   let aiSavingKey = $state(false)
+  let aiClearingKey = $state(false)
   let aiTesting = $state(false)
   let aiTest = $state<{ ok: boolean; msg: string } | null>(null)
   let ollama = $state<{ ok: boolean; models: string[] } | null>(null)
+  let savingEnabled = $state(true)
+
+  function persistedSettings(): PhxSettings | null {
+    const cfg = ai
+    if (!cfg) return null
+    // 只读会落盘的字段；hasKey/keyHint 只属于凭据视图，变化时不应触发 settings.json 保存。
+    return {
+      checkUpdates,
+      autoAddMasterings,
+      autoAddScavSkills,
+      showSponsor,
+      itemIcons,
+      festiveAvatars,
+      issueHandling: normalizeIssueHandling(issueHandling),
+      ai: {
+        enabled: cfg.enabled,
+        provider: cfg.provider,
+        baseUrl: cfg.baseUrl,
+        model: cfg.model,
+        pageEntries: cfg.pageEntries
+      }
+    }
+  }
+
+  function applyPersistedSettings(settings: PhxSettings): void {
+    const next = cloneSettings(settings)
+    checkUpdates = next.checkUpdates
+    autoAddMasterings = next.autoAddMasterings
+    autoAddScavSkills = next.autoAddScavSkills
+    showSponsor = next.showSponsor
+    itemIcons = next.itemIcons
+    festiveAvatars = next.festiveAvatars
+    issueHandling = next.issueHandling
+    if (ai) {
+      // 失败回滚只撤销可持久化草稿，保留刚更新的密钥提示状态。
+      ai.enabled = next.ai.enabled
+      ai.provider = next.ai.provider
+      ai.baseUrl = next.ai.baseUrl
+      ai.model = next.ai.model
+      ai.pageEntries = next.ai.pageEntries
+    } else {
+      ai = { ...next.ai, hasKey: false, keyHint: null }
+    }
+  }
+
+  const saveController = createSettingsSaveController({
+    save: (settings) => phxSettings.set(settings),
+    apply: applyPersistedSettings,
+    onSaved: () => toast.success(t('settings.toast.saved')),
+    onError: (error) => toast.error(String(error))
+  })
+
+  $effect(() => {
+    if (!loaded || !savingEnabled) return
+    const draft = persistedSettings()
+    if (draft) saveController.requestSave(draft)
+  })
 
   const aiProviderOptions = $derived([
     { value: 'deepseek', label: 'DeepSeek' },
@@ -195,6 +231,7 @@
   }
   function onAiProviderChange(v: string): void {
     if (!ai) return
+    if (ai.provider === v) return
     ai.provider = v
     const preset = AI_PRESETS[v]
     if (preset) {
@@ -214,13 +251,17 @@
   })
 
   async function aiSaveKey(): Promise<void> {
-    if (!aiKeyInput.trim()) return
+    if (!aiKeyInput.trim() || aiSavingKey || aiClearingKey) return
     aiSavingKey = true
     try {
-      await phxAi.setKey(aiKeyInput.trim())
+      const key = aiKeyInput.trim()
+      await phxAi.setKey(key)
       aiKeyInput = ''
       aiKeyEditing = false
-      ai = await phxAi.getConfig()
+      if (ai) {
+        ai.hasKey = true
+        ai.keyHint = keyHintFromKey(key)
+      }
       toast.success(t('settings.ai.key.saved'))
     } catch (e) {
       toast.error(String(e))
@@ -229,17 +270,27 @@
     }
   }
   async function aiClearKeyFn(): Promise<void> {
+    if (aiClearingKey || aiSavingKey) return
+    aiClearingKey = true
     try {
       await phxAi.clearKey()
-      ai = await phxAi.getConfig()
+      if (ai) {
+        ai.hasKey = false
+        ai.keyHint = null
+      }
     } catch (e) {
       toast.error(String(e))
+    } finally {
+      aiClearingKey = false
     }
   }
   async function aiTestRun(): Promise<void> {
+    if (aiTesting) return
     aiTesting = true
     aiTest = null
     try {
+      const saved = await saveController.flush(persistedSettings())
+      if (!saved) return
       aiTest = { ok: true, msg: await phxAi.testConnection() }
     } catch (e) {
       aiTest = { ok: false, msg: String(e) }
@@ -277,15 +328,31 @@
   })
 
   function openDataDir(): void {
-    void phxSettings.openDataDir().then(() => toast.success(t('settings.toast.opened')))
+    void phxSettings
+      .openDataDir()
+      .then(() => toast.success(t('settings.toast.opened')))
+      .catch((e: unknown) => toast.error(String(e)))
   }
 
-  function doReset(): void {
-    void phxSettings
-      .reset()
-      .then(() => toast.success(t('settings.toast.restarting')))
-      .then(() => phxSettings.restart())
-      .catch(() => toast.error(t('settings.toast.resetFailed')))
+  async function doReset(): Promise<void> {
+    if (!savingEnabled) return
+    savingEnabled = false
+    let resetDone = false
+    try {
+      await saveController.whenIdle()
+      await phxSettings.reset()
+      resetDone = true
+      toast.success(t('settings.toast.restarting'))
+      await phxSettings.restart()
+    } catch (e) {
+      if (resetDone) {
+        // 文件已删除；重启失败也不能重新开放保存，否则当前草稿会立刻把旧设置写回来。
+        toast.error(String(e))
+      } else {
+        savingEnabled = true
+        toast.error(t('settings.toast.resetFailed'))
+      }
+    }
   }
 
   // —— 清理 mod 物品（存档引用了数据库里已不存在的 id）——
@@ -571,20 +638,20 @@
                         bind:value={aiKeyInput}
                         placeholder={t('settings.ai.key.placeholder')}
                       />
-                      <button class="mbtn" type="button" disabled={aiSavingKey} onclick={aiSaveKey}>
+                      <button class="mbtn" type="button" disabled={aiSavingKey || aiClearingKey} onclick={aiSaveKey}>
                         {t('settings.ai.key.save')}
                       </button>
-                      <button class="mbtn ghost" type="button" onclick={() => { aiKeyEditing = false; aiKeyInput = '' }}>
+                      <button class="mbtn ghost" type="button" disabled={aiSavingKey} onclick={() => { aiKeyEditing = false; aiKeyInput = '' }}>
                         {t('settings.ai.key.cancel')}
                       </button>
                     </div>
                   {:else if ai.hasKey}
                     <div class="ai-inline">
                       <span class="tinput tinput-ro">•••••••• {ai.keyHint ?? ''}</span>
-                      <button class="mbtn ghost" type="button" onclick={() => (aiKeyEditing = true)}>
+                      <button class="mbtn ghost" type="button" disabled={aiClearingKey} onclick={() => (aiKeyEditing = true)}>
                         {t('settings.ai.key.change')}
                       </button>
-                      <button class="mbtn ghost" type="button" onclick={aiClearKeyFn}>
+                      <button class="mbtn ghost" type="button" disabled={aiClearingKey || aiSavingKey} onclick={aiClearKeyFn}>
                         {t('settings.ai.key.clear')}
                       </button>
                     </div>

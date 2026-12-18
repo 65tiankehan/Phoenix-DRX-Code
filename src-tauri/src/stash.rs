@@ -161,6 +161,30 @@ pub struct StashItemRow {
     /// 口袋物品专用的格名（pocket1..pocket4）；其他行不序列化
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot_id: Option<String>,
+    /// 可由存档实例表示的余量（耐久、医疗、正资源载体）；上限是否可改由组件语义决定。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<ItemLimitRow>,
+}
+
+/// 一件物品的“余量 / 上限”视图。`durability` 的实例上限可改；
+/// `medical` / `resource` 只改实例当前值，上限始终取模板原值。
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemLimitRow {
+    pub kind: String,
+    pub current: f64,
+    pub maximum: f64,
+    pub editable_maximum: bool,
+}
+
+/// 生成新物品与修改已有物品共用的一份输入；缺省字段由物品族规则补全。
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemLimitsInput {
+    #[serde(default)]
+    pub current: Option<f64>,
+    #[serde(default)]
+    pub maximum: Option<f64>,
 }
 
 /// 装备槽行（item 为 None 即空槽）
@@ -193,12 +217,19 @@ pub struct AddItemRow {
     /// 模板占格（1×1 才放得进口袋）
     pub w: i64,
     pub h: i64,
+    /// 该模板生成时可设置的余量规则；None 表示不适用。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<ItemLimitRow>,
 }
 
 /// 仓库页全量数据（仅 PMC）
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StashData {
+    /// 仓库根物品 id（顶层物品的 parentId）；跨父级转移显式携带。
+    pub stash_id: String,
+    /// PMC 口袋容器物品 id（无口袋时为空串）；普通格与特殊槽均挂在它下面。
+    pub pockets_id: String,
     pub rubles: i64,
     pub dollars: i64,
     pub euros: i64,
@@ -210,6 +241,8 @@ pub struct StashData {
     pub items: Vec<StashItemRow>,
     pub equipment: Vec<EquipSlotRow>,
     pub pockets: Vec<StashItemRow>,
+    /// SPT 5 特殊槽（SpecialSlot*）：装备槽语义，不属于口袋网格。
+    pub special_slots: Vec<EquipSlotRow>,
     pub categories: Vec<AddCategoryRow>,
     pub addable: Vec<AddItemRow>,
 }
@@ -237,6 +270,17 @@ pub enum StashOp {
         /// 想加空壳（摆展示、挂交易）时前端传 false。
         #[serde(default)]
         fill_ammo: Option<bool>,
+        /// 新实例的余量 / 上限；旧调用方省略时按模板满值生成。
+        #[serde(default)]
+        limits: Option<ItemLimitsInput>,
+    },
+    /// 修改已有物品实例的余量；仅 Repairable 的实例上限可一起改。
+    SetItemLimits {
+        id: String,
+        #[serde(default)]
+        current: Option<f64>,
+        #[serde(default)]
+        maximum: Option<f64>,
     },
     /// 把全局武器预设整树复制进仓库（根走放置引擎定位，零件挂根下原 slotId，
     /// 全部物品 id 重映射避免与档案冲突；图鉴「加入仓库」）
@@ -266,12 +310,42 @@ pub enum StashOp {
     PocketTakeOut {
         id: String,
     },
+    /// 特殊槽换位（仅 SPT 5 口袋模板声明的 `SpecialSlot*`）：
+    /// 只改 `slotId`，目标槽有物品时按两边各自的模板过滤器校验后互换。
+    MoveInSpecialSlot {
+        id: String,
+        slot: String,
+    },
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StashSaveData {
     pub ops: Vec<StashOp>,
+}
+
+/// 跨父级转移的目标：网格落点（x/y/rot，容器还须 slotId）或单个槽位（只须 slotId）。
+/// 缺字段由 [`transfer_stash_item`] 明确拒绝，不把缺省值猜成坐标零。
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StashTransferDestination {
+    #[serde(default)]
+    pub slot_id: Option<String>,
+    #[serde(default)]
+    pub x: Option<i64>,
+    #[serde(default)]
+    pub y: Option<i64>,
+    #[serde(default)]
+    pub rot: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StashTransferRequest {
+    pub item_id: String,
+    pub from_parent_id: String,
+    pub to_parent_id: String,
+    pub destination: StashTransferDestination,
 }
 
 // ———————— 读侧 helpers ————————
@@ -286,6 +360,9 @@ pub(crate) struct ItemsDb {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ItemProps {
+    /// 模板父级（`_parent`）。特殊槽过滤器常写父级 Node（如 Recorder Node），
+    /// 资格判断必须沿这条链向上找，不能只比较物品自身 tpl。
+    parent: Option<String>,
     width: i64,
     height: i64,
     pub(crate) stack_max: i64,
@@ -304,14 +381,337 @@ pub(crate) struct ItemProps {
     /// （2026-12-03 反馈）。
     plate_slots: Vec<(String, String)>,
     /// `_props.MaxDurability`：写子件 `upd.Repairable` 用；0 表示这件不带耐久
-    /// （全部 134 个带板模板的根件都是 0，耐久挂在插板 / 内衬自己身上）
+    /// （全部 134 个带板模板的根件都是 0，耐久挂在插板 / 衬里自己身上）
     max_durability: f64,
+    /// SPT 5 `GenerateUpdForItem` 的两个余量模板上限，只有正值才有余量语义。
+    max_hp_resource: f64,
+    /// `_props.Resource` 与 `MaxResource` 同时为正，才是可用的滤芯 / 燃料类资源。
+    resource: f64,
+    max_resource: f64,
+    /// `_props.IsUnremovable` / `IsUndiscardable`：任务/剧情绑定件。
+    /// 仍允许用户明确删除单个物品，但不会在槽位之间搬动它。
+    unremovable: bool,
+    undiscardable: bool,
+    /// `_props.IsSpecialSlotOnly`：只能留在特殊槽的物品，不能被转移进普通格。
+    special_only: bool,
+    /// `_props.Slots[]` 中名字以 `SpecialSlot` 开头的槽与各自过滤器。
+    /// 只来自模板数据，不从前端/存档的任意 slotId 推断规则。
+    special_slots: Vec<SpecialSlotRule>,
+}
+
+/// 特殊槽的一条过滤器规则：Filter 白名单 + ExcludedFilter 黑名单（均可写父级 tpl）。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SlotFilterRule {
+    include: Vec<String>,
+    exclude: Vec<String>,
+}
+
+/// SPT 5 口袋模板声明的特殊槽（位于 Pockets 物品的根下，与 pocketN 网格格并存）。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SpecialSlotRule {
+    name: String,
+    filters: Vec<SlotFilterRule>,
 }
 
 impl ItemProps {
     /// 模板基础格径（宽 × 高，未旋转）；整理引擎按它算占位
     pub(crate) fn size(&self) -> (i64, i64) {
         (self.width.max(1), self.height.max(1))
+    }
+
+    fn limit_rule(&self) -> Option<(LimitKind, f64)> {
+        if self.max_durability.is_finite() && self.max_durability > 0.0 {
+            Some((LimitKind::Durability, self.max_durability))
+        } else if self.max_hp_resource.is_finite() && self.max_hp_resource > 0.0 {
+            Some((LimitKind::Medical, self.max_hp_resource))
+        } else if self.resource.is_finite()
+            && self.resource > 0.0
+            && self.max_resource.is_finite()
+            && self.max_resource > 0.0
+        {
+            Some((LimitKind::Resource, self.max_resource))
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LimitKind {
+    Durability,
+    Medical,
+    Resource,
+}
+
+impl LimitKind {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Durability => "durability",
+            Self::Medical => "medical",
+            Self::Resource => "resource",
+        }
+    }
+}
+
+fn limit_number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|n| n.is_finite())
+}
+
+fn checked_limit(n: f64) -> Result<f64, String> {
+    if n.is_finite() {
+        Ok(n)
+    } else {
+        Err("物品余量必须是有限数字".into())
+    }
+}
+
+/// 整数值保留整数形态，真正的小数（包括游戏原生的小数医疗余量）原样保留。
+fn limit_json(n: f64) -> Value {
+    if n.fract() == 0.0 && n >= i64::MIN as f64 && n <= i64::MAX as f64 {
+        json!(n as i64)
+    } else {
+        json!(n)
+    }
+}
+
+/// 读侧与写入资格共用一份模板规则：先看模板能力，再看实例组件。
+fn item_limit_row(props: &ItemProps, it: Option<&Value>) -> Option<ItemLimitRow> {
+    let (kind, baseline) = props.limit_rule()?;
+    // 新生成物品尚无实例：同一模板规则给出满值草稿；已有实例则读它自己的组件。
+    let (current, maximum, editable_maximum) = match (it, kind) {
+        (Some(it), LimitKind::Durability) => {
+            let rep = it.pointer("/upd/Repairable")?;
+            (
+                limit_number(rep.get("Durability")?)?,
+                limit_number(rep.get("MaxDurability")?)?,
+                true,
+            )
+        }
+        (Some(it), LimitKind::Medical) => (
+            limit_number(it.pointer("/upd/MedKit/HpResource")?)?,
+            baseline,
+            false,
+        ),
+        (Some(it), LimitKind::Resource) => (
+            limit_number(it.pointer("/upd/Resource/Value")?)?,
+            baseline,
+            false,
+        ),
+        (None, kind) => (baseline, baseline, kind == LimitKind::Durability),
+    };
+    Some(ItemLimitRow {
+        kind: kind.code().into(),
+        current,
+        maximum,
+        editable_maximum,
+    })
+}
+
+/// 校验一份输入并生成新实例的组件。默认值就是满耐久 / 满余量；
+/// 模板上限是只读基线，实例耐久上限只能在 (0, 模板上限] 内调整。
+fn generated_limit_component(
+    props: &ItemProps,
+    input: Option<ItemLimitsInput>,
+) -> Result<Option<(&'static str, Value)>, String> {
+    let Some((kind, baseline)) = props.limit_rule() else {
+        if input.is_some_and(|i| i.current.is_some() || i.maximum.is_some()) {
+            return Err("该物品没有可设置的余量或上限".into());
+        }
+        return Ok(None);
+    };
+    let req = input.unwrap_or_default();
+    if let Some(given) = req.maximum {
+        let given = checked_limit(given)?;
+        if kind != LimitKind::Durability && (given - baseline).abs() > 1e-9 {
+            return Err("该物品的上限由模板固定，不能改高或改低".into());
+        }
+    }
+    let maximum = match kind {
+        LimitKind::Durability => match req.maximum {
+            Some(given) => checked_limit(given)?,
+            None => baseline,
+        },
+        LimitKind::Medical | LimitKind::Resource => baseline,
+    };
+    if kind == LimitKind::Durability && !(maximum > 0.0 && maximum <= baseline) {
+        return Err(format!("耐久上限需大于 0 且不超过模板上限 {}", limit_text(baseline)));
+    }
+    let current = match req.current {
+        Some(given) => checked_limit(given)?,
+        None => maximum,
+    };
+    let valid = match kind {
+        LimitKind::Durability => current >= 0.0 && current <= maximum,
+        LimitKind::Medical => current > 0.0 && current <= baseline,
+        LimitKind::Resource => current >= 0.0 && current <= baseline,
+    };
+    if !valid {
+        let range = match kind {
+            LimitKind::Durability => format!("0..={}", limit_text(maximum)),
+            LimitKind::Medical => format!("大于 0 且不超过 {}", limit_text(baseline)),
+            LimitKind::Resource => format!("0..={}", limit_text(baseline)),
+        };
+        return Err(format!("当前余量超出可用范围（{}）", range));
+    }
+    Ok(Some(match kind {
+        LimitKind::Durability => (
+            "Repairable",
+            json!({ "Durability": limit_json(current), "MaxDurability": limit_json(maximum) }),
+        ),
+        LimitKind::Medical => (
+            "MedKit",
+            json!({ "HpResource": limit_json(current) }),
+        ),
+        LimitKind::Resource => (
+            "Resource",
+            json!({ "Value": limit_json(current) }),
+        ),
+    }))
+}
+
+fn limit_text(n: f64) -> String {
+    if n.fract() == 0.0 {
+        format!("{}", n as i64)
+    } else {
+        format!("{}", n)
+    }
+}
+
+/// 已有实例编辑（PMC 入口）：只用同一份模板资格与范围规则，缺组件不偷偷造组件。
+fn set_item_limits(
+    raw: &mut Value,
+    id: &str,
+    input: &ItemLimitsInput,
+    db: &ItemsDb,
+) -> Result<(), String> {
+    set_item_limits_at(raw, "/characters/pmc/Inventory/items", id, input, db)
+}
+
+/// 已有实例编辑：由调用方明确指定角色库存路径（PMC 或 Scav），不跨角色猜物品。
+pub(crate) fn set_item_limits_at(
+    raw: &mut Value,
+    items_ptr: &str,
+    id: &str,
+    input: &ItemLimitsInput,
+    db: &ItemsDb,
+) -> Result<(), String> {
+    if input.current.is_none() && input.maximum.is_none() {
+        return Err("没有提供要修改的余量或上限".into());
+    }
+    let items = raw
+        .pointer_mut(items_ptr)
+        .and_then(Value::as_array_mut)
+        .ok_or("Inventory.items 缺失")?;
+    let mut found = None;
+    for (i, it) in items.iter().enumerate() {
+        if it.get("_id").and_then(Value::as_str) == Some(id) {
+            if found.is_some() {
+                return Err("该物品编号在存档中重复，已停止修改以免改错".into());
+            }
+            found = Some(i);
+        }
+    }
+    let index = found.ok_or("要修改的物品不在当前角色库存中")?;
+    let tpl = items[index]
+        .get("_tpl")
+        .and_then(Value::as_str)
+        .ok_or("物品缺少模板编号")?
+        .to_string();
+    let props = db.entries.get(&tpl).ok_or("该物品不在当前服务器物品库中")?;
+    let (kind, baseline) = props.limit_rule().ok_or("该物品没有可编辑的余量或上限")?;
+    let it = items.get_mut(index).ok_or("物品不存在")?;
+    match kind {
+        LimitKind::Durability => {
+            let rep = it
+                .pointer_mut("/upd/Repairable")
+                .and_then(Value::as_object_mut)
+                .ok_or("该物品没有可编辑的耐久组件")?;
+            let old_current = rep
+                .get("Durability")
+                .and_then(limit_number)
+                .ok_or("耐久当前值缺失或不是数字")?;
+            let old_maximum = rep
+                .get("MaxDurability")
+                .and_then(limit_number)
+                .ok_or("耐久上限缺失或不是数字")?;
+            let maximum = match input.maximum {
+                Some(v) => checked_limit(v)?,
+                None => old_maximum,
+            };
+            let current = match input.current {
+                Some(v) => checked_limit(v)?,
+                None => old_current,
+            };
+            if !(maximum > 0.0 && maximum <= baseline) {
+                return Err(format!(
+                    "耐久上限需大于 0 且不超过模板上限 {}",
+                    limit_text(baseline)
+                ));
+            }
+            if current < 0.0 || current > maximum {
+                return Err(format!(
+                    "当前耐久需在 0 到上限 {} 之间",
+                    limit_text(maximum)
+                ));
+            }
+            rep.insert("Durability".into(), limit_json(current));
+            rep.insert("MaxDurability".into(), limit_json(maximum));
+            Ok(())
+        }
+        LimitKind::Medical => {
+            if let Some(given) = input.maximum {
+                let given = checked_limit(given)?;
+                if (given - baseline).abs() > 1e-9 {
+                    return Err("医疗用品的上限由模板固定，不能在单件上修改".into());
+                }
+            }
+            let Some(current) = input.current else {
+                return Ok(());
+            };
+            let current = checked_limit(current)?;
+            if !(current > 0.0 && current <= baseline) {
+                return Err(format!(
+                    "医疗余量需大于 0 且不超过模板上限 {}",
+                    limit_text(baseline)
+                ));
+            }
+            let med = it
+                .pointer_mut("/upd/MedKit")
+                .and_then(Value::as_object_mut)
+                .ok_or("该医疗用品没有可编辑的余量组件")?;
+            if med.get("HpResource").and_then(limit_number).is_none() {
+                return Err("医疗余量缺失或不是数字".into());
+            }
+            med.insert("HpResource".into(), limit_json(current));
+            Ok(())
+        }
+        LimitKind::Resource => {
+            if let Some(given) = input.maximum {
+                let given = checked_limit(given)?;
+                if (given - baseline).abs() > 1e-9 {
+                    return Err("该资源物品的上限由模板固定，不能在单件上修改".into());
+                }
+            }
+            let Some(current) = input.current else {
+                return Ok(());
+            };
+            let current = checked_limit(current)?;
+            if !(0.0..=baseline).contains(&current) {
+                return Err(format!(
+                    "资源余量需在 0 到模板上限 {} 之间",
+                    limit_text(baseline)
+                ));
+            }
+            let res = it
+                .pointer_mut("/upd/Resource")
+                .and_then(Value::as_object_mut)
+                .ok_or("该资源物品没有可编辑的余量组件")?;
+            if res.get("Value").and_then(limit_number).is_none() {
+                return Err("资源余量缺失或不是数字".into());
+            }
+            res.insert("Value".into(), limit_json(current));
+            Ok(())
+        }
     }
 }
 
@@ -342,6 +742,11 @@ impl ItemsDb {
                     entries.insert(
                         tpl.clone(),
                         ItemProps {
+                            parent: it
+                                .get("_parent")
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string),
                             width: p.and_then(|x| x.get("Width")).and_then(|v| v.as_f64()).unwrap_or(1.0) as i64,
                             height: p.and_then(|x| x.get("Height")).and_then(|v| v.as_f64()).unwrap_or(1.0) as i64,
                             stack_max: p
@@ -384,6 +789,33 @@ impl ItemsDb {
                                 .and_then(|x| x.get("MaxDurability"))
                                 .and_then(|v| v.as_f64())
                                 .unwrap_or(0.0),
+                            max_hp_resource: p
+                                .and_then(|x| x.get("MaxHpResource"))
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0),
+                            resource: p
+                                .and_then(|x| x.get("Resource"))
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0),
+                            max_resource: p
+                                .and_then(|x| x.get("MaxResource"))
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0),
+                            unremovable: p
+                                .and_then(|x| x.get("IsUnremovable"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            undiscardable: p
+                                .and_then(|x| x.get("IsUndiscardable"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            special_only: p
+                                .and_then(|x| x.get("IsSpecialSlotOnly"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            special_slots: parse_special_slots(
+                                p.and_then(|x| x.get("Slots")).and_then(|v| v.as_array()),
+                            ),
                         },
                     );
                 }
@@ -455,6 +887,103 @@ fn parse_plate_slots(slots: Option<&Vec<Value>>) -> Vec<(String, String)> {
             Some((name.to_string(), plate.to_string()))
         })
         .collect()
+}
+
+/// `_props.Slots[]` 中只取 SPT 5 的 `SpecialSlot*`，原样保留其全部过滤器。
+/// 不做「允许哪些物品」的硬编码：合法集合完全来自当前服务器模板数据。
+fn parse_special_slots(slots: Option<&Vec<Value>>) -> Vec<SpecialSlotRule> {
+    let Some(list) = slots else {
+        return Vec::new();
+    };
+    let strings = |f: &Value, key: &str| -> Vec<String> {
+        f.get(key)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    list.iter()
+        .filter_map(|s| {
+            let name = s.get("_name").and_then(Value::as_str)?;
+            if !name.starts_with("SpecialSlot") {
+                return None;
+            }
+            let filters = s
+                .pointer("/_props/filters")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .map(|f| SlotFilterRule {
+                            include: strings(f, "Filter"),
+                            exclude: strings(f, "ExcludedFilter"),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(SpecialSlotRule {
+                name: name.to_string(),
+                filters,
+            })
+        })
+        .collect()
+}
+
+/// SPT `ItemFilter.IsValidItem` 的模板侧语义：白名单里可以写具体 tpl 或父级 Node，
+/// 父级链从物品自身一路向 `_parent` 走；命中白名单且未命中黑名单才放行。
+fn tpl_matches_filter(db: &ItemsDb, tpl: &str, wanted: &str) -> bool {
+    let mut current = Some(tpl);
+    let mut seen = std::collections::HashSet::new();
+    while let Some(cur) = current {
+        if cur == wanted {
+            return true;
+        }
+        if !seen.insert(cur) {
+            return false;
+        }
+        current = db.entries.get(cur).and_then(|p| p.parent.as_deref());
+    }
+    false
+}
+
+impl SlotFilterRule {
+    fn allows(&self, db: &ItemsDb, tpl: &str) -> bool {
+        self.include.iter().any(|f| tpl_matches_filter(db, tpl, f))
+            && !self.exclude.iter().any(|f| tpl_matches_filter(db, tpl, f))
+    }
+}
+
+impl ItemsDb {
+    /// 某容器模板是否声明了该特殊槽。
+    pub(crate) fn declares_special_slot(&self, container_tpl: &str, slot: &str) -> bool {
+        self.entries
+            .get(container_tpl)
+            .map(|p| p.special_slots.iter().any(|s| s.name == slot))
+            .unwrap_or(false)
+    }
+
+    /// 物品能否放进该容器的该特殊槽。未知模板 / 未声明槽一律拒绝（fail closed）。
+    pub(crate) fn special_slot_allows(&self, container_tpl: &str, slot: &str, item_tpl: &str) -> bool {
+        let Some(rule) = self
+            .entries
+            .get(container_tpl)
+            .and_then(|p| p.special_slots.iter().find(|s| s.name == slot))
+        else {
+            return false;
+        };
+        // 原版空过滤器等价于不接受任何物品；多条过滤器是 OR。
+        rule.filters.iter().any(|f| f.allows(self, item_tpl))
+    }
+
+    fn special_slot_protected(&self, item_tpl: &str) -> bool {
+        self.entries
+            .get(item_tpl)
+            .map(|p| p.unremovable || p.undiscardable)
+            .unwrap_or(false)
+    }
 }
 
 /// 子件 `upd`：只有本身带耐久的东西才写 `Repairable`。
@@ -596,6 +1125,7 @@ pub(crate) fn item_row(id: &str, tpl: &str, it: Option<&Value>, db: &ItemsDb) ->
         y: coord("y"),
         rot,
         slot_id: None,
+        limit: props.and_then(|p| item_limit_row(p, it)),
     }
 }
 
@@ -618,6 +1148,88 @@ pub(crate) fn locales_table(app: &AppHandle, lang: &str) -> Option<Value> {
     })
     .ok()?;
     serde_json::from_str::<Value>(&txt).ok()
+}
+
+/// SPT 5 的口袋容器还装了 `SpecialSlot*` 等特殊装备；它们没有固定口袋格，
+/// 不参与口袋占用计数、删除或清空。只收 `pocket1..pocketN` 这类真实格位子项。
+pub(crate) fn is_pocket_cell_item(it: &Value, pockets_id: &str) -> bool {
+    it.get("parentId").and_then(Value::as_str) == Some(pockets_id)
+        && it
+            .get("slotId")
+            .and_then(Value::as_str)
+            .is_some_and(is_pocket_cell_slot)
+}
+
+/// 普通口袋格名（pocket1..pocketN）——不是任意以 pocket 开头的字符串。
+pub(crate) fn is_pocket_cell_slot(slot: &str) -> bool {
+    slot.strip_prefix("pocket")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// 口袋容器是否「容器本身」确实挂着某 `SpecialSlot*`（模板声明过，或存档里已有遗留件）。
+/// 写入时用它挡住宿主模板未知的槽名，避免创造出游戏不认识的槽。
+pub(crate) fn is_special_slot_item(it: &Value, pockets_id: &str) -> bool {
+    it.get("parentId").and_then(Value::as_str) == Some(pockets_id)
+        && it
+            .get("slotId")
+            .and_then(Value::as_str)
+            .is_some_and(|slot| slot.starts_with("SpecialSlot"))
+}
+
+/// 统一读侧投影：按口袋模板声明的顺序列出所有特殊槽；存档里若有模板没声明但带
+/// `SpecialSlot*` 的遗留子件也追加显示（不丢用户物品），空槽同样返回以便界面呈现。
+pub(crate) fn read_special_slots(
+    items: &[Value],
+    pockets_id: &str,
+    db: &ItemsDb,
+) -> Vec<EquipSlotRow> {
+    if pockets_id.is_empty() {
+        return Vec::new();
+    }
+    let Some(container_tpl) = items
+        .iter()
+        .find(|it| it.get("_id").and_then(Value::as_str) == Some(pockets_id))
+        .and_then(|it| it.get("_tpl"))
+        .and_then(Value::as_str)
+    else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = db
+        .entries
+        .get(container_tpl)
+        .map(|p| p.special_slots.iter().map(|s| s.name.clone()).collect())
+        .unwrap_or_default();
+    let mut seen: std::collections::HashSet<String> = names.iter().cloned().collect();
+    for it in items {
+        if !is_special_slot_item(it, pockets_id) {
+            continue;
+        }
+        if let Some(slot) = it.get("slotId").and_then(Value::as_str) {
+            if seen.insert(slot.to_string()) {
+                names.push(slot.to_string());
+            }
+        }
+    }
+    names
+        .into_iter()
+        .map(|slot| EquipSlotRow {
+            item: items
+                .iter()
+                .find(|it| {
+                    it.get("parentId").and_then(Value::as_str) == Some(pockets_id)
+                        && it.get("slotId").and_then(Value::as_str) == Some(slot.as_str())
+                })
+                .and_then(|it| {
+                    Some(item_row(
+                        it.get("_id")?.as_str()?,
+                        it.get("_tpl")?.as_str()?,
+                        Some(it),
+                        db,
+                    ))
+                }),
+            slot,
+        })
+        .collect()
 }
 
 /// 仓库页全量数据（仅 PMC）；档案缺失或不可读时为 None
@@ -697,7 +1309,7 @@ pub fn load_stash(app: &AppHandle, id: &str) -> Option<StashData> {
     // 口袋：parentId == Pockets 物品 id 的条目
     let mut pockets: Vec<StashItemRow> = items
         .iter()
-        .filter(|it| it.get("parentId").and_then(|v| v.as_str()) == Some(pockets_id.as_str()))
+        .filter(|it| is_pocket_cell_item(it, &pockets_id))
         .filter_map(row_of)
         .collect();
     // 口袋物品带格名（pocket1..pocket4），前端按它画四个口袋格并支持换格
@@ -726,6 +1338,8 @@ pub fn load_stash(app: &AppHandle, id: &str) -> Option<StashData> {
     };
 
     Some(StashData {
+        stash_id: stash_id.to_string(),
+        pockets_id: pockets_id.clone(),
         rubles: money_sum(RUBLE_TPL),
         dollars: money_sum(DOLLAR_TPL),
         euros: money_sum(EURO_TPL),
@@ -736,6 +1350,7 @@ pub fn load_stash(app: &AppHandle, id: &str) -> Option<StashData> {
         items: items_out,
         equipment,
         pockets,
+        special_slots: read_special_slots(items, &pockets_id, &db),
         categories,
         addable,
     })
@@ -811,6 +1426,10 @@ fn load_addable(app: &AppHandle, db: &ItemsDb) -> (Vec<AddCategoryRow>, Vec<AddI
                         category_id: i.get("ParentId")?.as_str()?.to_string(),
                         w: db.entries.get(tpl).map(|p| p.width.max(1)).unwrap_or(1),
                         h: db.entries.get(tpl).map(|p| p.height.max(1)).unwrap_or(1),
+                        limit: db
+                            .entries
+                            .get(tpl)
+                            .and_then(|p| item_limit_row(p, None)),
                     })
                 })
                 .collect()
@@ -853,8 +1472,6 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    let backup_path = backup_before_write(app, &path)?;
-
     let lang = crate::server::data_language(app, Some(&raw));
     let names = locales_table(app, &lang);
     let db = ItemsDb::load(app, names.as_ref());
@@ -952,9 +1569,10 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                 tpl,
                 count,
                 fill_ammo,
+                limits,
             } => {
                 let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
-                add_item_to_stash(
+                add_item_to_stash_with_limits(
                     &mut raw,
                     &stash_id,
                     tpl,
@@ -963,8 +1581,22 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                     seq as u32,
                     count.unwrap_or(1),
                     fill_ammo.unwrap_or(true),
+                    *limits,
                 )?;
             }
+            StashOp::SetItemLimits {
+                id,
+                current,
+                maximum,
+            } => set_item_limits(
+                &mut raw,
+                id,
+                &ItemLimitsInput {
+                    current: *current,
+                    maximum: *maximum,
+                },
+                &db,
+            )?,
             StashOp::AddBuild { preset_id } => {
                 let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
                 add_build_to_stash(&mut raw, &stash_id, preset_id, &db_dir, &db, seq as u32)?;
@@ -994,11 +1626,57 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
                 let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
                 pocket_take_out(&mut raw, &stash_id, &pockets_id, id, &db_dir, &db)?;
             }
+            StashOp::MoveInSpecialSlot { id, slot } => {
+                if pockets_id.is_empty() {
+                    return Err("当前档案没有口袋".into());
+                }
+                move_in_special_slot(&mut raw, &pockets_id, id, slot, &db)?;
+            }
         }
     }
 
     let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+    // 先在内存副本上完成整批操作；任何资格/模板/槽位校验失败都不应留下一份
+    // 「从未写盘」的写前快照。只有整批可序列化、即将原子替换前才真正备份。
+    let backup_path = backup_before_write(app, &path)?;
     crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
+    Ok(SaveResult {
+        backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
+    })
+}
+
+/// PMC 特殊槽/仓库跨父级单件转移：只操作 PMC，整批校验通过后一次备份、一次原子写、回读核对。
+/// 这不是通用仓库保存：不消费 op 列表，也不接受 Scav 角色。
+pub fn transfer_item(
+    app: &AppHandle,
+    id: &str,
+    request: &StashTransferRequest,
+) -> Result<SaveResult, String> {
+    if !is_safe_id(id) {
+        return Err(format!("Invalid profile id: {}", id));
+    }
+    let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
+    let path = Path::new(&dir).join(format!("{}.json", id));
+    let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    let stash_id = raw
+        .pointer("/characters/pmc/Inventory/stash")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or("当前档案没有 PMC 仓库，不能跨槽转移")?
+        .to_string();
+    let db_dir = database_dir(app).ok_or("未选择 SPT 服务器")?;
+    let lang = crate::server::data_language(app, Some(&raw));
+    let names = locales_table(app, &lang);
+    let db = ItemsDb::load(app, names.as_ref());
+    transfer_stash_item(&mut raw, &stash_id, request, &db_dir, &db)?;
+    let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+    let backup_path = backup_before_write(app, &path)?;
+    crate::atomic::write_atomic(&path, &out).map_err(|e| e.to_string())?;
+    let readback = fs::read_to_string(&path).map_err(|e| format!("写入后回读失败：{e}"))?;
+    if readback != out {
+        return Err("写入后回读内容与预期不一致，请从备份恢复后重试".into());
+    }
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
@@ -1018,10 +1696,29 @@ pub(crate) fn add_item_to_stash(
     want: i64,
     fill_ammo: bool,
 ) -> Result<(), String> {
+    add_item_to_stash_with_limits(
+        raw, stash_id, tpl, db_dir, db, seq, want, fill_ammo, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_item_to_stash_with_limits(
+    raw: &mut Value,
+    stash_id: &str,
+    tpl: &str,
+    db_dir: &str,
+    db: &ItemsDb,
+    seq: u32,
+    want: i64,
+    fill_ammo: bool,
+    limits: Option<ItemLimitsInput>,
+) -> Result<(), String> {
     let props = db
         .entries
         .get(tpl)
         .ok_or_else(|| format!("未知物品模板: {}", tpl))?;
+    // 先校验余量，再动任何一格仓库；不支持 / 越界的输入在新增前失败。
+    let initial_limit = generated_limit_component(props, limits)?;
     let stack_max = props.stack_max.max(1);
     let mut left = want.clamp(1, 100);
 
@@ -1085,8 +1782,15 @@ pub(crate) fn add_item_to_stash(
             "slotId": "hideout",
             "location": { "x": place_x, "y": place_y, "r": if rotated { "Vertical" } else { "Horizontal" } }
         });
+        let mut upd = serde_json::Map::new();
         if stack_max > 1 {
-            new_it["upd"] = json!({ "StackObjectsCount": count });
+            upd.insert("StackObjectsCount".into(), json!(count));
+        }
+        if let Some((name, component)) = &initial_limit {
+            upd.insert((*name).to_string(), component.clone());
+        }
+        if !upd.is_empty() {
+            new_it["upd"] = Value::Object(upd);
         }
         let new_id = new_it
             .get("_id")
@@ -1254,6 +1958,889 @@ pub(crate) fn move_item_in_stash(
     if is_vertical(loc) != rot {
         set_vertical(loc, rot);
     }
+    Ok(())
+}
+
+/// 跨父级转移的唯一落点描述。`Grid` 的 `slot` 是物品自身的 `slotId`：
+/// 仓库顶层为 `hideout`，容器/胸挂内为模板网格原名；`Pocket`/`Special` 只存在于
+/// PMC 口袋容器下。特殊槽物品没有网格坐标，落位时移除 `location`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TransferPlacement {
+    Grid {
+        parent: String,
+        slot: String,
+        x: i64,
+        y: i64,
+        rot: bool,
+    },
+    Pocket {
+        parent: String,
+        slot: String,
+    },
+    Special {
+        parent: String,
+        slot: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TransferDestSpec<'a> {
+    Grid {
+        slot: Option<&'a str>,
+        x: i64,
+        y: i64,
+        rot: bool,
+    },
+    Slot(&'a str),
+}
+
+fn parse_transfer_destination(
+    dest: &StashTransferDestination,
+) -> Result<TransferDestSpec<'_>, String> {
+    if dest.x.is_some() || dest.y.is_some() || dest.rot.is_some() {
+        let (Some(x), Some(y), Some(rot)) = (dest.x, dest.y, dest.rot) else {
+            return Err("网格落点必须同时提供 x、y、rot".into());
+        };
+        if dest.slot_id.as_deref() == Some("") {
+            return Err("槽位标识不能为空".into());
+        }
+        if x < 0 || y < 0 {
+            return Err("落点超出仓库范围".into());
+        }
+        return Ok(TransferDestSpec::Grid {
+            slot: dest.slot_id.as_deref(),
+            x,
+            y,
+            rot,
+        });
+    }
+    match dest.slot_id.as_deref() {
+        Some(slot) if !slot.is_empty() => Ok(TransferDestSpec::Slot(slot)),
+        _ => Err("目标落点必须提供网格坐标（x、y、rot）或槽位标识".into()),
+    }
+}
+
+fn transfer_unique_index(items: &[Value], id: &str, label: &str) -> Result<usize, String> {
+    let mut found = None;
+    for (i, it) in items.iter().enumerate() {
+        if it.get("_id").and_then(Value::as_str) == Some(id) {
+            if found.is_some() {
+                return Err(format!("{label}编号重复，已停止移动以免改错"));
+            }
+            found = Some(i);
+        }
+    }
+    found.ok_or_else(|| format!("找不到{label}"))
+}
+
+/// 模板里实际声明的网格名。和旧放置引擎的宽松 `slot_grid_index` 不同，
+/// 转移必须精确匹配 `_name`；多页容器不能借用「只给数字」的模糊规则。
+fn transfer_container_grid(
+    db_dir: &str,
+    tpl: &str,
+    slot: Option<&str>,
+) -> Result<(i64, i64), String> {
+    let txt = crate::db::raw_text(db_dir).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    let grids = v
+        .get(tpl)
+        .and_then(|it| it.pointer("/_props/Grids"))
+        .and_then(Value::as_array)
+        .ok_or("容器模板没有网格")?;
+    let wanted = slot.ok_or("落到容器网格必须指定该网格的 slotId")?;
+    let g = grids
+        .iter()
+        .find(|g| g.get("_name").and_then(Value::as_str) == Some(wanted))
+        .and_then(|g| g.get("_props"))
+        .ok_or_else(|| format!("容器模板没有名为 {wanted} 的网格"))?;
+    let dim = |lower: &str, upper: &str| -> i64 {
+        g.get(lower)
+            .or_else(|| g.get(upper))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0) as i64
+    };
+    let (rows, cols) = (dim("cellsV", "CellsV"), dim("cellsH", "CellsH"));
+    if rows <= 0 || cols <= 0 {
+        return Err("这个槽位的格子读不出来".into());
+    }
+    Ok((rows, cols))
+}
+
+/// 参与转移的物品资格。这里只读模板：未知/模组模板没有可信格径或规则，一律拒绝；
+/// 带后坐力的武器、任务/剧情绑定件（包括后代标记）不搬动。删除/编辑余量的旧能力不变。
+fn transfer_props<'a>(db: &'a ItemsDb, tpl: &str) -> Result<&'a ItemProps, String> {
+    let props = db
+        .entries
+        .get(tpl)
+        .ok_or("物品模板不在当前物品库中，不能参与转移")?;
+    if props.recoil_force_up != 0.0 {
+        return Err("武器及含可变配件的物品不能在槽位间转移".into());
+    }
+    if props.unremovable || props.undiscardable {
+        return Err("该物品与任务或剧情绑定，不能在槽位间移动".into());
+    }
+    Ok(props)
+}
+
+fn reject_assembled_non_container(
+    item: &Value,
+    props: &ItemProps,
+    items: &[Value],
+) -> Result<(), String> {
+    let id = item
+        .get("_id")
+        .and_then(Value::as_str)
+        .ok_or("物品缺少编号")?;
+    let has_children = items
+        .iter()
+        .any(|it| it.get("parentId").and_then(Value::as_str) == Some(id));
+    if props.grids == 0 && has_children {
+        return Err("带子件的物品可能改变占地，不能整体转移".into());
+    }
+    Ok(())
+}
+
+/// 单件物品对某类落点的模板资格。B 换回来源时也走同一函数。
+fn check_transfer_target(
+    db: &ItemsDb,
+    pockets: Option<&(String, String)>,
+    dest: &TransferPlacement,
+    tpl: &str,
+    props: &ItemProps,
+) -> Result<(), String> {
+    if props.special_only && !matches!(dest, TransferPlacement::Special { .. }) {
+        return Err("该物品只能留在特殊槽，不能转入普通格".into());
+    }
+    match dest {
+        TransferPlacement::Grid { .. } => Ok(()),
+        TransferPlacement::Pocket { .. } => {
+            if props.width.max(1) != 1 || props.height.max(1) != 1 {
+                return Err("只有 1×1 物品能放进普通口袋格".into());
+            }
+            Ok(())
+        }
+        TransferPlacement::Special { slot, .. } => {
+            let Some((_, pockets_tpl)) = pockets else {
+                return Err("当前档案没有口袋特殊槽".into());
+            };
+            if !db.special_slot_allows(pockets_tpl, slot, tpl) {
+                return Err("该物品不符合目标特殊槽的规则".into());
+            }
+            Ok(())
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct TransferOcc {
+    id: String,
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+    rot: bool,
+}
+
+fn transfer_footprint(props: &ItemProps, rot: bool) -> (i64, i64) {
+    let (w, h) = (props.width.max(1), props.height.max(1));
+    if rot {
+        (h, w)
+    } else {
+        (w, h)
+    }
+}
+
+/// 与旧放置引擎的占位收集不同，这里不跳过坏数据：同一父级/槽位里的物品
+/// 若缺编号、缺格径或位置非法，宁可拒绝转移，也不假定那里是空格而覆盖。
+fn transfer_grid_occupants(
+    items: &[Value],
+    db: &ItemsDb,
+    parent: &str,
+    slot: &str,
+    exclude: &[&str],
+) -> Result<Vec<TransferOcc>, String> {
+    let mut out = Vec::new();
+    for it in items {
+        if it.get("parentId").and_then(Value::as_str) != Some(parent)
+            || it.get("slotId").and_then(Value::as_str) != Some(slot)
+        {
+            continue;
+        }
+        let id = it
+            .get("_id")
+            .and_then(Value::as_str)
+            .ok_or("格位内有缺少编号的物品，已停止移动")?;
+        if exclude.contains(&id) {
+            continue;
+        }
+        let tpl = it
+            .get("_tpl")
+            .and_then(Value::as_str)
+            .ok_or("格位内有缺少模板的物品，已停止移动")?;
+        let props = db
+            .entries
+            .get(tpl)
+            .ok_or("格位内有模板不在当前物品库中的物品，已停止移动")?;
+        let loc = it
+            .get("location")
+            .filter(|l| l.is_object())
+            .ok_or("格位内有位置数据异常的物品，已停止移动")?;
+        let x = loc
+            .get("x")
+            .and_then(Value::as_i64)
+            .ok_or("格位内有位置数据异常的物品，已停止移动")?;
+        let y = loc
+            .get("y")
+            .and_then(Value::as_i64)
+            .ok_or("格位内有位置数据异常的物品，已停止移动")?;
+        if x < 0 || y < 0 {
+            return Err("格位内有位置数据异常的物品，已停止移动".into());
+        }
+        let rot = is_vertical(loc);
+        let (w, h) = transfer_footprint(props, rot);
+        out.push(TransferOcc {
+            id: id.to_string(),
+            x,
+            y,
+            w,
+            h,
+            rot,
+        });
+    }
+    Ok(out)
+}
+
+fn transfer_slot_occupants(
+    items: &[Value],
+    parent: &str,
+    slot: &str,
+    exclude: &[&str],
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for it in items {
+        if it.get("parentId").and_then(Value::as_str) != Some(parent)
+            || it.get("slotId").and_then(Value::as_str) != Some(slot)
+        {
+            continue;
+        }
+        let id = it
+            .get("_id")
+            .and_then(Value::as_str)
+            .ok_or("槽位内有缺少编号的物品，已停止移动")?;
+        if !exclude.contains(&id) {
+            out.push(id.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn transfer_rect_overlap(a: (i64, i64, i64, i64), b: (i64, i64, i64, i64)) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+fn transfer_grid_bounds(
+    raw: &Value,
+    items: &[Value],
+    stash_id: &str,
+    stash_tpl: &str,
+    db_dir: &str,
+    db: &ItemsDb,
+    parent: &str,
+    slot: &str,
+) -> Result<(i64, i64), String> {
+    if parent == stash_id {
+        if slot != "hideout" {
+            return Err("仓库顶层物品的槽位异常，已停止移动".into());
+        }
+        let (rows, cols) = stash_grid_size(db_dir, stash_tpl)?;
+        let bonus = raw
+            .pointer("/characters/pmc")
+            .map(stash_rows_bonus)
+            .unwrap_or(0);
+        let rows = rows + bonus;
+        if rows <= 0 || cols <= 0 {
+            return Err("仓库网格尺寸异常，已停止移动".into());
+        }
+        return Ok((rows, cols));
+    }
+    let idx = transfer_unique_index(items, parent, "父级物品")?;
+    let tpl = items[idx]
+        .get("_tpl")
+        .and_then(Value::as_str)
+        .ok_or("父级物品缺少模板")?;
+    let props = db
+        .entries
+        .get(tpl)
+        .ok_or("父级物品模板不在当前物品库中，已停止移动")?;
+    if props.grids == 0 {
+        return Err("父级物品不是可放物品的容器".into());
+    }
+    transfer_container_grid(db_dir, tpl, Some(slot))
+}
+
+fn transfer_is_descendant_or_self(
+    items: &[Value],
+    node: &str,
+    ancestor: &str,
+) -> Result<bool, String> {
+    let mut current = Some(node.to_string());
+    let mut seen = HashSet::new();
+    while let Some(id) = current {
+        if id == ancestor {
+            return Ok(true);
+        }
+        if !seen.insert(id.clone()) {
+            return Err("物品父子关系异常，已停止移动".into());
+        }
+        let mut next = None;
+        let mut matched = false;
+        for it in items {
+            if it.get("_id").and_then(Value::as_str) == Some(id.as_str()) {
+                if matched {
+                    return Err("物品编号重复，已停止移动以免改错".into());
+                }
+                matched = true;
+                next = it
+                    .get("parentId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+            }
+        }
+        current = next;
+    }
+    Ok(false)
+}
+
+fn transfer_source_placement(
+    items: &[Value],
+    stash_id: &str,
+    pockets: Option<&(String, String)>,
+    db_dir: &str,
+    db: &ItemsDb,
+    s_idx: usize,
+) -> Result<TransferPlacement, String> {
+    let item = &items[s_idx];
+    let parent = item
+        .get("parentId")
+        .and_then(Value::as_str)
+        .ok_or("这件物品没有父级，已停止移动")?;
+    let slot = item
+        .get("slotId")
+        .and_then(Value::as_str)
+        .ok_or("这件物品没有槽位，已停止移动")?;
+    if parent == stash_id {
+        if slot != "hideout" {
+            return Err("仓库顶层物品的槽位异常，已停止移动".into());
+        }
+        let loc = item
+            .get("location")
+            .filter(|l| l.is_object())
+            .ok_or("物品缺位置数据，已停止移动")?;
+        let x = loc
+            .get("x")
+            .and_then(Value::as_i64)
+            .ok_or("物品位置数据异常，已停止移动")?;
+        let y = loc
+            .get("y")
+            .and_then(Value::as_i64)
+            .ok_or("物品位置数据异常，已停止移动")?;
+        if x < 0 || y < 0 {
+            return Err("物品位置数据异常，已停止移动".into());
+        }
+        return Ok(TransferPlacement::Grid {
+            parent: parent.to_string(),
+            slot: slot.to_string(),
+            x,
+            y,
+            rot: is_vertical(loc),
+        });
+    }
+    if let Some((pockets_id, pockets_tpl)) = pockets {
+        if parent == pockets_id.as_str() {
+            if slot.starts_with("SpecialSlot") {
+                if !db.declares_special_slot(pockets_tpl, slot) {
+                    return Err("当前口袋模板没有声明这个特殊槽，已停止移动".into());
+                }
+                return Ok(TransferPlacement::Special {
+                    parent: parent.to_string(),
+                    slot: slot.to_string(),
+                });
+            }
+            let cells = pocket_cell_names(db_dir, pockets_tpl)?;
+            if cells.iter().any(|c| c == slot) {
+                return Ok(TransferPlacement::Pocket {
+                    parent: parent.to_string(),
+                    slot: slot.to_string(),
+                });
+            }
+            return Err("物品所在的口袋格不在当前模板中，已停止移动".into());
+        }
+    }
+    let p_idx = transfer_unique_index(items, parent, "所在容器")?;
+    if p_idx == s_idx {
+        return Err("物品父子关系异常，已停止移动".into());
+    }
+    let parent_tpl = items[p_idx]
+        .get("_tpl")
+        .and_then(Value::as_str)
+        .ok_or("所在容器缺少模板，已停止移动")?;
+    let parent_props = db
+        .entries
+        .get(parent_tpl)
+        .ok_or("所在容器模板不在当前物品库中，已停止移动")?;
+    if parent_props.grids == 0 {
+        return Err("只能从仓库、容器网格、普通口袋格或特殊槽里转移物品".into());
+    }
+    // 精确校验来源网格是模板里头的那一块；mod 胸挂的额外格子没有模板依据，不搬。
+    transfer_container_grid(db_dir, parent_tpl, Some(slot))?;
+    let loc = item
+        .get("location")
+        .filter(|l| l.is_object())
+        .ok_or("物品缺位置数据，已停止移动")?;
+    let x = loc
+        .get("x")
+        .and_then(Value::as_i64)
+        .ok_or("物品位置数据异常，已停止移动")?;
+    let y = loc
+        .get("y")
+        .and_then(Value::as_i64)
+        .ok_or("物品位置数据异常，已停止移动")?;
+    if x < 0 || y < 0 {
+        return Err("物品位置数据异常，已停止移动".into());
+    }
+    Ok(TransferPlacement::Grid {
+        parent: parent.to_string(),
+        slot: slot.to_string(),
+        x,
+        y,
+        rot: is_vertical(loc),
+    })
+}
+
+fn transfer_destination_placement(
+    items: &[Value],
+    stash_id: &str,
+    pockets: Option<&(String, String)>,
+    db_dir: &str,
+    db: &ItemsDb,
+    req: &StashTransferRequest,
+) -> Result<TransferPlacement, String> {
+    let spec = parse_transfer_destination(&req.destination)?;
+    let to = req.to_parent_id.as_str();
+    if to.is_empty() {
+        return Err("目标父级不能为空".into());
+    }
+    if to == stash_id {
+        return match spec {
+            TransferDestSpec::Grid {
+                slot: None,
+                x,
+                y,
+                rot,
+            } => Ok(TransferPlacement::Grid {
+                parent: stash_id.to_string(),
+                slot: "hideout".to_string(),
+                x,
+                y,
+                rot,
+            }),
+            TransferDestSpec::Grid { slot: Some(_), .. } => {
+                Err("仓库顶层网格不接受 slotId，请省略它并传 x、y、rot".into())
+            }
+            TransferDestSpec::Slot(_) => {
+                Err("口袋或特殊槽必须用其父级编号和 slotId，不能直接挂到仓库根".into())
+            }
+        };
+    }
+    if let Some((pockets_id, pockets_tpl)) = pockets {
+        if to == pockets_id.as_str() {
+            let TransferDestSpec::Slot(slot) = spec else {
+                return Err("口袋与特殊槽只接受 slotId，不接受网格坐标".into());
+            };
+            if slot.starts_with("SpecialSlot") {
+                if !db.declares_special_slot(pockets_tpl, slot) {
+                    return Err("当前口袋模板没有声明这个特殊槽".into());
+                }
+                return Ok(TransferPlacement::Special {
+                    parent: pockets_id.clone(),
+                    slot: slot.to_string(),
+                });
+            }
+            let cells = pocket_cell_names(db_dir, pockets_tpl)?;
+            if cells.iter().any(|c| c == slot) {
+                return Ok(TransferPlacement::Pocket {
+                    parent: pockets_id.clone(),
+                    slot: slot.to_string(),
+                });
+            }
+            return Err("目标不是模板声明的普通口袋格或特殊槽".into());
+        }
+    }
+    let p_idx = transfer_unique_index(items, to, "目标父级物品")?;
+    if p_idx == transfer_unique_index(items, &req.item_id, "要移动的物品")? {
+        return Err("不能把物品放进它自己".into());
+    }
+    let tpl = items[p_idx]
+        .get("_tpl")
+        .and_then(Value::as_str)
+        .ok_or("目标父级物品缺少模板")?;
+    let props = db
+        .entries
+        .get(tpl)
+        .ok_or("目标父级物品的模板不在当前物品库中，不能作为落点")?;
+    if props.grids == 0 {
+        return Err("目标不是可放物品的仓库或容器".into());
+    }
+    match spec {
+        TransferDestSpec::Grid {
+            slot: Some(slot),
+            x,
+            y,
+            rot,
+        } => {
+            transfer_container_grid(db_dir, tpl, Some(slot))?;
+            Ok(TransferPlacement::Grid {
+                parent: to.to_string(),
+                slot: slot.to_string(),
+                x,
+                y,
+                rot,
+            })
+        }
+        TransferDestSpec::Grid { slot: None, .. } => {
+            Err("落到容器网格必须指定该模板的网格名 slotId".into())
+        }
+        TransferDestSpec::Slot(_) => {
+            Err("普通容器只接受网格落点（slotId、x、y、rot），不接受槽位 id".into())
+        }
+    }
+}
+
+fn transfer_set_str(obj: &mut serde_json::Map<String, Value>, key: &str, want: &str) {
+    if obj.get(key).and_then(Value::as_str) != Some(want) {
+        obj.insert(key.to_string(), json!(want));
+    }
+}
+
+/// 只在克隆副本上调用；只改落位所必需的字段，其余（_id/upd/自定义属性）原样保留。
+/// 从网格/口袋进入特殊槽时清除 location；离开特殊槽时按普通物品约定补回 location。
+fn transfer_write_placement(
+    item: &mut Value,
+    dest: &TransferPlacement,
+) -> Result<(), String> {
+    let obj = item.as_object_mut().ok_or("物品结构异常")?;
+    match dest {
+        TransferPlacement::Grid {
+            parent,
+            slot,
+            x,
+            y,
+            rot,
+        } => {
+            transfer_set_str(obj, "parentId", parent);
+            transfer_set_str(obj, "slotId", slot);
+            let loc = obj
+                .entry("location")
+                .or_insert_with(|| json!({ "x": 0, "y": 0, "r": "Horizontal" }));
+            let was_vertical = is_vertical(loc);
+            if let Some(l) = loc.as_object_mut() {
+                if l.get("x").and_then(Value::as_i64) != Some(*x) {
+                    l.insert("x".into(), json!(x));
+                }
+                if l.get("y").and_then(Value::as_i64) != Some(*y) {
+                    l.insert("y".into(), json!(y));
+                }
+            } else {
+                return Err("物品位置数据异常，已停止移动".into());
+            }
+            if was_vertical != *rot {
+                set_vertical(loc, *rot);
+            }
+        }
+        TransferPlacement::Pocket { parent, slot } => {
+            transfer_set_str(obj, "parentId", parent);
+            transfer_set_str(obj, "slotId", slot);
+            let loc = obj
+                .entry("location")
+                .or_insert_with(|| json!({ "x": 0, "y": 0, "r": "Horizontal" }));
+            let was_vertical = is_vertical(loc);
+            if let Some(l) = loc.as_object_mut() {
+                if l.get("x").and_then(Value::as_i64) != Some(0) {
+                    l.insert("x".into(), json!(0));
+                }
+                if l.get("y").and_then(Value::as_i64) != Some(0) {
+                    l.insert("y".into(), json!(0));
+                }
+            } else {
+                return Err("物品位置数据异常，已停止移动".into());
+            }
+            if was_vertical {
+                set_vertical(loc, false);
+            }
+        }
+        TransferPlacement::Special { parent, slot } => {
+            transfer_set_str(obj, "parentId", parent);
+            transfer_set_str(obj, "slotId", slot);
+            // SPT 的特殊槽物品没有网格位置；保留一个旧 location 反而会被客户端当成网格件。
+            obj.remove("location");
+        }
+    }
+    Ok(())
+}
+
+struct TransferPlan {
+    dest: TransferPlacement,
+    displaced: Option<(String, TransferPlacement)>,
+}
+
+/// PMC 单件物品跨父级转移/互换（仓库顶层、容器网格、普通口袋格、模板特殊槽）。
+///
+/// 全流程先在克隆副本上校验并生成计划：资格、精确网格名、越界、占位、
+/// 目标与来源/换回件的资格、祖先环全部通过后才改两件已知物品的落位字段。
+/// 不增删物品、不合并堆叠、不改 upd/自定义数据。任何失败原 `raw` 不变。
+pub(crate) fn transfer_stash_item(
+    raw: &mut Value,
+    stash_id: &str,
+    req: &StashTransferRequest,
+    db_dir: &str,
+    db: &ItemsDb,
+) -> Result<(), String> {
+    if stash_id.is_empty() {
+        return Err("仓库容器缺失".into());
+    }
+    if req.item_id.is_empty() {
+        return Err("要移动的物品编号为空".into());
+    }
+    if req.from_parent_id.is_empty() {
+        return Err("来源父级不能为空".into());
+    }
+    let mut next = raw.clone();
+    let plan = {
+        let items = next
+            .pointer("/characters/pmc/Inventory/items")
+            .and_then(Value::as_array)
+            .ok_or("Inventory.items 缺失")?;
+        let s_idx = transfer_unique_index(items, &req.item_id, "要移动的物品")?;
+        let stash_idx = transfer_unique_index(items, stash_id, "仓库容器")?;
+        let stash_tpl = items[stash_idx]
+            .get("_tpl")
+            .and_then(Value::as_str)
+            .ok_or("仓库容器缺失")?;
+        let pockets = pockets_of(&next);
+        let s_item = &items[s_idx];
+        let s_tpl = s_item
+            .get("_tpl")
+            .and_then(Value::as_str)
+            .ok_or("物品缺模板")?;
+        let s_props = transfer_props(db, s_tpl)?;
+        let src = transfer_source_placement(
+            items,
+            stash_id,
+            pockets.as_ref(),
+            db_dir,
+            db,
+            s_idx,
+        )?;
+        let actual_from = s_item
+            .get("parentId")
+            .and_then(Value::as_str)
+            .ok_or("这件物品没有父级，已停止移动")?;
+        if actual_from != req.from_parent_id {
+            return Err("来源位置已经变化，请刷新后重试".into());
+        }
+        reject_assembled_non_container(s_item, s_props, items)?;
+        let dest = transfer_destination_placement(
+            items,
+            stash_id,
+            pockets.as_ref(),
+            db_dir,
+            db,
+            req,
+        )?;
+        if transfer_is_descendant_or_self(items, &req.to_parent_id, &req.item_id)? {
+            return Err("不能把物品移进它自己或自己的后代容器".into());
+        }
+        check_transfer_target(db, pockets.as_ref(), &dest, s_tpl, s_props)?;
+        match &src {
+            TransferPlacement::Pocket { parent, slot }
+            | TransferPlacement::Special { parent, slot } => {
+                if !transfer_slot_occupants(items, parent, slot, &[req.item_id.as_str()])?
+                    .is_empty()
+                {
+                    return Err("来源槽位里不止一件物品，已停止移动".into());
+                }
+            }
+            TransferPlacement::Grid { .. } => {}
+        }
+
+        // 目标格至多有一件占位物品；有则整件互换，绝不做堆叠合并或拆分。
+        let mut displaced: Option<(String, bool)> = None;
+        match &dest {
+            TransferPlacement::Grid {
+                parent,
+                slot,
+                x,
+                y,
+                rot,
+            } => {
+                let (rows, cols) = transfer_grid_bounds(
+                    &next, items, stash_id, stash_tpl, db_dir, db, parent, slot,
+                )?;
+                let (w, h) = transfer_footprint(s_props, *rot);
+                if *x < 0 || *y < 0 || *x + w > cols || *y + h > rows {
+                    return Err("落点超出仓库范围".into());
+                }
+                let occ = transfer_grid_occupants(
+                    items,
+                    db,
+                    parent,
+                    slot,
+                    &[req.item_id.as_str()],
+                )?;
+                let mut hit: Option<&TransferOcc> = None;
+                for o in &occ {
+                    if transfer_rect_overlap((*x, *y, w, h), (o.x, o.y, o.w, o.h)) {
+                        if hit.is_some() {
+                            return Err("目标位置与多件物品重叠，已停止移动".into());
+                        }
+                        hit = Some(o);
+                    }
+                }
+                if let Some(b) = hit {
+                    displaced = Some((b.id.clone(), b.rot));
+                }
+            }
+            TransferPlacement::Pocket { parent, slot }
+            | TransferPlacement::Special { parent, slot } => {
+                let occ = transfer_slot_occupants(
+                    items,
+                    parent,
+                    slot,
+                    &[req.item_id.as_str()],
+                )?;
+                match occ.as_slice() {
+                    [] => {}
+                    [b] => displaced = Some((b.clone(), false)),
+                    _ => return Err("目标槽位里有多件物品，已停止移动".into()),
+                }
+            }
+        }
+
+        let mut plan = TransferPlan {
+            dest: dest.clone(),
+            displaced: None,
+        };
+        if let Some((b_id, b_old_rot)) = displaced {
+            let b_idx = transfer_unique_index(items, &b_id, "目标格位里的物品")?;
+            let b_item = &items[b_idx];
+            let b_tpl = b_item
+                .get("_tpl")
+                .and_then(Value::as_str)
+                .ok_or("目标格位里的物品缺少模板")?;
+            let b_props = transfer_props(db, b_tpl)?;
+            reject_assembled_non_container(b_item, b_props, items)?;
+            // 例如把背包里的物品拖到背包本身占的仓库格：等于把容器塞进自己。
+            if transfer_is_descendant_or_self(items, &req.item_id, &b_id)? {
+                return Err("不能把包含该物品的容器与它互换，已停止移动".into());
+            }
+            // B 保持自己的朝向；只有它原来在网格里才沿用竖放标记。
+            let b_dest = match &src {
+                TransferPlacement::Grid {
+                    parent, slot, x, y, ..
+                } => TransferPlacement::Grid {
+                    parent: parent.clone(),
+                    slot: slot.clone(),
+                    x: *x,
+                    y: *y,
+                    rot: b_old_rot,
+                },
+                TransferPlacement::Pocket { parent, slot } => TransferPlacement::Pocket {
+                    parent: parent.clone(),
+                    slot: slot.clone(),
+                },
+                TransferPlacement::Special { parent, slot } => TransferPlacement::Special {
+                    parent: parent.clone(),
+                    slot: slot.clone(),
+                },
+            };
+            check_transfer_target(db, pockets.as_ref(), &b_dest, b_tpl, b_props)?;
+            match &b_dest {
+                TransferPlacement::Grid {
+                    parent,
+                    slot,
+                    x,
+                    y,
+                    rot,
+                } => {
+                    let (rows, cols) = transfer_grid_bounds(
+                        &next, items, stash_id, stash_tpl, db_dir, db, parent, slot,
+                    )?;
+                    let (bw, bh) = transfer_footprint(b_props, *rot);
+                    if *x < 0 || *y < 0 || *x + bw > cols || *y + bh > rows {
+                        return Err("原格位放不下换回的物品，已停止移动".into());
+                    }
+                    let occ = transfer_grid_occupants(
+                        items,
+                        db,
+                        parent,
+                        slot,
+                        &[req.item_id.as_str(), b_id.as_str()],
+                    )?;
+                    if occ
+                        .iter()
+                        .any(|o| transfer_rect_overlap((*x, *y, bw, bh), (o.x, o.y, o.w, o.h)))
+                    {
+                        return Err("原格位放不下换回的物品，已停止移动".into());
+                    }
+                    if let TransferPlacement::Grid {
+                        parent: sp,
+                        slot: ss,
+                        x: sx,
+                        y: sy,
+                        rot: srot,
+                    } = &plan.dest
+                    {
+                        if sp == parent && ss == slot {
+                            let (sw, sh) = transfer_footprint(s_props, *srot);
+                            if transfer_rect_overlap(
+                                (*x, *y, bw, bh),
+                                (*sx, *sy, sw, sh),
+                            ) {
+                                return Err("互换后两件物品会重叠，已停止移动".into());
+                            }
+                        }
+                    }
+                }
+                TransferPlacement::Pocket { parent, slot }
+                | TransferPlacement::Special { parent, slot } => {
+                    let remain = transfer_slot_occupants(
+                        items,
+                        parent,
+                        slot,
+                        &[req.item_id.as_str(), b_id.as_str()],
+                    )?;
+                    if !remain.is_empty() {
+                        return Err("来源槽位放不下换回的物品，已停止移动".into());
+                    }
+                }
+            }
+            plan.displaced = Some((b_id, b_dest));
+        }
+        plan
+    };
+
+    // 至此所有校验已通过；只改克隆副本里两件已知物品的落位字段，再一次性提交。
+    let items = next
+        .pointer_mut("/characters/pmc/Inventory/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("Inventory.items 缺失")?;
+    let s_idx = transfer_unique_index(items, &req.item_id, "要移动的物品")?;
+    transfer_write_placement(&mut items[s_idx], &plan.dest)?;
+    if let Some((b_id, b_dest)) = &plan.displaced {
+        let b_idx = transfer_unique_index(items, b_id, "目标格位里的物品")?;
+        transfer_write_placement(&mut items[b_idx], b_dest)?;
+    }
+    *raw = next;
     Ok(())
 }
 
@@ -1498,6 +3085,9 @@ pub(crate) fn move_in_pocket(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    if !cells.iter().any(|c| c == &src_slot) {
+        return Err("只有普通口袋格里的物品可以在口袋内换位".into());
+    }
     if src_slot == slot {
         return Ok(());
     }
@@ -1526,6 +3116,22 @@ pub(crate) fn pocket_take_out(
     db_dir: &str,
     db: &ItemsDb,
 ) -> Result<(), String> {
+    let source_slot = raw
+        .pointer("/characters/pmc/Inventory/items")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .find(|i| {
+                    i.get("parentId").and_then(Value::as_str) == Some(pocket_id)
+                        && i.get("_id").and_then(Value::as_str) == Some(id)
+                })
+                .and_then(|i| i.get("slotId").and_then(Value::as_str))
+        })
+        .unwrap_or("")
+        .to_string();
+    if !is_pocket_cell_slot(&source_slot) {
+        return Err("特殊槽物品不能在普通口袋操作中取出".into());
+    }
     let tpl = raw
         .pointer("/characters/pmc/Inventory/items")
         .and_then(Value::as_array)
@@ -1545,7 +3151,11 @@ pub(crate) fn pocket_take_out(
         .ok_or("Inventory.items 缺失")?;
     let it = items
         .iter_mut()
-        .find(|i| i.get("_id").and_then(Value::as_str) == Some(id))
+        .find(|i| {
+            i.get("_id").and_then(Value::as_str) == Some(id)
+                && i.get("parentId").and_then(Value::as_str) == Some(pocket_id)
+                && i.get("slotId").and_then(Value::as_str).is_some_and(is_pocket_cell_slot)
+        })
         .ok_or("找不到要取出的物品")?;
     it["parentId"] = json!(stash_id);
     it["slotId"] = json!("hideout");
@@ -1554,6 +3164,128 @@ pub(crate) fn pocket_take_out(
         "y": y,
         "r": if rot { "Vertical" } else { "Horizontal" }
     });
+    Ok(())
+}
+
+/// 特殊槽换位（PMC 入口）：只改 `slotId`（空槽→直接挪，占用→两件互换）。
+/// 双方都必须属于口袋容器的 SpecialSlot*，目标槽必须由容器模板声明；
+/// 物品是否可进某个槽完全按模板过滤器（含父级 Node）在写入前校验。
+pub(crate) fn move_in_special_slot(
+    raw: &mut Value,
+    pockets_id: &str,
+    id: &str,
+    slot: &str,
+    db: &ItemsDb,
+) -> Result<(), String> {
+    move_in_special_slot_at(
+        raw,
+        "/characters/pmc/Inventory/items",
+        pockets_id,
+        id,
+        slot,
+        db,
+    )
+}
+
+/// 特殊槽换位：由调用方明确指定角色库存路径（PMC 或 Scav），规则完全一致。
+pub(crate) fn move_in_special_slot_at(
+    raw: &mut Value,
+    items_ptr: &str,
+    pockets_id: &str,
+    id: &str,
+    slot: &str,
+    db: &ItemsDb,
+) -> Result<(), String> {
+    let items_ref = raw
+        .pointer(items_ptr)
+        .and_then(Value::as_array)
+        .ok_or("Inventory.items 缺失")?;
+    let container_tpl = items_ref
+        .iter()
+        .find(|it| it.get("_id").and_then(Value::as_str) == Some(pockets_id))
+        .and_then(|it| it.get("_tpl").and_then(Value::as_str))
+        .ok_or("口袋容器缺少模板编号")?;
+    if !slot.starts_with("SpecialSlot") || !db.declares_special_slot(container_tpl, slot) {
+        return Err("没有这个特殊槽".into());
+    }
+    let owned: Vec<usize> = items_ref
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| {
+            it.get("parentId").and_then(Value::as_str) == Some(pockets_id)
+                && it.get("_id").and_then(Value::as_str) == Some(id)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if owned.is_empty() {
+        return Err("物品不在特殊槽里".into());
+    }
+    if owned.len() > 1 {
+        return Err("该物品编号重复，已停止移动以免改错".into());
+    }
+    let si = owned[0];
+    let src = &items_ref[si];
+    let src_slot = src
+        .get("slotId")
+        .and_then(Value::as_str)
+        .ok_or("物品缺少槽位")?
+        .to_string();
+    if !src_slot.starts_with("SpecialSlot") {
+        return Err("只有特殊槽里的物品可以在这里换位".into());
+    }
+    let tpl = src
+        .get("_tpl")
+        .and_then(Value::as_str)
+        .ok_or("物品缺少模板编号")?;
+    if db.special_slot_protected(tpl) {
+        return Err("该物品与任务或剧情绑定，不能在槽位间移动".into());
+    }
+    if src_slot == slot {
+        return Ok(());
+    }
+    // 同一槽位若有多件（脏档）不能判断换谁，直接拒绝而不是静默覆盖。
+    let occupants: Vec<usize> = items_ref
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| {
+            it.get("parentId").and_then(Value::as_str) == Some(pockets_id)
+                && it.get("slotId").and_then(Value::as_str) == Some(slot)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if occupants.len() > 1 {
+        return Err("目标槽位数据异常，已停止移动".into());
+    }
+    let target = occupants.first().copied();
+    if let Some(ti) = target {
+        let target_tpl = items_ref[ti]
+            .get("_tpl")
+            .and_then(Value::as_str)
+            .ok_or("目标槽物品缺少模板编号")?;
+        if db.special_slot_protected(target_tpl) {
+            return Err("目标槽物品与任务或剧情绑定，不能移动".into());
+        }
+        if !db.special_slot_allows(container_tpl, &src_slot, target_tpl) {
+            return Err("目标槽物品不能放入当前槽位，无法互换".into());
+        }
+    }
+    if !db.special_slot_allows(container_tpl, slot, tpl) {
+        return Err("该物品不符合目标特殊槽的规则".into());
+    }
+
+    let items = raw
+        .pointer_mut(items_ptr)
+        .and_then(Value::as_array_mut)
+        .ok_or("Inventory.items 缺失")?;
+    match target {
+        Some(ti) => {
+            let old_src = items[si]["slotId"].clone();
+            let old_tgt = items[ti]["slotId"].clone();
+            items[si]["slotId"] = old_tgt;
+            items[ti]["slotId"] = old_src;
+        }
+        None => items[si]["slotId"] = json!(slot),
+    }
     Ok(())
 }
 
@@ -2146,6 +3878,7 @@ mod tests {    use super::*;
             entries.insert(
                 (*tpl).to_string(),
                 ItemProps {
+                    parent: None,
                     width: *w,
                     height: *h,
                     stack_max: 1,
@@ -2155,6 +3888,13 @@ mod tests {    use super::*;
                     cartridge: None,
                     plate_slots: Vec::new(),
                     max_durability: 0.0,
+                    max_hp_resource: 0.0,
+                    resource: 0.0,
+                    max_resource: 0.0,
+                    unremovable: false,
+                    undiscardable: false,
+                    special_only: false,
+                    special_slots: Vec::new(),
                 },
             );
         }
@@ -2710,6 +4450,865 @@ mod tests {    use super::*;
             .expect("内衬子件");
         assert!(soft.get("upd").is_none(), "不带耐久的子件不该写 upd");
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pocket_rows_exclude_special_slots_from_same_container() {
+        let items = vec![
+            json!({ "_id": "armband", "parentId": "pockets", "slotId": "SpecialSlot1" }),
+            json!({ "_id": "p1", "parentId": "pockets", "slotId": "pocket1" }),
+            json!({ "_id": "compass", "parentId": "pockets", "slotId": "SpecialSlot3" }),
+            json!({ "_id": "p4", "parentId": "pockets", "slotId": "pocket4" }),
+            json!({ "_id": "other", "parentId": "rig", "slotId": "pocket2" }),
+            json!({ "_id": "missing-slot", "parentId": "pockets" }),
+        ];
+        let ids: Vec<&str> = items
+            .iter()
+            .filter(|it| is_pocket_cell_item(it, "pockets"))
+            .filter_map(|it| it.get("_id").and_then(Value::as_str))
+            .collect();
+        assert_eq!(ids, vec!["p1", "p4"]);
+        assert!(!is_pocket_cell_item(&items[0], "pockets"));
+        assert!(is_pocket_cell_item(&items[1], "pockets"));
+        assert!(!is_pocket_cell_item(&items[2], "pockets"));
+        assert!(is_pocket_cell_item(&items[3], "pockets"));
+        assert!(!is_pocket_cell_item(&items[4], "pockets"));
+        assert!(!is_pocket_cell_item(&items[5], "pockets"));
+    }
+
+    fn limit_db() -> ItemsDb {
+        let mut db = db_with(&[
+            ("ARMOR", 1, 1),
+            ("MED", 1, 1),
+            ("FUEL", 1, 1),
+            ("TAG", 1, 1),
+        ]);
+        db.entries.get_mut("ARMOR").unwrap().max_durability = 100.0;
+        db.entries.get_mut("MED").unwrap().max_hp_resource = 400.0;
+        {
+            let fuel = db.entries.get_mut("FUEL").unwrap();
+            fuel.resource = 100.0;
+            fuel.max_resource = 100.0;
+        }
+        db
+    }
+
+    fn limit_fixture() -> Value {
+        json!({ "characters": { "pmc": { "Inventory": { "items": [
+            { "_id": "STASH", "_tpl": "5811ce772459770e9e5f9532" },
+            { "_id": "A", "_tpl": "ARMOR", "parentId": "STASH",
+              "upd": { "StackObjectsCount": 1, "Repairable": { "Durability": 27.5, "MaxDurability": 80, "Keep": 7 } } },
+            { "_id": "MED", "_tpl": "MED", "parentId": "STASH",
+              "upd": { "MedKit": { "HpResource": 12.75, "Keep": 8 }, "Extra": { "K": 9 } } },
+            { "_id": "FUEL", "_tpl": "FUEL", "parentId": "STASH",
+              "upd": { "Resource": { "Value": 25.5, "UnitsConsumed": 74.5, "Keep": 10 } } },
+            { "_id": "TAG", "_tpl": "TAG", "parentId": "STASH",
+              "upd": { "Resource": { "Value": 0 } } },
+            { "_id": "BARE_ARMOR", "_tpl": "ARMOR", "parentId": "STASH",
+              "upd": { "StackObjectsCount": 1 } },
+            { "_id": "BARE_MED", "_tpl": "MED", "parentId": "STASH" },
+            { "_id": "BARE_FUEL", "_tpl": "FUEL", "parentId": "STASH" }
+        ] } } } })
+    }
+
+    #[test]
+    fn generated_limits_share_template_rules_and_preserve_decimals() {
+        let db = limit_db();
+        let props = |tpl: &str| db.entries.get(tpl).unwrap();
+        let out = |v: Option<(&'static str, Value)>| v;
+        let input = |current: Option<f64>, maximum: Option<f64>| Some(ItemLimitsInput { current, maximum });
+
+        assert_eq!(
+            out(generated_limit_component(props("ARMOR"), None).unwrap()),
+            Some(("Repairable", json!({ "Durability": 100, "MaxDurability": 100 })))
+        );
+        assert_eq!(
+            out(generated_limit_component(props("ARMOR"), input(Some(13.5), Some(42.25))).unwrap()),
+            Some(("Repairable", json!({ "Durability": 13.5, "MaxDurability": 42.25 })))
+        );
+        assert_eq!(
+            out(generated_limit_component(props("ARMOR"), input(Some(0.0), None)).unwrap()),
+            Some(("Repairable", json!({ "Durability": 0, "MaxDurability": 100 })))
+        );
+        assert_eq!(
+            out(generated_limit_component(props("MED"), input(Some(1.7326), Some(400.0))).unwrap()),
+            Some(("MedKit", json!({ "HpResource": 1.7326 })))
+        );
+        assert_eq!(
+            out(generated_limit_component(props("FUEL"), input(Some(0.0), None)).unwrap()),
+            Some(("Resource", json!({ "Value": 0 })))
+        );
+        assert_eq!(out(generated_limit_component(props("TAG"), None).unwrap()), None);
+        assert!(generated_limit_component(props("TAG"), input(Some(0.0), None)).is_err());
+        assert_eq!(
+            item_limit_row(props("ARMOR"), None),
+            Some(ItemLimitRow { kind: "durability".into(), current: 100.0, maximum: 100.0, editable_maximum: true })
+        );
+        assert_eq!(
+            item_limit_row(props("MED"), None),
+            Some(ItemLimitRow { kind: "medical".into(), current: 400.0, maximum: 400.0, editable_maximum: false })
+        );
+        assert_eq!(
+            item_limit_row(props("FUEL"), None),
+            Some(ItemLimitRow { kind: "resource".into(), current: 100.0, maximum: 100.0, editable_maximum: false })
+        );
+        assert_eq!(item_limit_row(props("TAG"), None), None);
+
+        for (tpl, current, maximum) in [
+            ("ARMOR", Some(1.0), Some(100.5)),
+            ("ARMOR", Some(1.0), Some(0.0)),
+            ("ARMOR", Some(80.25), Some(80.0)),
+            ("ARMOR", Some(-0.01), None),
+            ("ARMOR", None, Some(f64::NAN)),
+            ("MED", Some(0.0), None),
+            ("MED", Some(400.5), None),
+            ("MED", Some(100.0), Some(500.0)),
+            ("FUEL", Some(100.5), None),
+            ("FUEL", Some(-0.1), None),
+            ("FUEL", Some(50.0), Some(90.0)),
+            ("FUEL", Some(f64::INFINITY), None),
+        ] {
+            let mut db = limit_db();
+            let p = db.entries.get_mut(tpl).unwrap();
+            assert!(
+                generated_limit_component(p, input(current, maximum)).is_err(),
+                "应拒绝 {tpl} current={current:?} maximum={maximum:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn existing_limit_edits_only_own_numeric_fields_and_reject_out_of_range() {
+        let db = limit_db();
+        let mut raw = limit_fixture();
+        let edit = |raw: &mut Value, id: &str, current: Option<f64>, maximum: Option<f64>| {
+            set_item_limits(raw, id, &ItemLimitsInput { current, maximum }, &db)
+        };
+        let get = |raw: &Value, id: &str| {
+            raw.pointer("/characters/pmc/Inventory/items")
+                .and_then(Value::as_array)
+                .unwrap()
+                .iter()
+                .find(|x| x.get("_id").and_then(Value::as_str) == Some(id))
+                .unwrap()
+                .clone()
+        };
+
+        edit(&mut raw, "A", Some(60.5), Some(64.25)).unwrap();
+        assert_eq!(
+            get(&raw, "A")["upd"],
+            json!({ "StackObjectsCount": 1, "Repairable": { "Durability": 60.5, "MaxDurability": 64.25, "Keep": 7 } })
+        );
+        edit(&mut raw, "A", None, Some(70.0)).unwrap();
+        assert_eq!(get(&raw, "A")["upd"]["Repairable"]["Durability"], json!(60.5));
+        assert_eq!(get(&raw, "A")["upd"]["Repairable"]["MaxDurability"], json!(70));
+        edit(&mut raw, "A", Some(0.0), None).unwrap();
+        assert_eq!(get(&raw, "A")["upd"]["Repairable"]["MaxDurability"], json!(70));
+
+        edit(&mut raw, "MED", Some(33.25), Some(400.0)).unwrap();
+        assert_eq!(get(&raw, "MED")["upd"], json!({ "MedKit": { "HpResource": 33.25, "Keep": 8 }, "Extra": { "K": 9 } }));
+        edit(&mut raw, "FUEL", Some(75.25), None).unwrap();
+        assert_eq!(
+            get(&raw, "FUEL")["upd"],
+            json!({ "Resource": { "Value": 75.25, "UnitsConsumed": 74.5, "Keep": 10 } })
+        );
+        edit(&mut raw, "FUEL", Some(0.0), Some(100.0)).unwrap();
+        assert_eq!(get(&raw, "FUEL")["upd"]["Resource"]["Value"], json!(0));
+        assert_eq!(get(&raw, "FUEL")["upd"]["Resource"]["UnitsConsumed"], json!(74.5));
+
+        let before = raw.clone();
+        for (id, current, maximum) in [
+            ("A", Some(71.0), Some(70.0)),
+            ("A", Some(-1.0), None),
+            ("A", Some(1.0), Some(100.01)),
+            ("A", Some(1.0), Some(0.0)),
+            ("MED", Some(0.0), None),
+            ("MED", Some(400.01), None),
+            ("MED", Some(100.0), Some(350.0)),
+            ("FUEL", Some(100.01), None),
+            ("FUEL", Some(-0.1), None),
+            ("FUEL", Some(50.0), Some(90.0)),
+            ("TAG", Some(0.0), None),
+            ("BARE_ARMOR", Some(1.0), None),
+            ("BARE_MED", Some(1.0), None),
+            ("BARE_FUEL", Some(1.0), None),
+            ("MISSING", Some(1.0), None),
+            ("A", None, None),
+        ] {
+            assert!(edit(&mut raw, id, current, maximum).is_err(), "应拒绝 {id} {current:?} {maximum:?}");
+            assert_eq!(raw, before, "拒绝 {id} 时不得留下半截改动");
+        }
+    }
+
+    #[test]
+    fn limit_ops_accept_camel_case_payload() {
+        let d: StashSaveData = serde_json::from_str(
+            r#"{"ops":[{"op":"addItem","tpl":"ARMOR","count":1,"limits":{"current":13.5,"maximum":42.25}},
+                       {"op":"setItemLimits","id":"A","current":12.5,"maximum":34.25}]}"#,
+        )
+        .expect("物品上限操作应接受 camelCase 输入");
+        assert!(matches!(d.ops[0], StashOp::AddItem { limits: Some(ItemLimitsInput { current: Some(c), maximum: Some(m) }), .. } if c == 13.5 && m == 42.25));
+        assert!(matches!(d.ops[1], StashOp::SetItemLimits { current: Some(c), maximum: Some(m), .. } if c == 12.5 && m == 34.25));
+    }
+
+    // ———————— SPT 5 特殊槽：模板过滤器 / 读侧投影 / 安全换位 ————————
+    const SPECIAL_DB: &str = r#"{
+      "ITEM":  { "_props": { "Width": 1, "Height": 1 } },
+      "NODE_A": { "_parent": "ITEM" },
+      "ITEM_X": { "_parent": "NODE_A", "_props": { "Width": 2, "Height": 1, "StackMaxSize": 1 } },
+      "ITEM_Y": { "_parent": "ITEM", "_props": { "Width": 1, "Height": 1 } },
+      "ITEM_PROT": { "_parent": "NODE_A", "_props": { "Width": 1, "Height": 1, "IsUnremovable": true } },
+      "POCKETS": { "_props": { "Width": 1, "Height": 1, "Grids": [
+          { "_props": { "cellsH": 1, "cellsV": 1, "name": "pocket1" } },
+          { "_props": { "cellsH": 1, "cellsV": 1, "name": "pocket2" } }
+        ], "Slots": [
+          { "_name": "SpecialSlot1", "_props": { "filters": [ { "Filter": ["NODE_A", "ITEM_Y"], "ExcludedFilter": [] } ] } },
+          { "_name": "SpecialSlot2", "_props": { "filters": [ { "Filter": ["NODE_A", "ITEM_Y"], "ExcludedFilter": [] } ] } },
+          { "_name": "SpecialSlot3", "_props": { "filters": [ { "Filter": ["NODE_A", "ITEM_Y"], "ExcludedFilter": ["ITEM_X"] } ] } },
+          { "_name": "Pockets", "_props": { "filters": [ { "Filter": ["ITEM"] } ] } }
+        ] } }
+    }"#;
+
+    fn special_db() -> (std::path::PathBuf, ItemsDb) {
+        // 宿主隔离的测试进程可能对系统临时目录无写权限；测试夹具放进工程自己的 target 下，用完即删。
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("phx-special-db-{}", new_item_id(5)));
+        fs::create_dir_all(dir.join("templates")).expect("建模板目录");
+        crate::atomic::write_atomic(
+            dir.join("templates").join("items.json"),
+            SPECIAL_DB,
+        )
+        .expect("写模板");
+        let db = ItemsDb::load_from(&dir, None);
+        (dir, db)
+    }
+
+    fn special_raw(pockets_items: Vec<Value>) -> Value {
+        let mut items = vec![
+            json!({ "_id": "EQUIP", "_tpl": "ITEM", "parentId": "STASH", "slotId": "equipment" }),
+            json!({ "_id": "POCKETS_CONT", "_tpl": "POCKETS", "parentId": "EQUIP", "slotId": "Pockets" }),
+            json!({ "_id": "NORMAL", "_tpl": "ITEM_Y", "parentId": "POCKETS_CONT", "slotId": "pocket1" }),
+        ];
+        items.extend(pockets_items);
+        json!({ "characters": { "pmc": { "Inventory": { "items": items } } } })
+    }
+
+    fn special_item(id: &str, tpl: &str, slot: &str) -> Value {
+        json!({
+            "_id": id, "_tpl": tpl, "parentId": "POCKETS_CONT", "slotId": slot,
+            "upd": { "Repairable": { "Durability": 37.5, "MaxDurability": 80, "Canary": "keep" },
+                     "StackObjectsCount": 1 },
+            "keep": { "deep": [1, 2, 3] }
+        })
+    }
+
+    #[test]
+    fn special_slots_are_projected_separately_in_template_order() {
+        let (dir, db) = special_db();
+        let raw = special_raw(vec![
+            special_item("x", "ITEM_X", "SpecialSlot1"),
+            special_item("legacy", "ITEM_Y", "SpecialSlot9"),
+        ]);
+        let items = raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap();
+        let rows = read_special_slots(items, "POCKETS_CONT", &db);
+        let names: Vec<&str> = rows.iter().map(|r| r.slot.as_str()).collect();
+        assert_eq!(names, vec!["SpecialSlot1", "SpecialSlot2", "SpecialSlot3", "SpecialSlot9"]);
+        assert_eq!(rows[0].item.as_ref().map(|r| r.id.as_str()), Some("x"));
+        assert!(rows[1].item.is_none());
+        assert!(rows[2].item.is_none());
+        assert_eq!(rows[3].item.as_ref().map(|r| r.id.as_str()), Some("legacy"));
+        let pockets: Vec<&str> = items
+            .iter()
+            .filter(|it| is_pocket_cell_item(it, "POCKETS_CONT"))
+            .filter_map(|it| it.get("_id").and_then(Value::as_str))
+            .collect();
+        assert_eq!(pockets, vec!["NORMAL"], "特殊槽不得混入普通口袋或占用 pocket1..N");
+        assert!(is_special_slot_item(&items[3], "POCKETS_CONT"));
+        assert!(!is_special_slot_item(&items[2], "POCKETS_CONT"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn special_slot_filters_follow_parent_nodes_and_exclusions() {
+        let (dir, db) = special_db();
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot1", "ITEM_X"), "父级 NODE_A 命中");
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot1", "ITEM_Y"), "具体 tpl 命中");
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot2", "ITEM_X"));
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot3", "ITEM_Y"));
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot1", "ITEM_PROT"), "父级 NODE_A 命中");
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot2", "ITEM_PROT"), "父级 NODE_A 命中");
+        assert!(db.special_slot_allows("POCKETS", "SpecialSlot3", "ITEM_PROT"), "已排除的只是 ITEM_X，不是整个父级");
+        assert!(!db.special_slot_allows("POCKETS", "SpecialSlot3", "ITEM_X"), "ExcludedFilter 优先");
+        assert!(!db.special_slot_allows("POCKETS", "pocket1", "ITEM_X"), "非特殊槽不经此入口放行");
+        assert!(!db.special_slot_allows("ITEM", "SpecialSlot1", "ITEM_X"), "未声明特殊槽的模板拒绝");
+        assert!(!db.special_slot_allows("UNKNOWN", "SpecialSlot1", "ITEM_X"));
+        assert!(db.special_slot_protected("ITEM_PROT"));
+        assert!(!db.special_slot_protected("ITEM_X"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_in_special_slot_moves_to_empty_and_keeps_everything_else() {
+        let (dir, db) = special_db();
+        let before = special_raw(vec![special_item("x", "ITEM_X", "SpecialSlot1")]);
+        let mut raw = before.clone();
+        move_in_special_slot(&mut raw, "POCKETS_CONT", "x", "SpecialSlot2", &db).expect("同族过滤器允许 X 进槽2");
+        let items = raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap();
+        let x = items.iter().find(|i| i["_id"] == "x").unwrap();
+        assert_eq!(x["slotId"], "SpecialSlot2");
+        let mut expected = special_item("x", "ITEM_X", "SpecialSlot2");
+        assert_eq!(x, &mut expected, "只允许 slotId 变化，upd / 自定义字段 / parentId 原样保留");
+        assert_eq!(items.iter().find(|i| i["_id"] == "NORMAL").unwrap()["slotId"], "pocket1");
+        assert_eq!(items.len(), 4, "不新增、不删除任何物品");
+
+        let mut bad = before.clone();
+        let err = move_in_special_slot(&mut bad, "POCKETS_CONT", "x", "SpecialSlot3", &db).unwrap_err();
+        assert!(err.contains("不符合"), "{}", err);
+        assert_eq!(bad, before, "拒绝时整档不变");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_in_special_slot_swaps_only_when_both_directions_are_valid() {
+        let (dir, db) = special_db();
+        // X 进槽2合法、Y 进槽1合法 → 互换
+        let before = special_raw(vec![
+            special_item("x", "ITEM_X", "SpecialSlot1"),
+            special_item("y", "ITEM_Y", "SpecialSlot2"),
+        ]);
+        let mut raw = before.clone();
+        move_in_special_slot(&mut raw, "POCKETS_CONT", "x", "SpecialSlot2", &db).expect("双向合法应互换");
+        let items = raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap();
+        assert_eq!(items.iter().find(|i| i["_id"] == "x").unwrap()["slotId"], "SpecialSlot2");
+        let y = items.iter().find(|i| i["_id"] == "y").unwrap();
+        assert_eq!(y["slotId"], "SpecialSlot1");
+        assert_eq!(y["upd"], special_item("y", "ITEM_Y", "SpecialSlot2")["upd"]);
+        assert_eq!(y["keep"], special_item("y", "ITEM_Y", "SpecialSlot2")["keep"]);
+
+        // Y 从槽3去槽1：Y 合法，但 X 不能进槽3（被 ExcludedFilter 拒绝）→ 整个互换拒绝
+        let before = special_raw(vec![
+            special_item("x", "ITEM_X", "SpecialSlot1"),
+            special_item("y", "ITEM_Y", "SpecialSlot3"),
+        ]);
+        let mut raw = before.clone();
+        let err = move_in_special_slot(&mut raw, "POCKETS_CONT", "y", "SpecialSlot1", &db).unwrap_err();
+        assert!(err.contains("无法互换"), "{}", err);
+        assert_eq!(raw, before, "反向不合格时不得留下单边移动");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_in_special_slot_rejects_wrong_source_target_protection_and_dirty_data() {
+        let (dir, db) = special_db();
+        let base = special_raw(vec![
+            special_item("x", "ITEM_X", "SpecialSlot1"),
+            special_item("prot", "ITEM_PROT", "SpecialSlot2"),
+        ]);
+        let mut raw = base.clone();
+        assert!(move_in_special_slot(&mut raw, "POCKETS_CONT", "NORMAL", "SpecialSlot1", &db).is_err(), "普通口袋物品不能走特殊槽换位");
+        assert!(move_in_special_slot(&mut raw, "POCKETS_CONT", "x", "pocket2", &db).is_err(), "特殊槽物品不能被塞进口袋格");
+        assert!(move_in_special_slot(&mut raw, "POCKETS_CONT", "x", "SpecialSlot9", &db).is_err(), "模板未声明的槽拒绝");
+        assert!(move_in_special_slot(&mut raw, "OTHER_POCKETS", "x", "SpecialSlot2", &db).is_err(), "不属于本口袋容器的物品拒绝");
+        assert!(move_in_special_slot(&mut raw, "POCKETS_CONT", "prot", "SpecialSlot3", &db).is_err(), "任务绑定件不搬");
+        assert!(move_in_special_slot(&mut raw, "POCKETS_CONT", "x", "SpecialSlot2", &db).is_err(), "目标槽为绑定件不能换");
+        assert_eq!(raw, base, "所有拒绝均不改内存档");
+
+        let mut dup = special_raw(vec![
+            special_item("x", "ITEM_X", "SpecialSlot1"),
+            special_item("x", "ITEM_Y", "SpecialSlot3"),
+        ]);
+        let before = dup.clone();
+        assert!(move_in_special_slot(&mut dup, "POCKETS_CONT", "x", "SpecialSlot2", &db).is_err(), "重复 id 停止");
+        assert_eq!(dup, before);
+        let mut dirty = special_raw(vec![
+            special_item("x", "ITEM_X", "SpecialSlot1"),
+            special_item("y1", "ITEM_Y", "SpecialSlot2"),
+            special_item("y2", "ITEM_Y", "SpecialSlot2"),
+        ]);
+        let before = dirty.clone();
+        assert!(move_in_special_slot(&mut dirty, "POCKETS_CONT", "x", "SpecialSlot2", &db).is_err(), "目标槽多件脏数据停止");
+        assert_eq!(dirty, before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn special_slot_operation_accepts_camel_case_payload() {
+        let d: StashSaveData = serde_json::from_str(
+            r#"{"ops":[{"op":"moveInSpecialSlot","id":"compass","slot":"SpecialSlot2"}]}"#,
+        )
+        .expect("特殊槽操作应接受 camelCase 输入");
+        assert!(matches!(&d.ops[0], StashOp::MoveInSpecialSlot { id, slot } if id == "compass" && slot == "SpecialSlot2"));
+    }
+
+    // ———————— 跨父级单件转移（网格 / 口袋 / 特殊槽） ————————
+    const TRANSFER_DB: &str = r#"{
+      "STASH": { "_props": { "Width": 1, "Height": 1, "Grids": [
+        { "_name": "hideout", "_props": { "cellsH": 4, "cellsV": 4 } } ] } },
+      "BACKPACK": { "_props": { "Width": 2, "Height": 2, "Grids": [
+        { "_name": "main", "_props": { "cellsH": 3, "cellsV": 3 } } ] } },
+      "RIG": { "_props": { "Width": 2, "Height": 2, "Grids": [
+        { "_name": "1", "_props": { "cellsH": 2, "cellsV": 1 } },
+        { "_name": "2", "_props": { "cellsH": 2, "cellsV": 2 } } ] } },
+      "POCKETS": { "_props": { "Width": 1, "Height": 1, "Grids": [
+          { "_props": { "cellsH": 1, "cellsV": 1, "name": "pocket1" } },
+          { "_props": { "cellsH": 1, "cellsV": 1, "name": "pocket2" } }
+        ], "Slots": [
+          { "_name": "SpecialSlot1", "_props": { "filters": [ { "Filter": ["NODE_A", "ITEM_Y"], "ExcludedFilter": [] } ] } },
+          { "_name": "SpecialSlot2", "_props": { "filters": [ { "Filter": ["NODE_A", "ITEM_Y"], "ExcludedFilter": [] } ] } },
+          { "_name": "SpecialSlot3", "_props": { "filters": [ { "Filter": ["NODE_A", "ITEM_Y"], "ExcludedFilter": ["ITEM_X"] } ] } }
+        ] } },
+      "BASE": { "_props": { "Width": 1, "Height": 1 } },
+      "NODE_A": { "_parent": "BASE" },
+      "ITEM_X": { "_parent": "NODE_A", "_props": { "Width": 2, "Height": 1, "StackMaxSize": 1 } },
+      "ITEM_Y": { "_parent": "BASE", "_props": { "Width": 1, "Height": 1, "StackMaxSize": 1 } },
+      "ITEM_TALL": { "_parent": "BASE", "_props": { "Width": 1, "Height": 2, "StackMaxSize": 1 } },
+      "ITEM_BIG": { "_parent": "BASE", "_props": { "Width": 2, "Height": 2, "StackMaxSize": 1 } },
+      "ITEM_PROT": { "_parent": "NODE_A", "_props": { "Width": 1, "Height": 1, "IsUnremovable": true } },
+      "ITEM_ONLY": { "_parent": "NODE_A", "_props": { "Width": 1, "Height": 1, "IsSpecialSlotOnly": true } },
+      "GUN": { "_parent": "BASE", "_props": { "Width": 2, "Height": 1, "RecoilForceUp": 80 } },
+      "ARMOR": { "_parent": "BASE", "_props": { "Width": 2, "Height": 2 } },
+      "PLATE": { "_parent": "BASE", "_props": { "Width": 1, "Height": 1 } }
+    }"#;
+
+    fn transfer_db() -> (String, ItemsDb) {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("phx-transfer-db-{}", new_item_id(9)));
+        fs::create_dir_all(dir.join("templates")).expect("建模板目录");
+        crate::atomic::write_atomic(
+            dir.join("templates").join("items.json"),
+            TRANSFER_DB,
+        )
+        .expect("写模板");
+        let db = ItemsDb::load_from(&dir, None);
+        (dir.to_string_lossy().into_owned(), db)
+    }
+
+    fn transfer_raw(extra: Vec<Value>) -> Value {
+        let mut items = vec![
+            json!({ "_id": "STASH", "_tpl": "STASH", "parentId": "OUTSIDE" }),
+            json!({ "_id": "EQUIP", "_tpl": "ITEM_Y", "parentId": "STASH", "slotId": "equipment" }),
+            json!({ "_id": "POCKETS_CONT", "_tpl": "POCKETS", "parentId": "EQUIP", "slotId": "Pockets" }),
+        ];
+        items.extend(extra);
+        json!({
+            "characters": { "pmc": { "Inventory": {
+                "stash": "STASH", "equipment": "EQUIP", "items": items
+            }, "StashRowsBonusCount": 0 } },
+            "outside": { "keep": [1, 2, 3] }
+        })
+    }
+
+    fn t_item(id: &str, tpl: &str, parent: &str, slot: &str, loc: Option<Value>) -> Value {
+        let mut it = json!({
+            "_id": id, "_tpl": tpl, "parentId": parent, "slotId": slot,
+            "upd": { "Repairable": { "Durability": 37.5, "MaxDurability": 80, "Canary": "keep" },
+                     "StackObjectsCount": 1 },
+            "keep": { "deep": [1, 2, 3] }
+        });
+        if let Some(l) = loc {
+            it.as_object_mut().unwrap().insert("location".into(), l);
+        }
+        it
+    }
+
+    fn t_grid(id: &str, tpl: &str, x: i64, y: i64, vertical: bool) -> Value {
+        t_item(id, tpl, "STASH", "hideout", Some(json!({
+            "x": x, "y": y, "r": if vertical { "Vertical" } else { "Horizontal" }
+        })))
+    }
+
+    fn t_sub(id: &str, tpl: &str, parent: &str, slot: &str, x: i64, y: i64, vertical: bool) -> Value {
+        t_item(id, tpl, parent, slot, Some(json!({
+            "x": x, "y": y, "r": if vertical { "Vertical" } else { "Horizontal" }
+        })))
+    }
+
+    fn t_pocket(id: &str, tpl: &str, slot: &str) -> Value {
+        t_item(id, tpl, "POCKETS_CONT", slot, Some(json!({ "x": 0, "y": 0, "r": "Horizontal" })))
+    }
+
+    fn t_special(id: &str, tpl: &str, slot: &str) -> Value {
+        t_item(id, tpl, "POCKETS_CONT", slot, None)
+    }
+
+    fn t_grid_req(
+        item: &str, from: &str, to: &str, slot: Option<&str>, x: i64, y: i64, rot: bool,
+    ) -> StashTransferRequest {
+        let mut dest = json!({ "x": x, "y": y, "rot": rot });
+        if let Some(s) = slot {
+            dest["slotId"] = json!(s);
+        }
+        serde_json::from_value(json!({
+            "itemId": item, "fromParentId": from, "toParentId": to, "destination": dest
+        }))
+        .expect("camelCase 转移请求应可反序列化")
+    }
+
+    fn t_slot_req(item: &str, from: &str, to: &str, slot: &str) -> StashTransferRequest {
+        serde_json::from_value(json!({
+            "itemId": item, "fromParentId": from, "toParentId": to,
+            "destination": { "slotId": slot }
+        }))
+        .expect("camelCase 槽位请求应可反序列化")
+    }
+
+    fn t_item_ref<'a>(raw: &'a Value, id: &str) -> &'a Value {
+        raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap()
+            .iter().find(|i| i["_id"] == id).unwrap()
+    }
+
+    fn t_count(raw: &Value) -> usize {
+        raw.pointer("/characters/pmc/Inventory/items").unwrap().as_array().unwrap().len()
+    }
+
+    #[test]
+    fn transfer_request_contract_is_camel_case_and_rejects_unknown_fields() {
+        let req: StashTransferRequest = serde_json::from_str(
+            r#"{"itemId":"a","fromParentId":"STASH","toParentId":"BOX","destination":{"slotId":"main","x":2,"y":1,"rot":true}}"#,
+        ).unwrap();
+        assert_eq!(req.item_id, "a");
+        assert_eq!(req.from_parent_id, "STASH");
+        assert_eq!(req.destination.slot_id.as_deref(), Some("main"));
+        assert_eq!((req.destination.x, req.destination.y, req.destination.rot), (Some(2), Some(1), Some(true)));
+        let slot: StashTransferRequest = serde_json::from_str(
+            r#"{"itemId":"a","fromParentId":"P","toParentId":"P","destination":{"slotId":"SpecialSlot1"}}"#,
+        ).unwrap();
+        assert_eq!((slot.destination.x, slot.destination.y, slot.destination.rot), (None, None, None));
+        assert!(serde_json::from_str::<StashTransferRequest>(
+            r#"{"itemId":"a","fromParentId":"P","toParentId":"P","destination":{"slotId":"pocket1"},"ops":[]}"#,
+        ).is_err(), "不接受随请求夹带 op 列表");
+        assert!(serde_json::from_str::<StashTransferDestination>(
+            r#"{"slotId":"pocket1","gridIndex":0}"#,
+        ).is_err(), "不猜 gridIndex，只认模板原名");
+    }
+
+    #[test]
+    fn transfer_moves_pocket_to_special_and_back_without_touching_other_data() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_pocket("normal", "ITEM_Y", "pocket1"),
+            t_special("x", "ITEM_X", "SpecialSlot1"),
+        ]);
+        let mut raw = before.clone();
+        let to_special = t_slot_req("normal", "POCKETS_CONT", "POCKETS_CONT", "SpecialSlot2");
+        transfer_stash_item(&mut raw, "STASH", &to_special, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "normal"), &t_special("normal", "ITEM_Y", "SpecialSlot2"));
+        assert_eq!(t_item_ref(&raw, "x"), t_item_ref(&before, "x"));
+        assert_eq!(raw["outside"], before["outside"]);
+        assert_eq!(t_count(&raw), t_count(&before));
+
+        let to_pocket = t_slot_req("normal", "POCKETS_CONT", "POCKETS_CONT", "pocket2");
+        transfer_stash_item(&mut raw, "STASH", &to_pocket, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "normal"), &t_pocket("normal", "ITEM_Y", "pocket2"));
+        assert_eq!(t_item_ref(&raw, "x"), t_item_ref(&before, "x"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_special_to_special_is_bidirectional_and_special_only_stays_in_slots() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_special("x", "ITEM_X", "SpecialSlot1"),
+            t_special("y", "ITEM_Y", "SpecialSlot2"),
+            t_special("only", "ITEM_ONLY", "SpecialSlot3"),
+        ]);
+        let mut raw = before.clone();
+        let req = t_slot_req("x", "POCKETS_CONT", "POCKETS_CONT", "SpecialSlot2");
+        transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "x"), &t_special("x", "ITEM_X", "SpecialSlot2"));
+        assert_eq!(t_item_ref(&raw, "y"), &t_special("y", "ITEM_Y", "SpecialSlot1"));
+        assert_eq!(t_item_ref(&raw, "only"), t_item_ref(&before, "only"));
+        assert_eq!(raw["outside"], before["outside"]);
+        assert_eq!(t_count(&raw), t_count(&before));
+
+        // 只许留特殊槽的物品不能进普通格，但可在双向都合法的特殊槽间换位。
+        let mut only = before.clone();
+        for req in [
+            t_slot_req("only", "POCKETS_CONT", "POCKETS_CONT", "pocket1"),
+            t_grid_req("only", "POCKETS_CONT", "STASH", None, 1, 0, false),
+        ] {
+            let err = transfer_stash_item(&mut only, "STASH", &req, &dir, &db).unwrap_err();
+            assert!(err.contains("只能留在特殊槽"), "{}", err);
+            assert_eq!(only, before);
+        }
+        let ok = t_slot_req("only", "POCKETS_CONT", "POCKETS_CONT", "SpecialSlot2");
+        transfer_stash_item(&mut only, "STASH", &ok, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&only, "only")["slotId"], "SpecialSlot2");
+        assert_eq!(t_item_ref(&only, "y")["slotId"], "SpecialSlot3");
+        assert!(t_item_ref(&only, "only").get("location").is_none());
+
+        // Y 从被排除 X 的槽 3 去槽 1：X 无法换回槽 3，必须整次拒绝，不留单边移动。
+        let before = transfer_raw(vec![
+            t_special("x", "ITEM_X", "SpecialSlot1"),
+            t_special("y", "ITEM_Y", "SpecialSlot3"),
+        ]);
+        let mut bad = before.clone();
+        let req = t_slot_req("y", "POCKETS_CONT", "POCKETS_CONT", "SpecialSlot1");
+        let err = transfer_stash_item(&mut bad, "STASH", &req, &dir, &db).unwrap_err();
+        assert!(err.contains("不符合目标特殊槽"), "{}", err);
+        assert_eq!(bad, before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_grid_repositions_and_rotates_without_normalizing_unknown_location_fields() {
+        let (dir, db) = transfer_db();
+        let mut tall = t_grid("tall", "ITEM_TALL", 0, 0, false);
+        tall["location"]["custom"] = json!({"keep": true});
+        let before = transfer_raw(vec![tall]);
+        let mut raw = before.clone();
+        let req = t_grid_req("tall", "STASH", "STASH", None, 2, 1, true);
+        transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap();
+        let moved = t_item_ref(&raw, "tall");
+        assert_eq!(moved["location"]["x"], 2);
+        assert_eq!(moved["location"]["y"], 1);
+        assert_eq!(moved["location"]["r"], "Vertical");
+        assert_eq!(moved["location"]["custom"], json!({"keep": true}));
+        assert_eq!(moved["upd"], before["characters"]["pmc"]["Inventory"]["items"][3]["upd"]);
+        assert_eq!(moved["keep"], before["characters"]["pmc"]["Inventory"]["items"][3]["keep"]);
+        assert_eq!(raw["outside"], before["outside"]);
+        assert_eq!(t_count(&raw), t_count(&before));
+        let back = t_grid_req("tall", "STASH", "STASH", None, 2, 1, false);
+        transfer_stash_item(&mut raw, "STASH", &back, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "tall")["location"]["r"], "Horizontal");
+        assert_eq!(t_item_ref(&raw, "tall")["location"]["custom"], json!({"keep": true}));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_grid_swap_moves_b_to_source_anchor_keeping_b_orientation() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_grid("s", "ITEM_X", 0, 0, false),
+            t_grid("b", "ITEM_TALL", 2, 0, false),
+        ]);
+        let mut raw = before.clone();
+        let req = t_grid_req("s", "STASH", "STASH", None, 2, 0, true);
+        transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "s"), &t_grid("s", "ITEM_X", 2, 0, true));
+        assert_eq!(t_item_ref(&raw, "b"), &t_grid("b", "ITEM_TALL", 0, 0, false));
+        assert_eq!(t_count(&raw), t_count(&before));
+        assert_eq!(raw["outside"], before["outside"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_grid_and_special_slot_swap_both_directions_and_roundtrip() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_grid("s", "ITEM_X", 0, 0, false),
+            t_special("y", "ITEM_Y", "SpecialSlot2"),
+        ]);
+        let mut raw = before.clone();
+        let req = t_slot_req("s", "STASH", "POCKETS_CONT", "SpecialSlot2");
+        transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "s"), &t_special("s", "ITEM_X", "SpecialSlot2"));
+        assert_eq!(t_item_ref(&raw, "y"), &t_grid("y", "ITEM_Y", 0, 0, false));
+        assert_eq!(t_count(&raw), t_count(&before));
+        assert_eq!(raw["outside"], before["outside"]);
+
+        let undo = t_slot_req("y", "STASH", "POCKETS_CONT", "SpecialSlot2");
+        transfer_stash_item(&mut raw, "STASH", &undo, &dir, &db).unwrap();
+        assert_eq!(raw, before, "交换再换回只恢复落位字段，其他数据全程原样");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_uses_exact_template_grids_for_nested_containers_and_multipage_rigs() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_grid("pack", "BACKPACK", 0, 0, false),
+            t_sub("inpack", "ITEM_X", "pack", "main", 0, 0, false),
+            t_grid("rig", "RIG", 2, 0, false),
+        ]);
+        let mut raw = before.clone();
+        let req = t_grid_req("inpack", "pack", "rig", Some("2"), 1, 0, true);
+        transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "inpack"), &t_sub("inpack", "ITEM_X", "rig", "2", 1, 0, true));
+        assert_eq!(t_item_ref(&raw, "pack"), t_item_ref(&before, "pack"));
+        assert_eq!(t_item_ref(&raw, "rig"), t_item_ref(&before, "rig"));
+        assert_eq!(t_count(&raw), t_count(&before));
+
+        // RIG 的 "1" 只有一行：2×1 旋转成 1×2 越界；不能拿另一页的尺寸凑数。
+        let before_reject = raw.clone();
+        let too_tall = t_grid_req("inpack", "rig", "rig", Some("1"), 0, 0, true);
+        let err = transfer_stash_item(&mut raw, "STASH", &too_tall, &dir, &db).unwrap_err();
+        assert!(err.contains("超出仓库范围"), "{}", err);
+        assert_eq!(raw, before_reject);
+
+        let bad_grids = transfer_raw(vec![
+            t_grid("pack", "BACKPACK", 0, 0, false),
+            t_grid("rig", "RIG", 2, 0, false),
+            t_grid("s", "ITEM_Y", 0, 2, false),
+        ]);
+        raw = bad_grids.clone();
+        for req in [
+            t_grid_req("s", "STASH", "rig", Some("9"), 0, 0, false),
+            t_grid_req("s", "STASH", "pack", Some("hideout"), 0, 0, false),
+            t_grid_req("s", "STASH", "pack", None, 0, 0, false),
+            t_grid_req("s", "STASH", "EQUIP", Some("main"), 0, 0, false),
+            t_grid_req("s", "STASH", "POCKETS_CONT", Some("main"), 0, 0, false),
+            t_grid_req("s", "STASH", "STASH", Some("hideout"), 0, 0, false),
+        ] {
+            let err = transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap_err();
+            assert!(!err.is_empty());
+            assert_eq!(raw, bad_grids, "拒绝 {}: {}", req.to_parent_id, err);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_swaps_item_inside_backpack_with_a_container_from_stash_grid() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_grid("pack", "BACKPACK", 0, 0, false),
+            t_sub("inpack", "ITEM_X", "pack", "main", 0, 0, false),
+            t_grid("rig", "RIG", 2, 0, false),
+        ]);
+        let mut raw = before.clone();
+        let req = t_grid_req("inpack", "pack", "STASH", None, 2, 0, true);
+        transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap();
+        assert_eq!(t_item_ref(&raw, "inpack"), &t_grid("inpack", "ITEM_X", 2, 0, true));
+        assert_eq!(t_item_ref(&raw, "rig"), &t_sub("rig", "RIG", "pack", "main", 0, 0, false));
+        assert_eq!(t_item_ref(&raw, "pack"), t_item_ref(&before, "pack"));
+        assert_eq!(t_count(&raw), t_count(&before));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_rejects_mutual_overlap_ancestor_cycles_and_self_containment() {
+        let (dir, db) = transfer_db();
+        let before = transfer_raw(vec![
+            t_grid("s", "ITEM_X", 1, 0, false),
+            t_grid("b", "ITEM_BIG", 0, 1, false),
+        ]);
+        let mut raw = before.clone();
+        let req = t_grid_req("s", "STASH", "STASH", None, 0, 1, false);
+        let err = transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap_err();
+        assert!(err.contains("互换后两件物品会重叠"), "{}", err);
+        assert_eq!(raw, before);
+
+        let before = transfer_raw(vec![
+            t_grid("rigtop", "RIG", 0, 0, false),
+            t_sub("inner", "BACKPACK", "rigtop", "2", 0, 0, false),
+        ]);
+        let mut raw = before.clone();
+        let req = t_grid_req("rigtop", "STASH", "inner", Some("main"), 0, 0, false);
+        let err = transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap_err();
+        assert!(err.contains("自己的后代容器"), "{}", err);
+        assert_eq!(raw, before);
+        let req = t_grid_req("rigtop", "STASH", "rigtop", Some("2"), 0, 0, false);
+        let err = transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap_err();
+        assert!(err.contains("放进它自己"), "{}", err);
+        assert_eq!(raw, before);
+
+        let before = transfer_raw(vec![
+            t_grid("pack", "BACKPACK", 0, 0, false),
+            t_sub("s", "ITEM_Y", "pack", "main", 0, 0, false),
+        ]);
+        let mut raw = before.clone();
+        let req = t_grid_req("s", "pack", "STASH", None, 0, 0, false);
+        let err = transfer_stash_item(&mut raw, "STASH", &req, &dir, &db).unwrap_err();
+        assert!(err.contains("包含该物品的容器与它互换"), "{}", err);
+        assert_eq!(raw, before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_rejects_weapons_protected_unknown_assembled_and_protected_target_without_mutation() {
+        let (dir, db) = transfer_db();
+        let check = |before: &Value, req: &StashTransferRequest, needle: &str| {
+            let mut raw = before.clone();
+            let err = transfer_stash_item(&mut raw, "STASH", req, &dir, &db).unwrap_err();
+            assert!(err.contains(needle), "期望“{needle}”，实际：{err}");
+            assert_eq!(raw, *before, "拒绝后原档（含未改的占位物品）必须原样");
+        };
+        let gun = transfer_raw(vec![t_grid("gun", "GUN", 0, 0, false)]);
+        check(&gun, &t_grid_req("gun", "STASH", "STASH", None, 0, 2, false), "武器");
+        let prot = transfer_raw(vec![t_grid("prot", "ITEM_PROT", 0, 0, false)]);
+        check(&prot, &t_grid_req("prot", "STASH", "STASH", None, 0, 2, false), "任务或剧情绑定");
+        let unknown = transfer_raw(vec![t_grid("mod", "MODDED", 0, 0, false)]);
+        check(&unknown, &t_grid_req("mod", "STASH", "STASH", None, 0, 2, false), "不在当前物品库");
+        let armor = transfer_raw(vec![
+            t_grid("armor", "ARMOR", 0, 0, false),
+            json!({ "_id": "plate", "_tpl": "PLATE", "parentId": "armor", "slotId": "Soft_armor_front", "keep": 7 }),
+        ]);
+        check(&armor, &t_grid_req("armor", "STASH", "STASH", None, 2, 0, false), "带子件");
+        let occupied = transfer_raw(vec![
+            t_grid("s", "ITEM_Y", 0, 0, false),
+            t_grid("prot", "ITEM_PROT", 1, 0, false),
+        ]);
+        check(&occupied, &t_grid_req("s", "STASH", "STASH", None, 1, 0, false), "任务或剧情绑定");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_rejects_multi_overlap_bounds_stale_parent_and_malformed_destination() {
+        let (dir, db) = transfer_db();
+        let check = |before: &Value, req: &StashTransferRequest, needle: &str| {
+            let mut raw = before.clone();
+            let err = transfer_stash_item(&mut raw, "STASH", req, &dir, &db).unwrap_err();
+            assert!(err.contains(needle), "期望“{needle}”，实际：{err}");
+            assert_eq!(raw, *before);
+        };
+        let crowded = transfer_raw(vec![
+            t_grid("s", "ITEM_BIG", 0, 2, false),
+            t_grid("b1", "ITEM_TALL", 1, 0, false),
+            t_grid("b2", "ITEM_TALL", 2, 0, false),
+        ]);
+        check(&crowded, &t_grid_req("s", "STASH", "STASH", None, 1, 0, false), "多件物品重叠");
+        let one = transfer_raw(vec![t_grid("s", "ITEM_BIG", 0, 0, false)]);
+        check(&one, &t_grid_req("s", "STASH", "STASH", None, 3, 0, false), "超出仓库范围");
+        check(&one, &t_grid_req("s", "STASH", "STASH", None, -1, 0, false), "超出仓库范围");
+        let normal = transfer_raw(vec![t_grid("s", "ITEM_Y", 0, 0, false)]);
+        check(&normal, &t_grid_req("s", "OTHER", "STASH", None, 0, 2, false), "来源位置已经变化");
+        let malformed: StashTransferRequest = serde_json::from_value(json!({
+            "itemId": "s", "fromParentId": "STASH", "toParentId": "STASH",
+            "destination": { "x": 1, "y": 2 }
+        })).unwrap();
+        check(&normal, &malformed, "同时提供 x、y、rot");
+        let missing: StashTransferRequest = serde_json::from_value(json!({
+            "itemId": "s", "fromParentId": "STASH", "toParentId": "STASH", "destination": {}
+        })).unwrap();
+        check(&normal, &missing, "必须提供网格坐标");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_rejects_dirty_occupancy_duplicate_ids_and_invalid_pockets() {
+        let (dir, db) = transfer_db();
+        let check = |before: &Value, req: &StashTransferRequest, needle: &str| {
+            let mut raw = before.clone();
+            let err = transfer_stash_item(&mut raw, "STASH", req, &dir, &db).unwrap_err();
+            assert!(err.contains(needle), "期望“{needle}”，实际：{err}");
+            assert_eq!(raw, *before);
+        };
+        let dirty = transfer_raw(vec![
+            t_grid("s", "ITEM_Y", 0, 0, false),
+            json!({ "_id": "dirty", "_tpl": "ITEM_Y", "parentId": "STASH", "slotId": "hideout" }),
+        ]);
+        check(&dirty, &t_grid_req("s", "STASH", "STASH", None, 1, 0, false), "位置数据异常");
+        let duplicates = transfer_raw(vec![
+            t_grid("dup", "ITEM_Y", 0, 0, false),
+            t_grid("dup", "ITEM_Y", 2, 0, false),
+        ]);
+        check(&duplicates, &t_grid_req("dup", "STASH", "STASH", None, 1, 0, false), "编号重复");
+        let wide = transfer_raw(vec![t_grid("s", "ITEM_X", 0, 0, false)]);
+        check(&wide, &t_slot_req("s", "STASH", "POCKETS_CONT", "pocket1"), "只有 1×1");
+        let normal = transfer_raw(vec![t_grid("s", "ITEM_Y", 0, 0, false)]);
+        check(&normal, &t_slot_req("s", "STASH", "POCKETS_CONT", "pocket9"), "目标不是模板声明");
+        check(&normal, &t_slot_req("s", "STASH", "POCKETS_CONT", "SpecialSlot9"), "没有声明这个特殊槽");
+        check(&normal, &t_grid_req("s", "STASH", "POCKETS_CONT", None, 0, 0, false), "只接受 slotId");
+        let legacy = transfer_raw(vec![t_special("s", "ITEM_Y", "SpecialSlot9")]);
+        check(&legacy, &t_slot_req("s", "POCKETS_CONT", "POCKETS_CONT", "SpecialSlot2"), "没有声明这个特殊槽");
+        let dirty_pocket = transfer_raw(vec![
+            t_pocket("s", "ITEM_Y", "pocket1"),
+            t_pocket("other", "ITEM_Y", "pocket1"),
+        ]);
+        check(&dirty_pocket, &t_grid_req("s", "POCKETS_CONT", "STASH", None, 0, 0, false), "来源槽位里不止一件");
         let _ = fs::remove_dir_all(&dir);
     }
 }

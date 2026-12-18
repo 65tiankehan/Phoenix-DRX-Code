@@ -3,7 +3,7 @@
   // 26 稿新增填充：成长经验脚注 / 装备速览（实读仓库装备槽）/ Scav 卡账号 ID 与版本
   import { onMount } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
-  import { goto } from '$app/navigation'
+  import { beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { listen } from '@tauri-apps/api/event'
   import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
@@ -25,6 +25,7 @@
   import PhxSegmented from '$lib/components/PhxSegmented.svelte'
   import PhxSwitch from '$lib/components/PhxSwitch.svelte'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
+  import { createSerialSaver } from '$lib/serialSave'
 
   type Mode = 'pmc' | 'scav'
   /** 页内分区：概览 / 形象服装（稿图 31；导航裁决 2026-10-24） */
@@ -47,6 +48,18 @@
   let opts = $state<PhxCharOptions | null>(null)
   let mode = $state<Mode>('pmc')
   let saving = $state(false)
+  /** 草稿版本只在用户编辑时推进，保存成功后只确认“实际写出的那一版”。 */
+  let editRevision = $state(0)
+  let savedRevision = $state(0)
+  let clothRevision = $state(0)
+  let pendingLeave: string | null = null
+  let leaving = false
+  let clothTask: Promise<boolean> | undefined
+  let overviewTask: Promise<boolean> | undefined
+  let refreshRequest = 0
+  let clothRequest = 0
+  /** 服装读取/保存都必须绑定到这份草稿所属的档案，不能跟随全局 current。 */
+  let clothProfileId = ''
   /** 「准备转生」确认弹窗开关与进行中标记 */
   let prepOpen = $state(false)
   let prepBusy = $state(false)
@@ -58,6 +71,11 @@
   let expText = $state('')
 
   const cur = $derived(mode === 'pmc' ? pmc : scav)
+  const overviewDirty = $derived(editRevision !== savedRevision)
+
+  function markEdited(): void {
+    editRevision++
+  }
 
   /** 健康九格：稿图顺序（右腿在前） */
   const HEALTH_CELLS: { key: keyof PhxCharHealth }[] = [
@@ -105,7 +123,8 @@
 
   /** 数值口径统一：非负整数 */
   function snap(n: number): number {
-    return Math.max(0, Math.trunc(Number(n) || 0))
+    const v = Math.trunc(Number(n) || 0)
+    return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, v))
   }
 
   /**
@@ -134,61 +153,89 @@
     expText = s ? s.experience.toLocaleString('en-US') : ''
   }
 
-  /** 全量刷新：当前档案 → 全量角色数据 + 选项（服务器经验表 / 语音 / 头型 / 口袋） */
-  async function refresh(): Promise<void> {
+  /** 全量刷新：当前档案 → 全量角色数据 + 选项（服务器经验表 / 语音 / 头型 / 口袋）。 */
+  async function refresh(canCommit: () => boolean = () => true, pinnedId?: string): Promise<boolean> {
+    if (!canCommit()) return false
+    const request = ++refreshRequest
+    const canCommitNow = () => request === refreshRequest && canCommit()
     booting = true
-    const id = await phxProfile.current()
-    currentId = id ?? ''
-    if (!currentId) {
-      meta = null
-      pmc = null
-      scav = null
-      pmcStash = null
-      scavEquip = null
-      syncExpText(null)
-      booting = false
-      return
+    try {
+      const id = (pinnedId ?? (await phxProfile.current())) ?? ''
+      if (!canCommitNow()) return false
+      if (!id) {
+        currentId = ''
+        meta = null
+        pmc = null
+        scav = null
+        pmcStash = null
+        scavEquip = null
+        syncExpText(null)
+        return true
+      }
+      const [data, options, stashData, scavData] = await Promise.all([
+        phxChar.load(id),
+        phxChar.options(),
+        // 装备速览数据（26 稿）：仓库装备槽 + Scav 装备槽，随页签取用
+        phxStash.load(id),
+        phxScav.load(id)
+      ])
+      if (!canCommitNow()) return false
+      // id 与数据在同一次提交里更新，读取期间旧档仍归旧档，不会拿旧数据写进新档。
+      currentId = id
+      opts = options
+      pmcStash = stashData
+      scavEquip = scavData
+      if (!data) {
+        meta = null
+        pmc = null
+        scav = null
+        syncExpText(null)
+        return true
+      }
+      meta = {
+        side: data.side,
+        aid: data.aid,
+        gameVersion: data.gameVersion,
+        prestigeMax: data.prestigeMax ?? 0,
+        prestigeRecords: data.prestigeRecords ?? 0,
+        prestigePending: data.prestigePending ?? null
+      }
+      pmc = normalizeSide(data.pmc)
+      scav = normalizeSide(data.scav)
+      syncExpText(cur)
+      return true
+    } finally {
+      if (request === refreshRequest) booting = false
     }
-    const [data, options, stashData, scavData] = await Promise.all([
-      phxChar.load(currentId),
-      phxChar.options(),
-      // 装备速览数据（26 稿）：仓库装备槽 + Scav 装备槽，随页签取用
-      phxStash.load(currentId),
-      phxScav.load(currentId)
-    ])
-    opts = options
-    pmcStash = stashData
-    scavEquip = scavData
-    if (!data) {
-      meta = null
-      pmc = null
-      scav = null
-      syncExpText(null)
-      booting = false
-      return
-    }
-    meta = {
-      side: data.side,
-      aid: data.aid,
-      gameVersion: data.gameVersion,
-      prestigeMax: data.prestigeMax ?? 0,
-      prestigeRecords: data.prestigeRecords ?? 0,
-      prestigePending: data.prestigePending ?? null
-    }
-    pmc = normalizeSide(data.pmc)
-    scav = normalizeSide(data.scav)
-    syncExpText(cur)
-    booting = false
   }
 
-  /** 经验输入：剥离非数字，同步等级（只升不降怪癖不复刻，直接按表换算） */
-  function onExpInput(): void {
+  /**
+   * 经验输入：剥离非数字，同步等级（只升不降怪癖不复刻，直接按表换算）。
+   * 清空只是替换文本的中间态，不能把经验写成 0；失焦时还原为最后有效值。
+   * 回写 DOM 是必要的：例如旧显示就是 "0" 时，仅再次把 expText 设为 "0"
+   * 不会让 Svelte 清掉输入框里残留的非数字文本。
+   */
+  function onExpInput(e: Event): void {
     if (!cur) return
-    const digits = expText.replace(/[^\d]/g, '')
+    const input = e.currentTarget as HTMLInputElement
+    const raw = input.value
+    const digits = raw.replace(/[^\d]/g, '')
+    if (!digits) {
+      if (raw !== '') input.value = expText
+      return
+    }
     const exp = snap(Number(digits))
-    cur.experience = exp
+    if (exp !== cur.experience) {
+      cur.experience = exp
+      cur.level = Math.max(1, levelFromExp(exp))
+      markEdited()
+    }
     expText = exp.toLocaleString('en-US')
-    cur.level = Math.max(1, levelFromExp(exp))
+    input.value = expText
+  }
+
+  function onExpBlur(e: FocusEvent): void {
+    ;(e.currentTarget as HTMLInputElement).value = expText
   }
 
   /** 等级步进：钳 1..maxLevel，等级变化时把经验推到新区间起点 */
@@ -199,6 +246,7 @@
     cur.level = next
     cur.experience = expStart(next)
     syncExpText(cur)
+    markEdited()
   }
 
   /** 转生等级上限：服务端模板读不到（0）时整行不出现，不猜一个上限出来 */
@@ -207,7 +255,10 @@
   /** 转生步进：钳 0..上限；Scav 没有转生，只有 PMC 可改 */
   function onPrestigeStep(delta: number): void {
     if (!cur || mode !== 'pmc' || prestigeMax <= 0) return
-    cur.prestige = Math.min(prestigeMax, Math.max(0, cur.prestige + delta))
+    const next = Math.min(prestigeMax, Math.max(0, cur.prestige + delta))
+    if (next === cur.prestige) return
+    cur.prestige = next
+    markEdited()
   }
 
   /** 经验滑条：映射当前等级区间 [expStart, expEnd) */
@@ -219,8 +270,12 @@
     const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
     const start = expStart(cur.level)
     const end = expEnd(cur.level)
-    cur.experience = Math.floor(start + ratio * Math.max(1, end - start - 1))
-    syncExpText(cur)
+    const next = Math.floor(start + ratio * Math.max(1, end - start - 1))
+    if (next !== cur.experience) {
+      cur.experience = next
+      syncExpText(cur)
+      markEdited()
+    }
   }
 
   /** 滑条键盘支持：方向键微调，Home/End 到区间两端 */
@@ -237,8 +292,12 @@
     else return
     e.preventDefault()
     ratio = Math.min(1, Math.max(0, ratio))
-    cur.experience = Math.floor(start + ratio * span)
-    syncExpText(cur)
+    const next = Math.floor(start + ratio * span)
+    if (next !== cur.experience) {
+      cur.experience = next
+      syncExpText(cur)
+      markEdited()
+    }
   }
 
   const slideRatio = $derived.by(() => {
@@ -277,9 +336,27 @@
     return v ? t('char.meta.loaded', { v }) : t('char.meta.loadedPlain')
   })
 
-  function setVital(key: keyof PhxCharHealth, part: 'current' | 'maximum', raw: string): void {
+  function setVital(
+    key: keyof PhxCharHealth,
+    part: 'current' | 'maximum',
+    e: Event
+  ): void {
     if (!cur) return
-    cur.health[key][part] = vitalNum(Number(raw))
+    const input = e.currentTarget as HTMLInputElement
+    const raw = input.value
+    // 数字框清空/单独负号是键入中间态；不写入 0，失焦恢复最后有效值。
+    if (raw.trim() === '' || !Number.isFinite(Number(raw))) return
+    const next = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number(raw)))
+    if (next !== cur.health[key][part]) {
+      cur.health[key][part] = next
+      markEdited()
+    }
+    if (Number(raw) !== next) input.value = String(next)
+  }
+
+  function onVitalBlur(key: keyof PhxCharHealth, part: 'current' | 'maximum', e: Event): void {
+    if (!cur) return
+    ;(e.currentTarget as HTMLInputElement).value = String(cur.health[key][part])
   }
 
   const voiceOpts = $derived((opts?.voices ?? []).map((o) => ({ value: o.id, label: o.name })))
@@ -307,54 +384,142 @@
     return !sameOwned || clothHead !== cloth.currentHead || clothVoice !== cloth.currentVoice
   })
   const unlockAll = $derived(cloth ? cloth.suits.length > 0 && clothOwned.size === cloth.suits.length : false)
+  const hasUnsavedDrafts = $derived(overviewDirty || Boolean(cloth && clothDirty))
 
-  async function refreshClothing(): Promise<void> {
+  /** 换档读取前清掉旧档服装；读取失败只留下失败态，绝不让旧档选项继续可编辑。 */
+  function resetClothing(loadFailed = false): void {
+    cloth = null
+    clothProfileId = ''
+    clothOwned.clear()
+    clothHead = ''
+    clothVoice = ''
+    clothLoaded = loadFailed
+  }
+
+  async function refreshClothing(expectedRevision?: number, profileId?: string): Promise<boolean> {
+    const request = ++clothRequest
+    const pinned = profileId !== undefined
     try {
-      const d = await phxClothing.load()
+      const id = profileId ?? (await phxProfile.current()) ?? ''
+      if (request !== clothRequest) return false
+      if (!id) {
+        if (!pinned) resetClothing(true)
+        return false
+      }
+      // 先撤下别的档案的旧基线；不置失败态，加载中显示等待。
+      if (clothProfileId !== id) resetClothing(false)
+      const d = await phxClothing.load(id)
+      if (request !== clothRequest) return false
+      if (expectedRevision !== undefined && expectedRevision !== clothRevision) return false
       cloth = d
+      clothProfileId = id
       // SvelteSet 原地变更（重赋值会触发 non_reactive_update 与 no-unnecessary-state-wrap 两规打架）
       clothOwned.clear()
       for (const s of d.suits.filter((x) => x.owned)) clothOwned.add(s.suiteId)
       clothHead = d.currentHead
       clothVoice = d.currentVoice
       clothLoaded = true
+      return true
     } catch (e) {
-      toast.error(String(e))
+      if (request === clothRequest) {
+        // 保存后的固定档读回失败要保留仍可重写的草稿；换档读取失败则不能留下旧档编辑面。
+        if (!pinned) resetClothing(true)
+        toast.error(String(e))
+      }
+      return false
     }
   }
   function toggleSuit(id: string): void {
     if (clothOwned.has(id)) clothOwned.delete(id)
     else clothOwned.add(id)
+    clothRevision++
   }
   function setAllOwned(on: boolean): void {
     clothOwned.clear()
     if (on && cloth) for (const s of cloth.suits) clothOwned.add(s.suiteId)
+    clothRevision++
   }
-  async function onClothingSave(): Promise<void> {
-    if (!cloth || saving) return
+  function saveClothing(): Promise<boolean> {
+    const profileId = clothProfileId
+    if (!cloth || saving || prepBusy || !profileId) return Promise.resolve(false)
+    const target = cloth
+    const revision = clothRevision
+    const owned = [...clothOwned]
+    const head = clothHead
+    const voice = clothVoice
     saving = true
+    const work = (async (): Promise<boolean> => {
+      try {
+        await phxClothing.save(owned, head, voice, profileId)
+        toast.success(t('cloth.saved'))
+        // 保存期间还可能继续改：先把基线推进到实际写出的版本；只有没有
+        // 更新编辑时才重新读取服务端，避免旧响应覆盖新草稿。
+        target.currentHead = head
+        target.currentVoice = voice
+        target.ownedCount = owned.length
+        for (const suit of target.suits) suit.owned = owned.includes(suit.suiteId)
+        if (clothRevision === revision && clothProfileId === profileId) {
+          await refreshClothing(revision, profileId)
+        }
+        return true
+      } catch (e) {
+        toast.error(String(e))
+        return false
+      } finally {
+        clothTask = undefined
+        saving = false
+      }
+    })()
+    clothTask = work
+    return work
+  }
+
+  /** 保存实际草稿快照；写入成功后只确认该快照，不覆盖期间的新编辑。 */
+  async function saveOnce(): Promise<boolean> {
+    const id = currentId
+    if (!id || !pmc || !scav) return false
+    if (editRevision === savedRevision) return true
+    const revision = editRevision
+    const payload = { pmc: cleanSide(pmc), scav: cleanSide(scav) }
     try {
-      await phxClothing.save([...clothOwned], clothHead, clothVoice)
-      toast.success(t('cloth.saved'))
-      await refreshClothing()
-    } catch (e) {
-      toast.error(String(e))
-    } finally {
-      saving = false
+      await phxChar.save(id, payload)
+      savedRevision = revision
+    } catch {
+      toast.error(t('char.toast.failed'))
+      return false
     }
+    toast.success(t('char.toast.saved'))
+    if (editRevision === revision && currentId === id) {
+      try {
+        await refresh(() => editRevision === revision && currentId === id, id)
+      } catch {
+        // 写入已经成功；读回只更新派生信息，不把保存误报为失败。
+      }
+    }
+    // 切阵营会令后端修正失效外观。仅在没有服装草稿时同步新基线，
+    // 不能把用户尚未保存的服装选择刷新掉。
+    if (!clothDirty) {
+      await refreshClothing(clothRevision, clothProfileId || id)
+    }
+    return true
+  }
+
+  const runSerialSave = createSerialSaver(saveOnce)
+
+  async function requestOverviewSave(): Promise<boolean> {
+    if (!pmc || !scav || !currentId || clothTask || prepBusy) return false
+    saving = true
+    const work = runSerialSave()
+    overviewTask = work
+    return work.finally(() => {
+      if (overviewTask === work) overviewTask = undefined
+      if (runSerialSave.idle()) saving = false
+    })
   }
 
   async function onSave(): Promise<void> {
-    if (!pmc || !scav || saving) return
-    saving = true
-    try {
-      await phxChar.save(currentId, { pmc: cleanSide(pmc), scav: cleanSide(scav) })
-      toast.success(t('char.toast.saved'))
-    } catch {
-      toast.error(t('char.toast.failed'))
-    } finally {
-      saving = false
-    }
+    if (!pmc || !scav || saving || prepBusy || booting) return
+    await requestOverviewSave()
   }
 
   /** 写回前的清洗：等级至少 1、经验取整、体征保留小数（不截断，否则每次保存都掉血） */
@@ -376,13 +541,18 @@
    * 真正的清档 / 技能转移 / 奖励发放由服务器在玩家进游戏「重置角色」时执行 —— 编辑器只写标记。
    */
   async function onPreparePrestige(): Promise<void> {
-    if (!pmc || !scav || prepBusy || !currentId) return
+    if (!pmc || !scav || prepBusy || saving || !currentId) return
+    const id = currentId
+    const revision = editRevision
     prepBusy = true
     try {
-      await phxChar.save(currentId, { pmc: cleanSide(pmc), scav: cleanSide(scav) })
-      const res = await phxChar.prestigePrepare(currentId, pmc.prestige + 1)
+      await phxChar.save(id, { pmc: cleanSide(pmc), scav: cleanSide(scav) })
+      savedRevision = revision
+      const res = await phxChar.prestigePrepare(id, pmc.prestige + 1)
       toast.success(t('char.prestige.prepared', { n: res.level }))
-      await refresh()
+      if (editRevision === revision && currentId === id) {
+        await refresh(() => editRevision === revision && currentId === id, id)
+      } else if (meta) meta.prestigePending = res.level
     } catch (e) {
       toast.error(String(e))
     } finally {
@@ -393,12 +563,16 @@
 
   /** 取消已准备的转生 */
   async function onCancelPrestige(): Promise<void> {
-    if (prepBusy || !currentId) return
+    if (prepBusy || saving || !currentId) return
+    const id = currentId
+    const revision = editRevision
     prepBusy = true
     try {
-      await phxChar.prestigeCancel(currentId)
+      await phxChar.prestigeCancel(id)
       toast.success(t('char.prestige.cancelled'))
-      await refresh()
+      if (editRevision === revision && !overviewDirty && currentId === id) {
+        await refresh(() => editRevision === revision && currentId === id, id)
+      } else if (meta) meta.prestigePending = null
     } catch (e) {
       toast.error(String(e))
     } finally {
@@ -406,18 +580,68 @@
     }
   }
 
+  /** 离页前把两类草稿都写出；有一笔明确失败就留下并阻止离页。 */
+  async function flushDrafts(): Promise<boolean> {
+    if (clothTask) await clothTask
+    if (overviewDirty || overviewTask) {
+      if (clothTask) await clothTask
+      if (!(await requestOverviewSave())) return false
+    }
+    if (cloth && clothDirty) {
+      if (!(await saveClothing())) return false
+    }
+    return !overviewDirty && !clothTask && !(cloth && clothDirty)
+  }
+
+  async function leaveAfterFlush(): Promise<void> {
+    const target = pendingLeave
+    if (!target) return
+    try {
+      if (!(await flushDrafts())) return
+      leaving = true
+      await goto(resolve(target as '/'))
+    } finally {
+      leaving = false
+      pendingLeave = null
+    }
+  }
+
+  beforeNavigate(({ to, cancel, willUnload }) => {
+    if (willUnload || !to || leaving || (!hasUnsavedDrafts && !overviewTask && !clothTask)) return
+    cancel()
+    if (pendingLeave) return
+    pendingLeave = `${to.url.pathname}${to.url.search}${to.url.hash}`
+    void leaveAfterFlush()
+  })
+
+  function onBeforeUnload(e: BeforeUnloadEvent): void {
+    if (!hasUnsavedDrafts && !overviewTask && !clothTask) return
+    e.preventDefault()
+    e.returnValue = ''
+  }
+
+  async function onProfileSwitched(): Promise<void> {
+    if (!(await flushDrafts())) return
+    await refresh()
+    await refreshClothing()
+  }
+
   onMount(() => {
     void refresh()
     void refreshClothing()
     // 托盘「切换存档」后刷新角色页（Rust 侧 emit；本页卸载时退订）
-    const off = listen('tray:profile-switched', () => void refresh())
+    const off = listen('tray:profile-switched', () => void onProfileSwitched())
     return () => {
       void off.then((unlisten) => unlisten())
+      // 异步路由切换通常先经过 beforeNavigate；这里兜住由父级直接卸载的情况。
+      void flushDrafts()
     }
   })
 </script>
 
-<div class="page">
+<svelte:window onbeforeunload={onBeforeUnload} />
+
+<div class="page" inert={booting}>
   <div class="main-head">
     <div>
       <div class="large-title">{t('nav.character')}</div>
@@ -451,8 +675,8 @@
         <button
           type="button"
           class="btn primary"
-          disabled={!cloth || saving || !clothDirty}
-          onclick={() => void onClothingSave()}
+          disabled={!cloth || saving || prepBusy || booting || !clothDirty}
+          onclick={() => void saveClothing()}
         >
           {t('char.act.save')}
         </button>
@@ -460,7 +684,7 @@
         <button
           type="button"
           class="btn primary"
-          disabled={!cur || saving}
+          disabled={!cur || saving || prepBusy || booting}
           onclick={() => void onSave()}
         >
           {t('char.act.save')}
@@ -492,13 +716,13 @@
               <PhxDropdown
                 value={clothHead}
                 options={cloth.heads.map((h) => ({ value: h.id, label: h.name }))}
-                onchange={(v) => (clothHead = v)}
+                onchange={(v) => { clothHead = v; clothRevision++ }}
               />
               <span class="cloth-dd-l">{t('cloth.voice')}</span>
               <PhxDropdown
                 value={clothVoice}
                 options={cloth.voices.map((v) => ({ value: v.id, label: v.name }))}
-                onchange={(v) => (clothVoice = v)}
+                onchange={(v) => { clothVoice = v; clothRevision++ }}
               />
             </div>
           </div>
@@ -618,7 +842,7 @@
           </div>
           <div class="frow">
             <span class="k">{t('char.f.nickname')}</span>
-            <input class="field" type="text" value={cur.nickname} oninput={(e) => cur && (cur.nickname = e.currentTarget.value)} />
+            <input class="field" type="text" value={cur.nickname} oninput={(e) => { if (cur && cur.nickname !== e.currentTarget.value) { cur.nickname = e.currentTarget.value; markEdited() } }} />
           </div>
           {#if mode === 'pmc'}
             <div class="frow">
@@ -629,7 +853,7 @@
                   role="radiogroup"
                   ariaLabel={t('char.f.side')}
                   value={cur.side}
-                  onchange={(v) => cur && (cur.side = v)}
+                  onchange={(v) => { if (cur && cur.side !== v) { cur.side = v; markEdited() } }}
                   options={[
                     { value: 'Bear', label: 'BEAR' },
                     { value: 'Usec', label: 'USEC' }
@@ -698,14 +922,14 @@
                   {t('char.prestige.pendingBadge', { n: meta.prestigePending })}
                 </span>
                 <div class="hint strong">{t('char.prestige.pendingHint')}</div>
-                <button type="button" class="prep-btn ghost" disabled={prepBusy} onclick={onCancelPrestige}>
+                <button type="button" class="prep-btn ghost" disabled={prepBusy || saving} onclick={onCancelPrestige}>
                   {t('char.prestige.cancelBtn')}
                 </button>
               {:else if cur.prestige < prestigeMax}
                 <button
                   type="button"
                   class="prep-btn"
-                  disabled={prepBusy}
+                  disabled={prepBusy || saving || booting}
                   onclick={() => (prepOpen = true)}
                 >
                   {t('char.prestige.prepareBtn', { n: cur.prestige + 1 })}
@@ -723,6 +947,7 @@
               inputmode="numeric"
               value={expText}
               oninput={onExpInput}
+              onblur={onExpBlur}
             />
             <div
               class="slider"
@@ -763,13 +988,13 @@
           <div class="frow">
             <span class="k">{t('char.f.voice')}</span>
             <span class="fsel">
-              <PhxDropdown value={cur.voice} options={voiceOpts} onchange={(v) => (cur.voice = v)} />
+              <PhxDropdown value={cur.voice} options={voiceOpts} onchange={(v) => { if (cur.voice !== v) { cur.voice = v; markEdited() } }} />
             </span>
           </div>
           <div class="frow">
             <span class="k">{t('char.f.head')}</span>
             <span class="fsel">
-              <PhxDropdown value={cur.head} options={headOpts} onchange={(v) => (cur.head = v)} />
+              <PhxDropdown value={cur.head} options={headOpts} onchange={(v) => { if (cur.head !== v) { cur.head = v; markEdited() } }} />
             </span>
           </div>
           <div class="frow">
@@ -778,7 +1003,7 @@
               <PhxDropdown
                 value={cur.pocketsTpl}
                 options={pocketOpts}
-                onchange={(v) => (cur.pocketsTpl = v)}
+                onchange={(v) => { if (cur.pocketsTpl !== v) { cur.pocketsTpl = v; markEdited() } }}
               />
             </span>
           </div>
@@ -817,7 +1042,8 @@
                     step="any"
                     min="0"
                     value={v.current}
-                    oninput={(e) => setVital(cell.key, 'current', e.currentTarget.value)}
+                    oninput={(e) => setVital(cell.key, 'current', e)}
+                    onblur={(e) => onVitalBlur(cell.key, 'current', e)}
                   />
                   <span class="sep">/</span>
                   <input
@@ -825,7 +1051,8 @@
                     step="any"
                     min="0"
                     value={v.maximum}
-                    oninput={(e) => setVital(cell.key, 'maximum', e.currentTarget.value)}
+                    oninput={(e) => setVital(cell.key, 'maximum', e)}
+                    onblur={(e) => onVitalBlur(cell.key, 'maximum', e)}
                   />
                 </span>
                 <div class="bar">

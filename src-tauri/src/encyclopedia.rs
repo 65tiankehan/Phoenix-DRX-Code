@@ -175,7 +175,9 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
             .get(*id)
             .and_then(|v| v.get("_parent"))
             .and_then(|p| p.as_str())
-            .filter(|p| nodes.contains(p))
+            // ROOT 只是库里的容器哨兵，不是可选分类；直接挂在它下面的分类才是前端树的根。
+            // 保留 Some(ROOT) 会让前端按 parent=null 取根时整棵一级分类消失。
+            .filter(|p| *p != ROOT && nodes.contains(p))
             .map(|p| p.to_string());
         // 少数节点在语言包里没有中文名，退回库里的内部名（如 Weapon），再退回 id —— 分类不该出现空行
         let name = {
@@ -274,6 +276,56 @@ pub(crate) fn catalog_from_db(db: &str, lang: &str) -> Option<Catalog> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 分类契约：ROOT 的直接子节点 parent=None；更深层保留真实父 id，叶子分类也保留。
+    #[test]
+    fn root_children_are_top_level_and_deep_leaves_keep_real_parent() {
+        let root = ROOT;
+        let lv1 = "test-node-level-1";
+        let lv2 = "test-node-level-2";
+        let lv3 = "test-node-leaf";
+        let item = "test-item-m4";
+        let body = serde_json::json!({
+            (root): {"_type":"Node", "_name":"Item", "_parent":""},
+            (lv1): {"_type":"Node", "_name":"组合物品", "_parent":root},
+            (lv2): {"_type":"Node", "_name":"武器", "_parent":lv1},
+            (lv3): {"_type":"Node", "_name":"突击步枪", "_parent":lv2},
+            (item): {"_type":"Item", "_name":"M4A1", "_parent":lv3, "_props":{"Width":2,"Height":1,"StackMaxSize":1,"Price":1}}
+        });
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        // 用项目自己的构建目录，避免宿主临时目录权限干扰单元测试；只写 target 下的隔离夹具。
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("phx-enc-tree-{}-{}", std::process::id(), stamp));
+        let tpl = dir.join("templates");
+        std::fs::create_dir_all(&tpl).unwrap_or_else(|e| panic!("建临时模板目录 {} 失败: {}", dir.display(), e));
+        std::fs::write(tpl.join("items.json"), body.to_string()).expect("写临时物品库");
+
+        let cat = catalog_from_db(&dir.to_string_lossy(), "ch").expect("应能读取临时库");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let by_id = |id: &str| {
+            cat.categories
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("缺分类 {id}"))
+        };
+        assert!(cat.categories.iter().all(|c| c.id != root), "ROOT 不应作为可选项");
+        assert!(by_id(lv1).parent.is_none(), "一级分类的 parent 必须归一为 None");
+        assert_eq!(by_id(lv1).depth, 1);
+        assert_eq!(by_id(lv2).parent.as_deref(), Some(lv1));
+        assert_eq!(by_id(lv2).depth, 2);
+        assert_eq!(by_id(lv3).parent.as_deref(), Some(lv2));
+        assert_eq!(by_id(lv3).depth, 3, "三级叶子分类不能丢");
+        assert_eq!(by_id(lv3).count, 1);
+        assert!(by_id(lv3).name == "突击步枪");
+        assert_eq!(cat.items.len(), 1);
+        assert_eq!(cat.items[0].leaf, lv3);
+        assert_eq!(cat.orphans, 0);
+    }
 
     /// 真机自检：分类树与物品归位都成立（默认忽略，需要本机 SPT 安装）
     #[test]

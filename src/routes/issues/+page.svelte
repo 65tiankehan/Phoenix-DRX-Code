@@ -2,6 +2,7 @@
   // 13-issues 问题清单页：home 仪表台「问题检测」入口落点
   // 背板 = 警告条（实算计数）+ 说明卡（13 稿背板）+ 问题列表行内修复（13 稿注 4）
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import { t } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
   import { phxIssues, phxProfile, type PhxIssueRow } from '$lib/ipc'
@@ -15,31 +16,60 @@
   let profileId = $state('')
   let rows = $state<PhxIssueRow[]>([])
   let busy = $state(false)
+  /** 档案/扫描请求代次：切档后旧请求的返回一律丢弃 */
+  let reqSeq = 0
 
   const count = $derived(rows.length)
 
+  /** 读当前档案并扫描问题；旧代次的结果不落到新档案页面上 */
   async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    profileId = id ?? ''
-    rows = profileId ? await phxIssues.scan(profileId) : []
+    const seq = ++reqSeq
+    // 立刻清掉旧档的行，避免切档瞬间旧问题仍可点「修复」
+    rows = []
+    profileId = ''
+    try {
+      const id = (await phxProfile.current()) ?? ''
+      if (seq !== reqSeq) return
+      profileId = id
+      if (!id) return
+      const next = await phxIssues.scan(id)
+      if (seq !== reqSeq || id !== profileId) return
+      rows = next
+    } catch {
+      if (seq !== reqSeq) return
+      rows = []
+      toast.error(t('issues.toast.failed'))
+    } finally {
+      if (seq === reqSeq) {
+        loaded = true
+        booting = false
+      }
+    }
   }
 
   onMount(() => {
-    void refresh().finally(() => {
-      loaded = true
-      booting = false
-    })
+    void refresh()
+    // 托盘「切换存档」后刷新问题页（Rust 侧 emit）
+    const off = listen('tray:profile-switched', () => void refresh())
+    return () => {
+      void off.then((unlisten) => unlisten())
+    }
   })
 
   /** 行内修复：issues_fix 先备份后直接写盘，返回重扫结果替换列表；全部清空给轻提示 */
   async function fixOne(row: PhxIssueRow): Promise<void> {
     if (busy || !profileId) return
+    const id = profileId
+    const seq = reqSeq
     busy = true
     try {
-      const res = await phxIssues.fix(profileId, [row.id])
+      const res = await phxIssues.fix(id, [row.id])
+      // 修复期间切了档：旧档的重扫结果不能覆盖新档列表，也不再弹旧档的提示
+      if (seq !== reqSeq || id !== profileId) return
       rows = res.remaining
       if (rows.length === 0) toast.success(t('issues.toast.allFixed'))
     } catch {
+      if (seq !== reqSeq || id !== profileId) return
       toast.error(t('issues.toast.failed'))
     } finally {
       busy = false

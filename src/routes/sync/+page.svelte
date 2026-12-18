@@ -3,6 +3,7 @@
   // 三步：预览（只算不写）→ 应用（先备份再写）→ 撤回（按备份字节恢复并核对 sha256）。
   // 视觉走 02b 首页语汇：页头 + 便当卡 + surface-2。
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import { t } from '$lib/i18n/i18n.svelte'
   import { phxProfile, phxProfileSync, type PhxProfileMeta, type PhxSyncPreview } from '$lib/ipc'
   import type { MessageKey } from '$lib/i18n/i18n.svelte'
@@ -13,62 +14,131 @@
   let err = $state('')
   let busy = $state(false)
   let done = $state('')
+  /** 档案上下文与操作的代次；旧档或旧操作的回包不得改写新档页面。 */
+  let contextSeq = 0
+  let opSeq = 0
 
   async function loadProfiles(): Promise<void> {
+    const seq = contextSeq
     try {
-      profiles = await phxProfile.list()
-      if (!source && profiles.length) source = profiles[0].id
+      const list = await phxProfile.list()
+      if (seq !== contextSeq) return
+      profiles = list
+      if (!profiles.some((p) => p.id === source)) source = profiles[0]?.id ?? ''
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (seq === contextSeq) err = e instanceof Error ? e.message : JSON.stringify(e)
     }
   }
 
+  function invalidatePreview(): void {
+    if (!preview) return
+    preview = null
+    done = ''
+  }
+
+  function onProfileSwitched(): void {
+    contextSeq += 1
+    opSeq += 1
+    busy = false
+    preview = null
+    err = ''
+    done = ''
+    void loadProfiles()
+  }
+
   async function runPreview(): Promise<void> {
-    if (!source) return
+    if (!source || busy) return
+    const src = source
+    const seq = contextSeq
+    const op = ++opSeq
     busy = true
     err = ''
     done = ''
+    preview = null
     try {
-      preview = await phxProfileSync.preview(source)
+      const r = await phxProfileSync.preview(src)
+      if (op !== opSeq || seq !== contextSeq) return
+      const current = (await phxProfile.current()) ?? ''
+      if (op !== opSeq || seq !== contextSeq) return
+      // 切档竞态或用户已换源：这份计划已不对应当前页面，不能展示或用于应用。
+      if (r.source !== src || source !== src || current !== r.target) return
+      preview = r
     } catch (e) {
-      preview = null
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (op === opSeq && seq === contextSeq) {
+        preview = null
+        err = e instanceof Error ? e.message : JSON.stringify(e)
+      }
     } finally {
-      busy = false
+      if (op === opSeq) busy = false
     }
   }
 
   async function applyNow(): Promise<void> {
-    if (!source) return
+    const p = preview
+    if (!p || busy || p.shaAfter !== null || p.source !== source) return
+    const seq = contextSeq
+    const op = ++opSeq
     busy = true
     err = ''
     done = ''
     try {
-      preview = await phxProfileSync.apply(source)
+      const current = (await phxProfile.current()) ?? ''
+      if (op !== opSeq || seq !== contextSeq) return
+      if (current !== p.target) {
+        preview = null
+        return
+      }
+      // 目标锁定为这份预览的 target；后端在写锁内再核对当前档，瞬时切档也不能改投新档。
+      const r = await phxProfileSync.apply(p.source, p.target)
+      if (op !== opSeq || seq !== contextSeq) return
+      if (r.target !== p.target) {
+        preview = null
+        return
+      }
+      preview = r
       done = t('psync.applied')
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (op === opSeq && seq === contextSeq) {
+        preview = null
+        err = e instanceof Error ? e.message : JSON.stringify(e)
+      }
     } finally {
-      busy = false
+      if (op === opSeq) busy = false
     }
   }
 
   async function undoNow(): Promise<void> {
+    if (busy) return
+    const seq = contextSeq
+    const op = ++opSeq
     busy = true
     err = ''
     done = ''
     try {
       const r = await phxProfileSync.undo()
+      if (op !== opSeq || seq !== contextSeq) return
       done = t('psync.undone') + ' ' + r.sha.slice(0, 12) + '…'
       preview = null
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (op === opSeq && seq === contextSeq) err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
-      busy = false
+      if (op === opSeq) busy = false
     }
   }
 
-  onMount(loadProfiles)
+  onMount(() => {
+    let disposed = false
+    const off = listen('tray:profile-switched', () => {
+      if (!disposed) onProfileSwitched()
+    })
+    void loadProfiles()
+    return () => {
+      disposed = true
+      contextSeq += 1
+      opSeq += 1
+      void off.then((unlisten) => unlisten())
+    }
+  })
 </script>
 
 <div class="page">
@@ -86,7 +156,7 @@
     <section class="tile span4">
       <div class="t-head"><span class="t-name">{t('psync.source')}</span></div>
       <div class="picker">
-        <select class="inp sel" bind:value={source}>
+        <select class="inp sel" bind:value={source} onchange={invalidatePreview}>
           {#each profiles as p (p.id)}
             <option value={p.id}>{p.nickname} · {p.id.slice(0, 8)}</option>
           {/each}

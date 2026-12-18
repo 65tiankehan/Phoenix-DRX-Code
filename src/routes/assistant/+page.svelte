@@ -4,6 +4,7 @@
   import { t } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
   import { phxAi, phxAssistant, type PhxAiConfigView, type PhxAiOp, type PhxOpResult } from '$lib/ipc'
+  import { extractToolOps } from '$lib/assistantPlan'
 
   /**
    * AI 助手（稿图 29，0.2.0 第 4 段）。跨域指挥台：一句话 → 模型经 apply_ops 工具
@@ -89,7 +90,7 @@
     const quests = ctx.quests.slice(0, 180).map(([q, n]) => `${q}=${n}`).join('；')
     return [
       `你是 Phoenix-DRX（SPT 存档编辑器）的 AI 助手，版本 ${ctx.version}。用户会用中文提出存档修改需求，你把它转换成 apply_ops 工具调用（可多条操作）。`,
-      '可用操作（kind）：skillsAll 全部技能到 N 级；tradersMax 全商人忠诚4+好感1；questsComplete 完成 qid 对应任务；moneySet 货币调到目标值；clothingUnlockAll 解锁全部服装（可带 head/voice）；setLook 只换头型/语音；arsenalApply 应用军械库套餐（setId 见目录）。',
+      '可用操作（kind）：skillsAll 全部技能到 N 级；tradersMax 按各商人模板上限解锁至最高忠诚等级，并补足对应销售与声望门槛；questsComplete 完成 qid 对应任务；moneySet 货币调到目标值；clothingUnlockAll 解锁全部服装（可带 head/voice）；setLook 只换头型/语音；arsenalApply 应用军械库套餐（setId 见目录）。',
       '规则：只通过 apply_ops 表达改动；不要编造 qid/setId/头型语音名——从下方目录里查；用户要求含糊时（比如"给点钱"）给合理默认并在文字里说明；执行前用户会逐项确认，你只负责提计划。',
       `任务目录（qid=名，最多180条）：${quests}`,
       `军械库套餐（id=名）：${ctx.arsenal.map(([i, n]) => `${i}=${n}`).join('；')}`,
@@ -115,16 +116,10 @@
         tools: toolsSchema()
       })
       const content = typeof msg.content === 'string' ? msg.content : ''
-      const calls = (msg.tool_calls ?? []) as { function?: { arguments?: string } }[]
+      const calls = msg.tool_calls ?? []
       if (calls.length > 0) {
-        let ops: PhxAiOp[] = []
-        for (const c of calls) {
-          try {
-            const args = JSON.parse(c.function?.arguments ?? '{}') as { ops?: PhxAiOp[] }
-            if (Array.isArray(args.ops)) ops = ops.concat(args.ops)
-          } catch { /* 单条解析失败跳过 */ }
-        }
-        const valid = ops.filter(isValidOp)
+        // 模型给的工具参数不可信：逐字段校验，坏操作丢弃，只剩合法形状进入预览卡
+        const valid = extractToolOps(calls)
         plan = { ops: valid.map((op) => ({ op, on: true })), note: content }
         msgs = [...msgs, { role: 'ai', text: content || t('assistant.planReady') }]
         history.push({ role: 'assistant', content: content || t('assistant.planReady') })
@@ -137,13 +132,6 @@
     } finally {
       thinking = false
     }
-  }
-
-  function isValidOp(op: unknown): op is PhxAiOp {
-    const o = op as { kind?: string }
-    return !!o && typeof o.kind === 'string' && [
-      'skillsAll', 'tradersMax', 'questsComplete', 'moneySet', 'clothingUnlockAll', 'setLook', 'arsenalApply'
-    ].includes(o.kind)
   }
 
   function opSummary(op: PhxAiOp): string {

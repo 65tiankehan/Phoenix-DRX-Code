@@ -141,11 +141,14 @@
   let hero = $state<PhxProfileHero | null>(null)
   let saving = $state(false)
   let booting = $state(true)
+  // 每次重读或切换递增；晚到的旧档案回包不得写入当前页。
+  let epoch = 0
   // 问题检测实算计数（02 稿注 6：红徽章，0 时隐藏）
   let issueCount = $state(0)
   // 保存拦截弹窗（13 稿）：ask 偏好下 scan 出问题时弹出
   let sheetOpen = $state(false)
   let sheetIssues = $state<PhxIssueRow[]>([])
+  let sheetProfileId = $state('')
   // 02b 六路 tile 数据（单路失败置 null，对应 tile 显示空态「—」）
   let quests = $state<PhxQuestsData | null>(null)
   let hideout = $state<PhxHideoutData | null>(null)
@@ -169,8 +172,19 @@
       : t('home.hero.levelOnly', { n: hero.level })
   })
 
-  async function loadHeroData(): Promise<void> {
-    hero = currentId ? await phxProfile.load(currentId) : null
+  function clearTiles(): void {
+    quests = null
+    hideout = null
+    stash = null
+    traders = null
+    skills = null
+    health = null
+  }
+
+  async function loadHeroData(id = currentId, token = epoch): Promise<void> {
+    const next = id ? await phxProfile.load(id) : null
+    if (token !== epoch || id !== currentId) return
+    hero = next
   }
 
   // —— 任务五段聚合（前端口径：Success→已完成 / AvailableForFinish→可交付 /
@@ -315,15 +329,9 @@
   // 健康 t-foot 异常摘要：血量/水分/能量偏低的部位（25 稿新增）
   const hpIssues = $derived(hpRows.filter((h) => h.cls !== ''))
 
-  async function loadTiles(): Promise<void> {
-    const id = currentId
+  async function loadTiles(id = currentId, token = epoch): Promise<void> {
     if (!id) {
-      quests = null
-      hideout = null
-      stash = null
-      traders = null
-      skills = null
-      health = null
+      clearTiles()
       return
     }
     // 六路并发（allSettled：单路失败置 null，不拖垮其余 tile；解包变量避开 i18n 的 t）
@@ -336,7 +344,7 @@
       phxHealth.load(id)
     ])
     // 拉取期间切换档案：丢弃旧数据
-    if (id !== currentId) return
+    if (token !== epoch || id !== currentId) return
     quests = qRes.status === 'fulfilled' ? qRes.value : null
     hideout = hRes.status === 'fulfilled' ? hRes.value : null
     stash = sRes.status === 'fulfilled' ? sRes.value : null
@@ -347,26 +355,70 @@
 
   /** 全量刷新：列表 → 当前选择（失效回退首个）→ 概览数据 → 问题计数 → 六路 tile */
   async function refresh(): Promise<void> {
+    const token = ++epoch
     booting = true
-    const list = await phxProfile.list()
-    profiles = list
-    let id = await phxProfile.current()
-    if (id && !list.some((p) => p.id === id)) id = null
-    if (!id && list.length > 0) id = list[0].id
-    if (id && id !== currentId) await phxProfile.use(id)
-    currentId = id ?? ''
-    await loadHeroData()
-    issueCount = currentId ? (await phxIssues.scan(currentId)).length : 0
-    await loadTiles()
-    booting = false
+    try {
+      const list = await phxProfile.list()
+      if (token !== epoch) return
+      profiles = list
+      let id = await phxProfile.current()
+      if (token !== epoch) return
+      if (id && !list.some((p) => p.id === id)) id = null
+      if (!id && list.length > 0) id = list[0].id
+      if (id && id !== currentId) {
+        await phxProfile.use(id)
+        if (token !== epoch) return
+      }
+      const nextId = id ?? ''
+      if (nextId !== currentId) {
+        const cancellingAsk = sheetOpen
+        currentId = nextId
+        hero = null
+        issueCount = 0
+        clearTiles()
+        sheetOpen = false
+        sheetIssues = []
+        sheetProfileId = ''
+        if (cancellingAsk) saving = false
+      }
+      if (!id) return
+      await loadHeroData(id, token)
+      const issues = await phxIssues.scan(id)
+      if (token !== epoch || id !== currentId) return
+      issueCount = issues.length
+      await loadTiles(id, token)
+    } catch {
+      if (token === epoch) toast.error(t('home.toast.failed'))
+    } finally {
+      if (token === epoch) booting = false
+    }
   }
 
   async function onPick(id: string): Promise<void> {
-    if (id === currentId) return
+    if (id === currentId || saving) return
+    const token = ++epoch
+    booting = true
     currentId = id
-    await phxProfile.use(id)
-    await loadHeroData()
-    await loadTiles()
+    hero = null
+    issueCount = 0
+    clearTiles()
+    try {
+      await phxProfile.use(id)
+      if (token !== epoch) return
+      await loadHeroData(id, token)
+      const issues = await phxIssues.scan(id)
+      if (token !== epoch || id !== currentId) return
+      issueCount = issues.length
+      await loadTiles(id, token)
+    } catch {
+      if (token === epoch) {
+        toast.error(t('home.toast.failed'))
+        // 切档中途失败时重新以 Rust 的当前选择为准，不把下拉留在半切换状态。
+        void refresh()
+      }
+    } finally {
+      if (token === epoch) booting = false
+    }
   }
 
   /**
@@ -374,27 +426,47 @@
    * ask 弹窗期间 saving 持续为真，弹窗结束（resolve）后继续或放弃。
    */
   async function onSave(): Promise<void> {
-    if (!hero || saving) return
+    if (!hero || saving || !currentId || hero.id !== currentId) return
+    const id = hero.id
     saving = true
     try {
       const settings = await phxSettings.get()
-      const issues = await phxIssues.scan(hero.id)
+      if (id !== currentId || hero?.id !== id) {
+        saving = false
+        return
+      }
+      const issues = await phxIssues.scan(id)
+      if (id !== currentId || hero?.id !== id) {
+        saving = false
+        return
+      }
       issueCount = issues.length
       if (issues.length === 0 || settings.issueHandling === 'ignore') {
-        await doSave()
+        await doSave(id)
         return
       }
       if (settings.issueHandling === 'fix') {
-        await phxIssues.fix(
-          hero.id,
-          issues.map((i) => i.id)
-        )
-        issueCount = (await phxIssues.scan(hero.id)).length
-        await doSave()
+        if (id !== currentId || hero?.id !== id) {
+          saving = false
+          return
+        }
+        await phxIssues.fix(id, issues.map((i) => i.id))
+        if (id !== currentId || hero?.id !== id) {
+          saving = false
+          return
+        }
+        const remaining = (await phxIssues.scan(id)).length
+        if (id !== currentId || hero?.id !== id) {
+          saving = false
+          return
+        }
+        issueCount = remaining
+        await doSave(id)
         return
       }
       // 询问：弹出问题弹窗（saving 保持为真，避免保存期间重复触发）
       sheetIssues = issues
+      sheetProfileId = id
       sheetOpen = true
     } catch {
       toast.error(t('home.toast.failed'))
@@ -403,9 +475,13 @@
   }
 
   /** 写盘（Rust 侧先落备份）+ 成败反馈 */
-  async function doSave(): Promise<void> {
+  async function doSave(id: string): Promise<void> {
+    if (id !== currentId || hero?.id !== id) {
+      saving = false
+      return
+    }
     try {
-      await phxProfile.save(hero!.id)
+      await phxProfile.save(id)
       toast.success(t('home.toast.saved'))
     } catch {
       toast.error(t('home.toast.failed'))
@@ -416,15 +492,19 @@
 
   /** 问题弹窗结束：save = 已忽略或全部处理完，继续写盘；cancel = 放弃本次保存 */
   function onSheetResolve(action: 'save' | 'cancel'): void {
+    const id = sheetProfileId
     sheetOpen = false
-    if (action === 'cancel' || !hero) {
+    sheetProfileId = ''
+    if (action === 'cancel' || !id || id !== currentId || hero?.id !== id) {
       saving = false
       return
     }
     void (async () => {
-      await doSave()
+      await doSave(id)
+      if (id !== currentId || hero?.id !== id) return
       try {
-        issueCount = (await phxIssues.scan(hero!.id)).length
+        const remaining = (await phxIssues.scan(id)).length
+        if (id === currentId && hero?.id === id) issueCount = remaining
       } catch {
         // 重扫失败不影响保存结果
       }
@@ -616,6 +696,7 @@
                   options={ddOptions}
                   label={t('home.hero.label')}
                   bare
+                  disabled={saving}
                   onchange={(v) => void onPick(v)}
                 />
               </span>
@@ -852,7 +933,7 @@
 
   <PhxIssueSheet
     open={sheetOpen}
-    profileId={hero?.id ?? ''}
+    profileId={sheetProfileId}
     issues={sheetIssues}
     onresolve={onSheetResolve}
   />

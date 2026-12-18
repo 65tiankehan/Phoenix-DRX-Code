@@ -3,6 +3,7 @@
   // 数据来自 encyclopedia_catalog（Rust 直读 templates/items.json + 分类节点），
   // 加入仓库复用 stash_save 的 addItem（写前自动备份、放置引擎在 Rust 侧）。
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { t } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
@@ -35,6 +36,8 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
   let active = $state<PhxCatalogItem | null>(null)
   let amount = $state(1)
   let adding = $state(false)
+  /** 档案上下文代次：切档后旧的档案绑定异步结果一律丢弃 */
+  let profileSeq = 0
 
   /** 全部检视：数据库物品总数 / 已检视 / 剩余 */
   let exam = $state<PhxExamineData | null>(null)
@@ -114,7 +117,9 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
   let viewport = $state<HTMLElement | null>(null)
   let scrollTop = $state(0)
   let viewH = $state(600)
-  const startIdx = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - 6))
+  const startIdx = $derived(
+    Math.min(Math.max(0, rows.length - 1), Math.max(0, Math.floor(scrollTop / ROW_H) - 6))
+  )
   const endIdx = $derived(Math.min(rows.length, startIdx + Math.ceil(viewH / ROW_H) + 12))
   const slice = $derived(rows.slice(startIdx, endIdx))
 
@@ -130,10 +135,15 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
     playSound('ui')
   }
 
-  function pick(id: string) {
-    picked = picked === id ? '' : id
+  /** 结果集长度变化后必须回到顶部，否则虚拟窗口会落到新结果之外，整片空白 */
+  function resetScroll(): void {
     scrollTop = 0
     if (viewport) viewport.scrollTop = 0
+  }
+
+  function pick(id: string) {
+    picked = picked === id ? '' : id
+    resetScroll()
     playSound('ui')
   }
 
@@ -143,21 +153,64 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
     playSound('ui')
   }
 
+  function resetProfileState(): void {
+    exam = null
+    active = null
+    amount = 1
+    examDlg = false
+  }
+
+  /** 重新读取当前档案并刷新「已检视」统计；旧代次返回不覆盖新档状态 */
+  async function refreshProfile(): Promise<void> {
+    const seq = ++profileSeq
+    resetProfileState()
+    currentId = ''
+    try {
+      const id = (await phxProfile.current()) ?? ''
+      if (seq !== profileSeq) return
+      currentId = id
+      if (!id) return
+      const status = await phxExamine.status().catch(() => null)
+      if (seq !== profileSeq || currentId !== id) return
+      exam = status
+    } catch {
+      // 读不到当前档案也按无档案处理，页面不保留上一档的统计或选择
+      if (seq === profileSeq) {
+        currentId = ''
+        exam = null
+      }
+    }
+  }
+
   async function add() {
     if (!active || adding) return
     if (!currentId) {
       toast.warning(t('enc.noProfile'))
       return
     }
+    const pid = currentId
+    const seq = profileSeq
+    const item = active
+    const n = Math.max(1, Math.min(100, amount))
     adding = true
     try {
-      const res = await phxStash.save(currentId, {
-        ops: [{ op: 'addItem', tpl: active.tpl, count: Math.max(1, Math.min(100, amount)) }]
+      // 写前重新核对当前档案：点击到落盘之间若已换档，放弃本次意图，绝不写到新档也不自动重试
+      const now = (await phxProfile.current()) ?? ''
+      if (seq !== profileSeq || pid !== currentId) return
+      if (now !== pid) {
+        void refreshProfile()
+        return
+      }
+      const res = await phxStash.save(pid, {
+        ops: [{ op: 'addItem', tpl: item.tpl, count: n }]
       })
-      toast.success(t('enc.added', { n: Math.max(1, Math.min(100, amount)), name: active.name }))
+      // 写入期间切档：结果属于发起时的档案，不把提示混进当前页
+      if (seq !== profileSeq || pid !== currentId) return
+      toast.success(t('enc.added', { n, name: item.name }))
       if (res.backupPath) toast.info(t('enc.backup'))
       playSound('success')
     } catch (e) {
+      if (seq !== profileSeq || pid !== currentId) return
       toast.error(t('enc.addFail'))
       console.error(e)
     } finally {
@@ -172,19 +225,28 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
       if (viewport) viewH = viewport.clientHeight || 600
     }
     window.addEventListener('resize', onResize)
+    let disposed = false
+    // 托盘「切换存档」后同步当前档案，旧档的统计/选择/加仓意图全部作废
+    const off = listen('tray:profile-switched', () => {
+      if (!disposed) void refreshProfile()
+    })
     void (async () => {
       try {
-        currentId = (await phxProfile.current()) ?? ''
         catalog = await phxEncyclopedia.catalog()
         if (!catalog) failed = t('enc.noServer')
-        if (currentId) exam = await phxExamine.status().catch(() => null)
+        if (!disposed) await refreshProfile()
       } catch (e) {
         failed = String(e)
       } finally {
-        loading = false
+        if (!disposed) loading = false
       }
     })()
-    return () => window.removeEventListener('resize', onResize)
+    return () => {
+      disposed = true
+      profileSeq++
+      window.removeEventListener('resize', onResize)
+      void off.then((unlisten) => unlisten())
+    }
   })
 
   const fmt = (n: number) => n.toLocaleString('zh-CN')
@@ -200,16 +262,25 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
       toast.info(t('enc.examine.allDone'))
       return
     }
+    const pid = currentId
+    const seq = profileSeq
+    const prevExam = exam
     examining = true
     try {
       const backup = await phxExamine.all()
+      // 写档期间切了档：旧档结果不污染新档提示或统计
+      if (seq !== profileSeq || pid !== currentId) return
       toast.success(backup ? t('enc.examine.done') : t('enc.examine.allDone'))
       if (backup) toast.info(t('enc.backup'))
-      exam = await phxExamine.status().catch(() => exam)
+      const status = await phxExamine.status().catch(() => null)
+      if (seq !== profileSeq || pid !== currentId) return
+      exam = status ?? prevExam
       playSound('success')
     } catch (e) {
-      toast.error(t('enc.addFail'))
-      console.error(e)
+      if (seq === profileSeq && pid === currentId) {
+        toast.error(t('enc.addFail'))
+        console.error(e)
+      }
     } finally {
       examining = false
       examDlg = false
@@ -254,11 +325,12 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
         <input
           type="text"
           bind:value={query}
+          oninput={resetScroll}
           placeholder={t('enc.searchPlaceholder')}
           aria-label={t('enc.searchPlaceholder')}
         />
         {#if query}
-          <button class="clear" onclick={() => (query = '')} aria-label={t('enc.clear')}>
+          <button class="clear" onclick={() => { query = ''; resetScroll() }} aria-label={t('enc.clear')}>
             <PhxIcon markup={ICON.close} size={13} />
           </button>
         {/if}
@@ -277,37 +349,41 @@ import PhxDialog from '$lib/components/PhxDialog.svelte'
           <span class="nm">{t('enc.all')}</span>
           <span class="ct">{fmt(total)}</span>
         </button>
-        {#each kids.get(null) ?? [] as c (c.id)}
-          {@const open = !collapsed.has(c.id)}
-          <button class="node" class:on={picked === c.id} onclick={() => pick(c.id)}>
-            {#if (kids.get(c.id) ?? []).length > 0}
-              <span
-                class="tw"
-                class:closed={!open}
-                role="presentation"
-                onclick={(e) => {
-                  e.stopPropagation()
-                  toggle(c.id)
-                }}
-              >
-                <PhxIcon markup={ICON.caret} size={12} />
-              </span>
-            {:else}
-              <span class="tw"></span>
-            {/if}
-            <span class="nm">{c.name}</span>
-            <span class="ct">{fmt(c.count)}</span>
-          </button>
-          {#if open}
-            {#each kids.get(c.id) ?? [] as s2 (s2.id)}
-              <button class="node lv2" class:on={picked === s2.id} onclick={() => pick(s2.id)}>
+        {#snippet treeNodes(parent: string | null, level: number)}
+          {#each kids.get(parent) ?? [] as c (c.id)}
+            {@const open = !collapsed.has(c.id)}
+            {@const hasKids = (kids.get(c.id) ?? []).length > 0}
+            <button
+              class="node"
+              class:on={picked === c.id}
+              class:lv2={level > 1}
+              style:padding-left="{8 + (level - 1) * 18}px"
+              onclick={() => pick(c.id)}
+            >
+              {#if hasKids}
+                <span
+                  class="tw"
+                  class:closed={!open}
+                  role="presentation"
+                  onclick={(e) => {
+                    e.stopPropagation()
+                    toggle(c.id)
+                  }}
+                >
+                  <PhxIcon markup={ICON.caret} size={12} />
+                </span>
+              {:else}
                 <span class="tw"></span>
-                <span class="nm">{s2.name}</span>
-                <span class="ct">{fmt(s2.count)}</span>
-              </button>
-            {/each}
-          {/if}
-        {/each}
+              {/if}
+              <span class="nm">{c.name}</span>
+              <span class="ct">{fmt(c.count)}</span>
+            </button>
+            {#if hasKids && open}
+              {@render treeNodes(c.id, level + 1)}
+            {/if}
+          {/each}
+        {/snippet}
+        {@render treeNodes(null, 1)}
       </aside>
 
       <section class="list" bind:this={viewport} onscroll={onScroll}>

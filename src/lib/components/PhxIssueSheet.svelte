@@ -92,8 +92,14 @@
   }
 
   /** 挂到 body 下，避免被父级 overflow/z-index 裁剪 */
-  function portal(node: HTMLElement): void {
+  function portal(node: HTMLElement): { destroy: () => void } {
     document.body.appendChild(node)
+    // 节点搬到 body 后不再归 Svelte 的锚点管；必须显式回收，否则关闭弹窗会留下全屏僵尸遮罩。
+    return {
+      destroy() {
+        node.remove()
+      }
+    }
   }
 </script>
 

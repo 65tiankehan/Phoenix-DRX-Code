@@ -330,13 +330,15 @@ pub fn save_skills(app: &AppHandle, id: &str, data: &SkillsSaveData) -> Result<S
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    let backup_path = backup_before_write(app, &path)?;
+    let raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    // 先在内存里生成新状态；与磁盘一致时不备份、不重写（未知行、非法分组或同值
+    // 保存都应当是零扰动，而不是留下无用快照并重排整份档案的字节格式）。
+    let mut updated = raw.clone();
 
     let mtable = mastering_table(app);
     // 设置开关开启时先补全缺失行再定点替换——否则用户对补全行的修改会被
     // 「查无该 Id：跳过」静默丢弃，开关沦为假开关
-    auto_add_missing(app, &mtable, &mut raw);
+    auto_add_missing(app, &mtable, &mut updated);
     for row in &data.rows {
         // side / group 白名单校验，防止路径注入
         if !matches!(row.side.as_str(), "pmc" | "scav") {
@@ -351,7 +353,7 @@ pub fn save_skills(app: &AppHandle, id: &str, data: &SkillsSaveData) -> Result<S
         } else {
             COMMON_SKILL_MAX
         };
-        let arr = raw
+        let arr = updated
             .pointer_mut(&format!(
                 "/characters/{}/Skills/{}",
                 row.side, row.group
@@ -368,7 +370,11 @@ pub fn save_skills(app: &AppHandle, id: &str, data: &SkillsSaveData) -> Result<S
         // 查无该 Id：跳过不新建（与口袋/商人写回同口径）
     }
 
-    let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+    if updated == raw {
+        return Ok(SaveResult { backup_path: None });
+    }
+    let backup_path = backup_before_write(app, &path)?;
+    let out = serde_json::to_string(&updated).map_err(|e| e.to_string())?;
     crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),

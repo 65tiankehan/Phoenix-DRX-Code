@@ -3,15 +3,26 @@
   // 数据口径：PMC / Scav 双侧九项指标（七部位 + 水分 / 能量）；联动规则对齐参考
   // CharacterMetric.Current setter——当前 > 上限时上限自动抬高到当前值（上限可单独
   // 下调、不反向联动当前值，当前最低 0）；比例条为稿图提案增补，纯展示不参与保存；
-  // 800ms 防抖双侧全量自动保存（稿图无保存按钮），Rust 侧先备份、联动写入侧兜底。
+  // 800ms 防抖双侧全量自动保存（稿图无保存按钮），Rust 侧先备份再写盘。
   import { onMount } from 'svelte'
+  import { beforeNavigate, goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { listen } from '@tauri-apps/api/event'
   import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
   import { phxProfile, phxHealth, type PhxHealthSide, type PhxHealthVital } from '$lib/ipc'
+  import { createSerialSaver, createSingleFlightLatest } from '$lib/serialSave'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
   import PhxSegmented from '$lib/components/PhxSegmented.svelte'
   import { playSound } from '$lib/sound'
+  import {
+    parseHealthInput,
+    restoreHealthSide,
+    setHealthMetric,
+    stepHealthMetric,
+    type HealthField,
+    type HealthMetric
+  } from '$lib/healthModel'
 
   /** 骨架屏行序号生成 */
   const skRows = (n: number) => [...Array(n).keys()]
@@ -26,7 +37,7 @@
     key: string
     title: MessageKey
     cols: number
-    rows: Array<{ k: keyof PhxHealthSide; en: string; name: MessageKey }>
+    rows: Array<{ k: HealthField; en: string; name: MessageKey }>
   }> = [
     {
       key: 'body',
@@ -60,11 +71,15 @@
   /** 首次加载中：骨架屏缓冲（感官层基线 §二）；数据到位或确认无档案后关闭 */
   let booting = $state(true)
   let saving = $state(false)
+  let refreshing = $state(false)
   let seg = $state<Side>('pmc')
   let folded = $state<Record<string, boolean>>({})
   /** 自动保存防抖（非渲染态） */
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let dirty = false
+  let pendingLeave: string | null = null
+  let leaving = false
+  let saveBlocked = $state(false)
 
   function blank(): PhxHealthSide {
     return {
@@ -93,92 +108,156 @@
     folded[k] = !folded[k]
   }
 
-  /** 指标写入：当前 > 上限时上限自动抬高到当前值（参考 CharacterMetric.Current setter） */
-  function setMetric(v: PhxHealthVital, which: 'current' | 'maximum', raw: number): void {
-    const val = Math.max(0, Math.floor(raw) || 0)
-    if (which === 'current') {
-      v.current = val
-      if (val > v.maximum) v.maximum = val
-    } else {
-      v.maximum = val
-    }
-    scheduleSave()
+  /** 指标写入：数值口径由 healthModel 承担；有效编辑才排入自动保存。 */
+  function setMetric(v: PhxHealthVital, which: HealthMetric, raw: number): void {
+    if (!loaded || refreshing || saveBlocked) return
+    if (setHealthMetric(v, which, raw)) scheduleSave()
   }
 
   function stepMetric(v: PhxHealthVital, which: 'current' | 'maximum', delta: number): void {
     playSound('ui')
-    setMetric(v, which, (which === 'current' ? v.current : v.maximum) + delta)
+    if (!loaded || refreshing || saveBlocked) return
+    if (stepHealthMetric(v, which, delta)) scheduleSave()
   }
 
   /** 数字框键入（可直接键入的编辑口径——稿图注 2：生产端为数字输入框） */
   function inputMetric(v: PhxHealthVital, which: 'current' | 'maximum', e: Event): void {
-    setMetric(v, which, Number((e.currentTarget as HTMLInputElement).value))
+    const input = e.currentTarget as HTMLInputElement
+    const raw = parseHealthInput(input.value)
+    // 清空输入框或键入中间态（例如单独的负号）只是编辑过程，不能当作 0 写回。
+    if (raw === null) return
+    setMetric(v, which, raw)
+    // 取整、封顶或与当前值相等时模型未必变化，浏览器却仍保留原始输入文本。
+    // 把输入框同步回模型口径，避免看起来接受了超限值、失焦后又跳回。
+    if (loaded && !refreshing && !saveBlocked && input.value !== String(v[which])) {
+      input.value = String(v[which])
+    }
+  }
+
+  function blurMetric(v: PhxHealthVital, which: HealthMetric, e: Event): void {
+    const input = e.currentTarget as HTMLInputElement
+    const next = String(v[which])
+    if (input.value !== next) input.value = next
   }
 
   /** 全部回满（稿图注 4 提案增补）：当前页签全部指标当前值置为各自上限 */
   function restoreAll(): void {
-    if (!loaded) return
+    if (!loaded || refreshing || saveBlocked) return
     playSound('success')
-    const side = sideOf()
-    for (const g of GROUPS) {
-      for (const row of g.rows) side[row.k].current = side[row.k].maximum
-    }
-    scheduleSave()
+    if (restoreHealthSide(sideOf())) scheduleSave()
   }
 
   /** 800ms 防抖全量自动保存；切档（refresh）时丢弃未落盘的防抖 */
   function scheduleSave(): void {
+    if (refreshing || saveBlocked) return
     dirty = true
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => void doSave(), 800)
   }
 
-  async function doSave(): Promise<void> {
-    saveTimer = undefined
-    if (!dirty || !currentId) return
+  async function saveOnce(): Promise<boolean> {
     const id = currentId
+    if (!id) return false
+    // 写请求按点击这一笔的实际值发送；在途中继续编辑只进入下一笔，不能搭便车改变本次载荷。
+    const payload = {
+      pmc: Object.fromEntries(Object.entries(pmc).map(([k, v]) => [k, { ...v }])),
+      scav: Object.fromEntries(Object.entries(scav).map(([k, v]) => [k, { ...v }]))
+    } as { pmc: PhxHealthSide; scav: PhxHealthSide }
     dirty = false
     saving = true
     try {
-      await phxHealth.save(id, { pmc, scav })
+      await phxHealth.save(id, payload)
       toast.success(t('health.toast.saved'))
       playSound('success')
+      return true
     } catch {
       dirty = true
       toast.error(t('health.toast.failed'))
+      return false
     } finally {
       saving = false
     }
   }
 
-  /** 全量刷新：当前档案 → 健康页数据 */
-  async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    currentId = id ?? ''
-    loaded = false
-    booting = true
+  const runSerialSave = createSerialSaver(saveOnce)
+
+  async function doSave(): Promise<void> {
+    saveTimer = undefined
+    if (refreshing || !dirty || !currentId) return
+    await runSerialSave()
+  }
+
+  /** 离页/刷新屏障：等待在途保存；明确失败时只做一次显式重试，仍失败则保留脏状态。 */
+  async function flushPendingSave(): Promise<boolean> {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = undefined
+    if (!currentId || (!dirty && !saving)) return true
+    if (dirty) await runSerialSave()
+    if (await runSerialSave.whenIdle()) {
+      if (!dirty) return true
+      // 等前一笔落盘期间又改了一笔：清掉新设的防抖计时器，并把它并入本轮补写。
+      if (saveTimer) clearTimeout(saveTimer)
+      saveTimer = undefined
+      await runSerialSave()
+      return !dirty && (await runSerialSave.whenIdle())
+    }
+    if (!dirty) return true
+    await runSerialSave()
+    return !dirty && (await runSerialSave.whenIdle())
+  }
+
+  /**
+   * 单飞刷新。托盘连续切档时排队再读，每个 await 后丢弃过期响应；
+   * 新 id、数据与基态同一次提交，旧档保存未成功前不切到新档。
+   */
+  const refreshLatest = createSingleFlightLatest(async (isStale) => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = undefined
+    if (!(await flushPendingSave()) || isStale()) return
+
+    let id = ''
+    let data: Awaited<ReturnType<typeof phxHealth.load>> = null
+    try {
+      id = (await phxProfile.current()) ?? ''
+      if (isStale()) return
+      if (id) data = await phxHealth.load(id)
+    } catch {
+      data = null
+    }
+    if (isStale()) return
+    currentId = id
+    pmc = data?.pmc ?? blank()
+    scav = data?.scav ?? blank()
+    loaded = Boolean(data)
     dirty = false
     seg = 'pmc'
     folded = {}
-    if (!currentId) {
-      pmc = blank()
-      scav = blank()
-      booting = false
-      return
-    }
-    const data = await phxHealth.load(currentId)
-    if (!data) {
-      pmc = blank()
-      scav = blank()
-      booting = false
-      return
-    }
-    pmc = data.pmc
-    scav = data.scav
-    loaded = true
     booting = false
+  })
+
+  function refresh(): Promise<void> {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = undefined
+    refreshing = true
+    return refreshLatest().finally(() => {
+      refreshing = false
+    })
+  }
+
+  async function leaveAfterFlush(): Promise<void> {
+    const target = pendingLeave
+    if (!target) return
+    saveBlocked = true
+    try {
+      if (!(await flushPendingSave())) return
+      leaving = true
+      // target 是 beforeNavigate 提供的站内路径；类型重载按字面量路由收窄，运行时仍交给 resolve。
+      await goto(resolve(target as '/'))
+    } finally {
+      saveBlocked = false
+      leaving = false
+      pendingLeave = null
+    }
   }
 
   onMount(() => {
@@ -188,10 +267,27 @@
     return () => {
       void off.then((unlisten) => unlisten())
       if (saveTimer) clearTimeout(saveTimer)
-      if (dirty && currentId) void doSave()
+      saveTimer = undefined
+      void flushPendingSave()
     }
   })
+
+  beforeNavigate(({ to, cancel, willUnload }) => {
+    if (willUnload || !to || leaving || (!dirty && !saving)) return
+    cancel()
+    if (pendingLeave) return
+    pendingLeave = `${to.url.pathname}${to.url.search}${to.url.hash}`
+    void leaveAfterFlush()
+  })
+
+  function onBeforeUnload(e: BeforeUnloadEvent): void {
+    if (!dirty && !saving) return
+    e.preventDefault()
+    e.returnValue = ''
+  }
 </script>
+
+<svelte:window onbeforeunload={onBeforeUnload} />
 
 <div class="page">
   <header class="main-head">
@@ -200,7 +296,7 @@
       <div class="head-meta">{metaText}</div>
     </div>
     <div class="head-actions">
-      <button class="btn primary" type="button" onclick={restoreAll} disabled={!loaded || saving}>
+      <button class="btn primary" type="button" onclick={restoreAll} disabled={!loaded || refreshing || saving}>
         {t('health.act.restore')}
       </button>
     </div>
@@ -299,31 +395,35 @@
                   <div class="mrow">
                     <span class="mlabel">{t('health.row.cur')}</span>
                     <div class="stepper">
-                      <button type="button" aria-label={t('health.aria.dec', { name: t(row.name) })} onclick={() => stepMetric(v, 'current', -1)}>−</button>
+                      <button type="button" disabled={refreshing} aria-label={t('health.aria.dec', { name: t(row.name) })} onclick={() => stepMetric(v, 'current', -1)}>−</button>
                       <input
                         class="val"
                         type="number"
                         min="0"
+                        disabled={refreshing}
                         value={v.current}
                         aria-label={t('health.aria.cur', { name: t(row.name) })}
                         oninput={(e) => inputMetric(v, 'current', e)}
+                        onblur={(e) => blurMetric(v, 'current', e)}
                       />
-                      <button type="button" aria-label={t('health.aria.inc', { name: t(row.name) })} onclick={() => stepMetric(v, 'current', 1)}>+</button>
+                      <button type="button" disabled={refreshing} aria-label={t('health.aria.inc', { name: t(row.name) })} onclick={() => stepMetric(v, 'current', 1)}>+</button>
                     </div>
                   </div>
                   <div class="mrow" class:dim={v.current >= v.maximum}>
                     <span class="mlabel">{t('health.row.max')}</span>
                     <div class="stepper">
-                      <button type="button" aria-label={t('health.aria.decMax', { name: t(row.name) })} onclick={() => stepMetric(v, 'maximum', -1)}>−</button>
+                      <button type="button" disabled={refreshing} aria-label={t('health.aria.decMax', { name: t(row.name) })} onclick={() => stepMetric(v, 'maximum', -1)}>−</button>
                       <input
                         class="val"
                         type="number"
                         min="0"
+                        disabled={refreshing}
                         value={v.maximum}
                         aria-label={t('health.aria.max', { name: t(row.name) })}
                         oninput={(e) => inputMetric(v, 'maximum', e)}
+                        onblur={(e) => blurMetric(v, 'maximum', e)}
                       />
-                      <button type="button" aria-label={t('health.aria.incMax', { name: t(row.name) })} onclick={() => stepMetric(v, 'maximum', 1)}>+</button>
+                      <button type="button" disabled={refreshing} aria-label={t('health.aria.incMax', { name: t(row.name) })} onclick={() => stepMetric(v, 'maximum', 1)}>+</button>
                     </div>
                   </div>
                 </div>

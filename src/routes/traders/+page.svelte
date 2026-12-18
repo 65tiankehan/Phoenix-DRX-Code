@@ -7,6 +7,7 @@
   import { listen } from '@tauri-apps/api/event'
   import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
+  import { createSerialSaver, createSingleFlightLatest } from '$lib/serialSave'
   import { phxProfile, phxTraders, type PhxTraderRow, type PhxTradersSaveData } from '$lib/ipc'
   import PhxSwitch from '$lib/components/PhxSwitch.svelte'
 
@@ -36,6 +37,7 @@
   let booting = $state(true)
   let loaded = $state(false)
   let saving = $state(false)
+  let refreshing = $state(false)
   /** 销售输入框显示文本（千分位） */
   let salesTexts = $state<Record<string, string>>({})
   /** 声望输入框显示文本（两位小数） */
@@ -106,7 +108,7 @@
 
   /** 等级步进：复刻 LoyaltyLevel setter（捕获 → 钳位 → 联动补值） */
   function onStep(row: PhxTraderRow, delta: number): void {
-    if (!row.unlocked) return
+    if (!loaded || refreshing || !row.unlocked) return
     const st = captureStart(row)
     const next = Math.min(row.maxLevel, Math.max(1, row.loyaltyLevel + delta))
     if (next === row.loyaltyLevel) return
@@ -127,79 +129,135 @@
   }
 
   function onStandingInput(e: Event, row: PhxTraderRow): void {
-    const v = parseFloat((e.currentTarget as HTMLInputElement).value)
-    if (!Number.isNaN(v)) row.standing = v
-    standingTexts[row.id] = fmt2(row.standing)
+    if (!loaded || refreshing) return
+    const raw = (e.currentTarget as HTMLInputElement).value
+    // 输入期间保留用户正在敲的原文，不在每次按键后回写两位小数；
+    // 否则键入 "1.55" 会在第一个字符后变成 "1.00"，后续字符只能接在小数后。
+    standingTexts[row.id] = raw
+    const v = parseFloat(raw)
+    if (Number.isFinite(v)) row.standing = v
     setLevelFromBase(row)
   }
 
+  function onStandingBlur(row: PhxTraderRow): void {
+    standingTexts[row.id] = fmt2(row.standing)
+  }
+
   function onSalesInput(e: Event, row: PhxTraderRow): void {
-    const digits = (e.currentTarget as HTMLInputElement).value.replace(/[^\d]/g, '')
-    const v = Number(digits)
-    if (digits !== '' && Number.isFinite(v)) row.salesSum = Math.trunc(v)
-    salesTexts[row.id] = fmtSales(row.salesSum)
+    if (!loaded || refreshing) return
+    const raw = (e.currentTarget as HTMLInputElement).value
+    salesTexts[row.id] = raw
+    // 允许用户输入千分位与中间态（负号、小数点）；只解析完整数字，
+    // 不再用「删掉非数字」把 -5 变成 +5、把 1.5 变成 15。
+    const normalized = raw.replace(/,/g, '').trim()
+    const v = Number(normalized)
+    if (normalized !== '' && Number.isFinite(v)) {
+      row.salesSum = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.trunc(v)))
+    }
     setLevelFromBase(row)
+  }
+
+  function onSalesBlur(row: PhxTraderRow): void {
+    salesTexts[row.id] = fmtSales(row.salesSum)
   }
 
   /** 跳蚤评分：可负，下限 −20 */
   function onRatingInput(e: Event): void {
-    const v = parseFloat((e.currentTarget as HTMLInputElement).value)
-    if (!Number.isNaN(v)) rating = Math.max(-20, v)
+    if (!loaded || refreshing) return
+    const raw = (e.currentTarget as HTMLInputElement).value
+    ratingText = raw
+    const v = parseFloat(raw)
+    if (Number.isFinite(v)) rating = Math.max(-20, v)
+  }
+
+  function onRatingBlur(): void {
     ratingText = fmt2(rating)
   }
 
   /** 全部拉满：逐商人单跳到各自上限（联动自动补顶级下限并放行） */
   function onMaxAll(): void {
-    for (const row of traders) onStep(row, row.maxLevel - row.loyaltyLevel)
-  }
-
-  /** 全量刷新：当前档案 → 商人全量数据；成功后清空联动快照 */
-  async function refresh(): Promise<void> {
-    booting = true
-    const id = await phxProfile.current()
-    currentId = id ?? ''
-    loaded = false
-    if (!currentId) {
-      traders = []
-      booting = false
-      return
+    if (!loaded || refreshing) return
+    for (const row of traders) {
+      const st = captureStart(row)
+      const next = Math.max(1, row.maxLevel)
+      row.loyaltyLevel = next
+      applyLevelLink(row, next, st)
+      // 锁定行同样属于「全部」；单级商的等级步进永远到不了此分支，需显式放行。
+      row.unlocked = true
     }
-    const data = await phxTraders.load(currentId)
-    if (!data) {
-      traders = []
-      booting = false
-      return
-    }
-    traders = data.traders
-    rating = data.ragfair.rating
-    starts = {}
-    loaded = true
-    booting = false
     syncTexts()
   }
 
-  /** 保存修改：写回前主进程强制自动备份（领域铁律）；等级钳位、销售取非负整 */
-  async function onSave(): Promise<void> {
-    if (!loaded || saving) return
+  /** 单次保存：进入队列时取当前界面快照；等级钳位、销售取非负整。 */
+  async function saveOnce(): Promise<boolean> {
+    const id = currentId
+    if (!id) return false
+    const payload: PhxTradersSaveData = {
+      traders: traders.map((r) => ({
+        id: r.id,
+        loyaltyLevel: Math.min(r.maxLevel, Math.max(1, r.loyaltyLevel)),
+        salesSum: Math.max(0, Math.trunc(r.salesSum)),
+        standing: r.standing,
+        unlocked: r.unlocked
+      })),
+      ragfair: rating
+    }
     saving = true
     try {
-      const payload: PhxTradersSaveData = {
-        traders: traders.map((r) => ({
-          id: r.id,
-          loyaltyLevel: Math.min(r.maxLevel, Math.max(1, r.loyaltyLevel)),
-          salesSum: Math.max(0, Math.trunc(r.salesSum)),
-          standing: r.standing,
-          unlocked: r.unlocked
-        })),
-        ragfair: rating
-      }
-      await phxTraders.save(currentId, payload)
+      await phxTraders.save(id, payload)
       toast.success(t('traders.toast.saved'))
+      return true
     } catch {
       toast.error(t('traders.toast.failed'))
+      return false
     } finally {
       saving = false
     }
+  }
+
+  const runSerialSave = createSerialSaver(saveOnce)
+
+  /** 保存修改：写回前主进程强制自动备份（领域铁律）；显式保存不自动重试失败。 */
+  async function onSave(): Promise<void> {
+    if (!loaded || saving || refreshing) return
+    await runSerialSave()
+  }
+
+  /**
+   * 单飞刷新：先等旧档在途保存结束，避免旧档保存与新档读取交错后再次展示旧基线。
+   * 若保存失败，磁盘没有被改写；重读展示实际落盘状态，不把未保存修改当作已保存。
+   */
+  const refreshLatest = createSingleFlightLatest(async (isStale) => {
+    booting = true
+    loaded = false
+    await runSerialSave.whenIdle()
+    if (isStale()) return
+    let id = ''
+    let data: Awaited<ReturnType<typeof phxTraders.load>> = null
+    try {
+      id = (await phxProfile.current()) ?? ''
+      if (isStale()) return
+      if (id) data = await phxTraders.load(id)
+    } catch {
+      data = null
+    }
+    if (isStale()) return
+
+    currentId = id
+    traders = data?.traders ?? []
+    rating = data?.ragfair.rating ?? 0
+    starts = {}
+    loaded = Boolean(data)
+    booting = false
+    syncTexts()
+  })
+
+  /** 全量刷新：当前档案 → 商人全量数据；成功后清空联动快照 */
+  function refresh(): Promise<void> {
+    refreshing = true
+    return refreshLatest().finally(() => {
+      refreshing = false
+    })
   }
 
   /** 显示名：已知商人走本地化，未知用原名回退 */
@@ -240,10 +298,10 @@
       <div class="head-meta">{metaText}</div>
     </div>
     <div class="head-actions">
-      <button class="btn" type="button" onclick={onMaxAll} disabled={!loaded || saving}>
+      <button class="btn" type="button" onclick={onMaxAll} disabled={!loaded || saving || refreshing}>
         {t('traders.act.max')}
       </button>
-      <button class="btn primary" type="button" onclick={() => void onSave()} disabled={!loaded || saving}>
+      <button class="btn primary" type="button" onclick={() => void onSave()} disabled={!loaded || saving || refreshing}>
         {t('char.act.save')}
       </button>
     </div>
@@ -321,6 +379,7 @@
                 class="mval"
                 value={standingTexts[row.id]}
                 oninput={(e) => onStandingInput(e, row)}
+                onblur={() => onStandingBlur(row)}
                 disabled={!row.unlocked}
               />
             </div>
@@ -330,6 +389,7 @@
                 class="mval"
                 value={salesTexts[row.id]}
                 oninput={(e) => onSalesInput(e, row)}
+                onblur={() => onSalesBlur(row)}
                 disabled={!row.unlocked}
               />
             </div>
@@ -346,7 +406,7 @@
           </div>
           <div class="trow">
             <span class="k">{t('traders.f.rating')}</span>
-            <input class="mval" value={ratingText} oninput={onRatingInput} />
+            <input class="mval" value={ratingText} oninput={onRatingInput} onblur={onRatingBlur} />
           </div>
           <div class="hint">{t('traders.hint.ragfair')}</div>
         </section>

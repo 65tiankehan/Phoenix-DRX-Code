@@ -486,6 +486,19 @@ export const phxHideout = {
 
 // —— 仓库页（09-stash，仅 PMC）——
 
+/** 物品余量与上限；耐久上限可改，医疗与资源的模板上限只读。 */
+export interface PhxItemLimitRow {
+  kind: 'durability' | 'medical' | 'resource'
+  current: number
+  maximum: number
+  editableMaximum: boolean
+}
+
+export interface PhxItemLimitsInput {
+  current?: number
+  maximum?: number
+}
+
 export interface PhxStashItemRow {
   id: string
   name: string
@@ -501,6 +514,8 @@ export interface PhxStashItemRow {
   rot: boolean // location.r === 'Vertical'
   /** 口袋物品的格名（pocket1..pocket4）；其他行没有这个字段 */
   slotId?: string
+  /** 可由存档实例表示的余量与上限；不适用时省略 */
+  limit?: PhxItemLimitRow
 }
 
 export interface PhxEquipSlotRow {
@@ -523,9 +538,15 @@ export interface PhxAddItemRow {
   /** 模板占格：只有 1×1 的物品放得进口袋 */
   w: number
   h: number
+  /** 新生成时可采用同一套余量规则；不适用时省略 */
+  limit?: PhxItemLimitRow
 }
 
 export interface PhxStashData {
+  /** 仓库根物品 id（顶层物品 parentId）；跨父级转移时作为父级 id */
+  stashId: string
+  /** PMC 口袋容器物品 id（无口袋为空串）；口袋格与特殊槽都挂在这个父级下 */
+  pocketsId: string
   rubles: number
   dollars: number
   euros: number
@@ -536,6 +557,8 @@ export interface PhxStashData {
   items: PhxStashItemRow[]
   equipment: PhxEquipSlotRow[]
   pockets: PhxStashItemRow[]
+  /** SPT 5 口袋容器内 SpecialSlot*（独立装备槽语义，不属于口袋网格） */
+  specialSlots: PhxEquipSlotRow[]
   categories: PhxAddCategoryRow[]
   addable: PhxAddItemRow[]
 }
@@ -544,7 +567,8 @@ export type PhxStashOp =
   | { op: 'addMoney'; tpl: string; amount: number }
   | { op: 'setBonusRows'; count: number }
   | { op: 'removeItems'; ids: string[] }
-  | { op: 'addItem'; tpl: string; count?: number; fillAmmo?: boolean }
+  | { op: 'addItem'; tpl: string; count?: number; fillAmmo?: boolean; limits?: PhxItemLimitsInput }
+  | { op: 'setItemLimits'; id: string; current?: number; maximum?: number }
   | { op: 'addBuild'; presetId: string }
   /** 仓库顶层物品拖动摆放：只改存档里的 location.x / y / r */
   | { op: 'moveItem'; id: string; x: number; y: number; rot: boolean }
@@ -552,9 +576,27 @@ export type PhxStashOp =
   | { op: 'addToPocket'; tpl: string }
   | { op: 'moveInPocket'; id: string; slot: string }
   | { op: 'pocketTakeOut'; id: string }
+  /** SPT 5 特殊槽换位：仅改 slotId；目标空则移入，占用则双向过滤器校验后互换 */
+  | { op: 'moveInSpecialSlot'; id: string; slot: string }
 
 export interface PhxStashSaveData {
   ops: PhxStashOp[]
+}
+
+/** 跨父级单件转移落点：仓库/容器网格传 slotId+x+y+rot；口袋/特殊槽只传 slotId（Rust 同名结构 camelCase） */
+export interface PhxStashTransferDestination {
+  slotId?: string
+  x?: number
+  y?: number
+  rot?: boolean
+}
+
+/** Rust `StashTransferRequest`：一次只移动（或与占用件互换）itemId 这一件，不增删、不改数值 */
+export interface PhxStashTransferRequest {
+  itemId: string
+  fromParentId: string
+  toParentId: string
+  destination: PhxStashTransferDestination
 }
 
 /** 一键整理选项（Rust `organize::OrganizeOpts`，字段名按 serde camelCase） */
@@ -658,6 +700,9 @@ export const phxStash = {
   load: (id: string): Promise<PhxStashData | null> => invoke('stash_load', { id }),
   save: (id: string, data: PhxStashSaveData): Promise<PhxSaveResult> =>
     invoke('stash_save', { id, data }),
+  /** 单件跨父级转移/互换：校验通过才备份一次并原子写回读；成功返回备份路径，需重载仓库 */
+  transferItem: (id: string, request: PhxStashTransferRequest): Promise<PhxSaveResult> =>
+    invoke('stash_transfer_item', { id, request }),
   /** 一键整理：`dryRun = true` 只算不写（预览），`false` 落盘（写前自动备份） */
   organize: (id: string, opts: PhxOrganizeOpts, dryRun: boolean): Promise<PhxOrganizeReport> =>
     invoke('stash_organize', { id, opts, dryRun }),
@@ -772,11 +817,16 @@ export const phxIcons = {
 export interface PhxScavData {
   equipment: PhxEquipSlotRow[]
   pockets: PhxStashItemRow[]
+  /** SPT 5 特殊槽；Scav 支持余量/耐久上限编辑、合法移动/互换与显式单件删除 */
+  specialSlots: PhxEquipSlotRow[]
   pocketsName: string
 }
 
-/** Scav 写回只支持删除（行内删除与清空装备共用） */
-export type PhxScavOp = { op: 'removeItems'; ids: string[] }
+/** Scav 写回：删除 / 编辑余量或耐久上限 / 特殊槽间移动互换；仅作用于 Scav 库存 */
+export type PhxScavOp =
+  | { op: 'removeItems'; ids: string[] }
+  | { op: 'setItemLimits'; id: string; current?: number; maximum?: number }
+  | { op: 'moveInSpecialSlot'; id: string; slot: string }
 
 export interface PhxScavSaveData {
   ops: PhxScavOp[]
@@ -831,6 +881,7 @@ export interface PhxEquipmentPresetView {
   name: string
   slots: PhxEquipSlotRow[]
   pockets: PhxStashItemRow[]
+  specialSlots: PhxEquipSlotRow[]
   hasModded: boolean
 }
 
@@ -917,9 +968,9 @@ export interface PhxClothingData {
 }
 
 export const phxClothing = {
-  load: (): Promise<PhxClothingData> => invoke('clothing_load'),
-  save: (ownedSuiteIds: string[], head: string, voice: string): Promise<string | null> =>
-    invoke('clothing_save', { ownedSuiteIds, head, voice })
+  load: (profileId?: string): Promise<PhxClothingData> => invoke('clothing_load', { profileId }),
+  save: (ownedSuiteIds: string[], head: string, voice: string, profileId?: string): Promise<string | null> =>
+    invoke('clothing_save', { ownedSuiteIds, head, voice, profileId })
 }
 
 // —— 套装军械库（预设页 tab，稿图 32；字段名对齐 Rust arsenal.rs serde camelCase）——
@@ -1153,7 +1204,8 @@ export const phxIndex = {
 
 export const phxProfileSync = {
   preview: (sourceId: string): Promise<PhxSyncPreview> => invoke('sync_preview', { sourceId }),
-  apply: (sourceId: string): Promise<PhxSyncPreview> => invoke('sync_apply', { sourceId }),
+  apply: (sourceId: string, expectedTarget: string): Promise<PhxSyncPreview> =>
+    invoke('sync_apply', { sourceId, expectedTarget }),
   undo: (): Promise<PhxSyncUndo> => invoke('sync_undo')
 }
 
@@ -1228,7 +1280,8 @@ export const phxMigrate = {
   /** 只算不写：返回失败清单与「会不会写」 */
   preview: (fromDb: string, toDb: string): Promise<PhxMigratePlan> => invoke('migrate_preview', { fromDb, toDb }),
   /** 写当前档案：先自动备份，再原子写，再从磁盘读回复验 */
-  apply: (fromDb: string, toDb: string): Promise<PhxMigratePlan> => invoke('migrate_apply', { fromDb, toDb }),
+  apply: (fromDb: string, toDb: string, profilePath?: string): Promise<PhxMigratePlan> =>
+    invoke('migrate_apply', { fromDb, toDb, ...(profilePath ? { profilePath } : {}) }),
   /** 撤回上一次迁移（按备份字节恢复并核对 sha256） */
   undo: (): Promise<PhxMigrateUndo> => invoke('migrate_undo'),
   /** 把报告导出成 JSON 到数据目录 migrate-reports/，供用户反馈 */

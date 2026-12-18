@@ -4,9 +4,12 @@
   // 前端只管本地行编辑 + 800ms 防抖全量自动保存（稿图无保存按钮）。
   // 状态 10 枚举值归并 6 色（稿图 .st-* 口径）；重复任务组（周常/日常/Scav）菜单无「锁定」。
   import { onMount } from 'svelte'
+  import { beforeNavigate, goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { listen } from '@tauri-apps/api/event'
   import { t, type MessageKey } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
+  import { createSerialSaver, createSingleFlightLatest } from '$lib/serialSave'
   import { phxProfile, phxQuests, type PhxQuestRow } from '$lib/ipc'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
   import PhxIcon from '$lib/components/PhxIcon.svelte'
@@ -40,7 +43,7 @@
     { id: '6617beeaa9cfa777ca915b7c', key: 'traders.name.ref', en: 'Ref', av: 'R' }
   ]
 
-  /** QuestStatus 10 枚举值（菜单序 = 稿图文案序）；重复组无 Locked */
+  /** QuestStatus 10 枚举值（展示用完整枚举；可写入的状态由 SPT 任务类型规则限定） */
   const STATUSES: Array<{ en: string; key: MessageKey }> = [
     { en: 'Locked', key: 'quests.st.Locked' },
     { en: 'AvailableForStart', key: 'quests.st.AvailableForStart' },
@@ -53,6 +56,26 @@
     { en: 'Expired', key: 'quests.st.Expired' },
     { en: 'AvailableAfter', key: 'quests.st.AvailableAfter' }
   ]
+
+  /**
+   * 与 SPT CharacterQuest 允许写入的状态一致：其余枚举虽可出现在旧档中，
+   * 直接选择会被服务器规则改写成别的状态，不能作为可写菜单项展示。
+   */
+  const STANDART_WRITABLE = new Set([
+    'Locked',
+    'AvailableForStart',
+    'Started',
+    'AvailableForFinish',
+    'Success',
+    'Fail'
+  ])
+  const REPEATABLE_WRITABLE = new Set([
+    'AvailableForStart',
+    'Started',
+    'AvailableForFinish',
+    'Success',
+    'Fail'
+  ])
 
   /** 10 态归并 6 色（稿图 .st-*）：成功/进行/可交付/开放/锁定/失败 */
   const STATUS_PILL: Record<string, string> = {
@@ -103,6 +126,10 @@
   /** 自动保存防抖（非渲染态） */
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let dirty = false
+  let refreshing = $state(false)
+  let pendingLeave: string | null = null
+  let leaving = false
+  let saveBlocked = $state(false)
 
   const metaText = $derived(loaded ? t('quests.meta.loaded') : t('quests.meta.none'))
 
@@ -111,17 +138,21 @@
   const doneCount = $derived(rows.filter((r) => r.status === 'Success').length)
   const pct = $derived(total ? Math.round((doneCount / total) * 100) : 0)
 
-  /** 已应用的筛选（不含分组）：左栏计数与中栏列表共用同一口径 */
-  const filtered = $derived.by(() => {
+  /** 关键词与完成状态筛选（不含商人）：左栏候选商人与计数必须用这个口径，不能随当前商人自锁 */
+  const traderScopeRows = $derived.by(() => {
     const q = search.trim().toLowerCase()
     return rows.filter((r) => {
       if (seg === 'undone' && r.status === 'Success') return false
       if (seg === 'done' && r.status !== 'Success') return false
-      if (curTrader && r.trader !== curTrader) return false
       if (q && !`${questTitle(r)} ${r.qid} ${traderDisplay(r.trader)}`.toLowerCase().includes(q)) return false
       return true
     })
   })
+
+  /** 已应用的筛选（不含分组）：中栏任务列表在当前商人范围内展示 */
+  const filtered = $derived.by(() =>
+    curTrader ? traderScopeRows.filter((r) => r.trader === curTrader) : traderScopeRows
+  )
 
   /** 过滤 + 分组（组内 0 行不显示组） */
   const visGroups = $derived.by(() =>
@@ -136,7 +167,7 @@
   const traderGroups = $derived.by(() => {
     // 这里只是派生计算用的局部累加器，不参与响应式，用普通对象即可
     const counts: Record<string, number> = {}
-    for (const r of filtered) counts[r.trader] = (counts[r.trader] ?? 0) + 1
+    for (const r of traderScopeRows) counts[r.trader] = (counts[r.trader] ?? 0) + 1
     return Object.entries(counts).map(([id, n]) => {
       const k = KNOWN.find((item) => item.id === id)
       if (k) return { id, label: t(k.key), av: k.av, n }
@@ -189,9 +220,10 @@
 
   const pillOf = (s: string): string => STATUS_PILL[s] ?? 'st-open'
 
-  /** 菜单可用状态：常规任务 10 态全量，重复任务组无「锁定」 */
+  /** 菜单只列当前任务类型真正可保存的状态，避免界面显示成功而重载后被规范化成另一态。 */
   function menuStatuses(row: PhxQuestRow) {
-    return row.type === 'Standart' ? STATUSES : STATUSES.filter((s) => s.en !== 'Locked')
+    const allowed = (row.type || 'Standart') === 'Standart' ? STANDART_WRITABLE : REPEATABLE_WRITABLE
+    return STATUSES.filter((s) => allowed.has(s.en))
   }
 
   function toggleFold(k: string): void {
@@ -210,26 +242,32 @@
   }
 
   function setStatus(row: PhxQuestRow, s: string): void {
+    if (!loaded || refreshing) return
+    if (row.status === s) {
+      menuRow = null
+      return
+    }
     row.status = s
     menuRow = null
     scheduleSave()
   }
 
   function askRemove(row: PhxQuestRow): void {
+    if (!loaded || refreshing) return
     playSound('alert')
     dlgRow = row
     dlgOpen = true
   }
 
   function confirmRemove(): void {
-    if (!dlgRow) return
+    if (!dlgRow || refreshing) return
     rows = rows.filter((r) => r.qid !== dlgRow?.qid)
     scheduleSave()
   }
 
   /** 补齐缺失：把 templates 有而档案没有的任务按锁定态补入（Rust 侧已带判型与名字） */
   function fillMissing(): void {
-    if (!missing.length) return
+    if (!loaded || refreshing || !missing.length) return
     playSound('gain')
     rows = [...rows, ...missing]
     missing = []
@@ -238,7 +276,7 @@
 
   /** 标记全部完成：含补入行，全部置为已完成 */
   function markAllDone(): void {
-    if (!loaded || !rows.length) return
+    if (!loaded || refreshing || !rows.length) return
     playSound('success')
     for (const r of rows) r.status = 'Success'
     scheduleSave()
@@ -246,80 +284,124 @@
 
   /** 800ms 防抖全量自动保存；切档（refresh）时丢弃未落盘的防抖 */
   function scheduleSave(): void {
+    if (refreshing || saveBlocked) return
     dirty = true
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => void doSave(), 800)
   }
 
-  async function doSave(): Promise<void> {
-    saveTimer = undefined
-    if (!dirty || !currentId) return
+  /** 单次写盘：载荷在进入队列时取当前界面快照；真正的串行与补写由 runSerialSave 负责。 */
+  async function saveOnce(): Promise<boolean> {
     const id = currentId
+    if (!id || !dirty) return true
+    const payload = { rows: rows.map((r) => ({ qid: r.qid, status: r.status })) }
     dirty = false
     saving = true
     try {
-      await phxQuests.save(id, { rows: rows.map((r) => ({ qid: r.qid, status: r.status })) })
+      await phxQuests.save(id, payload)
       toast.success(t('quests.toast.saved'))
       playSound('success')
+      return true
     } catch {
       dirty = true
       toast.error(t('quests.toast.failed'))
+      return false
     } finally {
       saving = false
     }
   }
 
-  /** 全量刷新：当前档案 → 任务页数据 */
-  async function refresh(): Promise<void> {
-    errMsg = ''
-    let id = ''
-    try {
-      id = (await phxProfile.current()) ?? ''
-    } catch (e) {
-      errMsg = `${t('quests.load.failed')}: ${String(e)}`
-      booting = false
-      return
-    }
-    currentId = id
-    loaded = false
-    booting = true
+  const runSerialSave = createSerialSaver(saveOnce)
+
+  async function doSave(): Promise<void> {
+    saveTimer = undefined
+    if (!dirty || !currentId) return
+    await runSerialSave()
+  }
+
+  /** 刷新/离页屏障：等在途写入与最新补写收尾；明确失败时最多主动重试一轮。 */
+  async function flushPendingSave(): Promise<boolean> {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = undefined
+    if (!currentId || (!dirty && !saving)) return true
+    if (dirty) await runSerialSave()
+    if (await runSerialSave.whenIdle()) {
+      if (!dirty) return true
+      // 等前一笔落盘期间又改了一笔：清掉新设的防抖计时器，并把它并入本轮补写。
+      if (saveTimer) clearTimeout(saveTimer)
+      saveTimer = undefined
+      await runSerialSave()
+      return !dirty && (await runSerialSave.whenIdle())
+    }
+    if (!dirty) return true
+    await runSerialSave()
+    return !dirty && (await runSerialSave.whenIdle())
+  }
+
+  /** 单飞刷新：旧档写入先收尾；过期响应不覆盖更新一轮的界面或保存基线。 */
+  const refreshLatest = createSingleFlightLatest(async (isStale) => {
+    if (!(await flushPendingSave()) || isStale()) return
+    let id = ''
+    let data: Awaited<ReturnType<typeof phxQuests.load>> = null
+    let loadError = ''
+    try {
+      id = (await phxProfile.current()) ?? ''
+      if (isStale()) return
+      if (id) {
+        data = await Promise.race([
+          phxQuests.load(id),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000))
+        ])
+      }
+    } catch (e) {
+      loadError = String(e)
+    }
+    if (isStale()) return
+
+    // 当前档案与对应数据在同一次提交切换，不留下新档案编号配旧任务的窗口。
+    currentId = id
+    rows = data?.rows ?? []
+    missing = data?.missing ?? []
+    traderNames = data?.traderNames ?? {}
+    loaded = Boolean(data)
     dirty = false
+    errMsg = loadError
+      ? `${t('quests.load.failed')}: ${loadError}`
+      : id && !data
+        ? t('quests.load.nodata')
+        : ''
+    booting = false
     menuRow = null
+    dlgOpen = false
+    dlgRow = null
     search = ''
     seg = 'all'
-    if (!currentId) {
-      rows = []
-      missing = []
-      traderNames = {}
-      booting = false
-      return
-    }
+  })
+
+  /** 全量刷新：当前档案 → 任务页数据 */
+  function refresh(): Promise<void> {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = undefined
+    menuRow = null
+    refreshing = true
+    return refreshLatest().finally(() => {
+      refreshing = false
+    })
+  }
+
+  async function leaveAfterFlush(): Promise<void> {
+    const target = pendingLeave
+    if (!target) return
+    saveBlocked = true
     try {
-      const data = await Promise.race([
-        phxQuests.load(currentId),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000))
-      ])
-      if (!data) {
-        rows = []
-        missing = []
-        traderNames = {}
-        errMsg = t('quests.load.nodata')
-        booting = false
-        return
-      }
-      rows = data.rows
-      missing = data.missing
-      traderNames = data.traderNames ?? {}
-      loaded = true
-    } catch (e) {
-      rows = []
-      missing = []
-      traderNames = {}
-      errMsg = `${t('quests.load.failed')}: ${String(e)}`
+      if (!(await flushPendingSave())) return
+      leaving = true
+      await goto(resolve(target as '/'))
+    } finally {
+      saveBlocked = false
+      leaving = false
+      pendingLeave = null
     }
-    booting = false
   }
 
   onMount(() => {
@@ -329,10 +411,28 @@
     return () => {
       void off.then((unlisten) => unlisten())
       if (saveTimer) clearTimeout(saveTimer)
-      if (dirty && currentId) void doSave()
+      saveTimer = undefined
+      // 卸载时可能在途写盘失败；等待它，并在仍失败时按最新状态重试一轮。
+      void flushPendingSave()
     }
   })
+
+  beforeNavigate(({ to, cancel, willUnload }) => {
+    if (willUnload || !to || leaving || (!dirty && !saving)) return
+    cancel()
+    if (pendingLeave) return
+    pendingLeave = `${to.url.pathname}${to.url.search}${to.url.hash}`
+    void leaveAfterFlush()
+  })
+
+  function onBeforeUnload(e: BeforeUnloadEvent): void {
+    if (!dirty && !saving) return
+    e.preventDefault()
+    e.returnValue = ''
+  }
 </script>
+
+<svelte:window onbeforeunload={onBeforeUnload} />
 
 <div class="page">
   <header class="main-head">
@@ -341,7 +441,7 @@
       <div class="head-meta">{metaText}</div>
     </div>
     <div class="head-actions">
-      <button class="btn primary" type="button" onclick={markAllDone} disabled={!loaded || !rows.length || saving}>
+      <button class="btn primary" type="button" onclick={markAllDone} disabled={!loaded || !rows.length || saving || refreshing}>
         {t('quests.act.markAll')}
       </button>
     </div>
@@ -445,7 +545,7 @@
           { value: 'done', label: t('quests.seg.done') }
         ]}
       />
-      <button class="btn ghost" type="button" onclick={fillMissing} disabled={!missing.length || saving}>
+      <button class="btn ghost" type="button" onclick={fillMissing} disabled={!missing.length || saving || refreshing}>
         {t('quests.act.fill')}
       </button>
     </div>
@@ -488,11 +588,11 @@
                         </div>
                       </div>
                     </button>
-                    <button class="pill {pillOf(row.status)}" type="button" onclick={(e) => openMenu(e, row)}>
+                    <button class="pill {pillOf(row.status)}" type="button" onclick={(e) => openMenu(e, row)} disabled={refreshing}>
                       {statusLabel(row.status)}
                     </button>
                     <PhxTooltip label={t('quests.aria.del')}>
-                      <button class="qdel" type="button" aria-label={t('quests.aria.del')} onclick={() => askRemove(row)}>
+                      <button class="qdel" type="button" aria-label={t('quests.aria.del')} onclick={() => askRemove(row)} disabled={refreshing}>
                         <PhxIcon markup={ICON.trash} />
                       </button>
                     </PhxTooltip>
@@ -541,8 +641,8 @@
                 </div>
               {/if}
               <div class="dacts">
-                <button class="btn ghost sm" type="button" onclick={(e) => openMenu(e, selQuest!)}>{t('quests.detail.setStatus')}</button>
-                <button class="btn danger-ghost sm" type="button" onclick={() => askRemove(selQuest!)}>{t('quests.aria.del')}</button>
+                <button class="btn ghost sm" type="button" onclick={(e) => openMenu(e, selQuest!)} disabled={refreshing}>{t('quests.detail.setStatus')}</button>
+                <button class="btn danger-ghost sm" type="button" onclick={() => askRemove(selQuest!)} disabled={refreshing}>{t('quests.aria.del')}</button>
               </div>
             </div>
           {:else}
@@ -568,6 +668,7 @@
         type="button"
         role="menuitem"
         class:cur={menuRow.status === s.en}
+        disabled={refreshing}
         onclick={() => {
           if (menuRow) setStatus(menuRow, s.en)
         }}

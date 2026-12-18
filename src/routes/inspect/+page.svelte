@@ -61,6 +61,10 @@
   let view = $state<PhxBuildView | null>(null)
   /** 移除确认弹层 */
   let dlgOpen = $state(false)
+  /** 刷新、详情读取、写操作的代次：晚到回包只对发起时的档案生效。 */
+  let refreshEpoch = 0
+  let openSeq = 0
+  let opSeq = 0
 
   /** 图鉴按名称筛选（诚实空态：有预设但无匹配单独提示） */
   const visBuilds = $derived.by(() => {
@@ -74,51 +78,68 @@
 
   /** 即时保存：op 列表交 Rust 逐条执行；reload = 成功后重读对账 */
   async function runOps(ops: PhxStashOp[], reload: boolean): Promise<void> {
-    if (!currentId || !ops.length) return
+    if (!currentId || !ops.length || saving) return
     const id = currentId
+    const op = ++opSeq
     saving = true
     try {
       await phxStash.save(id, { ops })
+      if (op !== opSeq || id !== currentId) return
       playSound('success')
       toast.success(t('inspect.toast.saved'))
-      if (reload) await loadAll(id)
+      if (reload) await loadAll(id, refreshEpoch)
     } catch (e) {
+      if (op !== opSeq || id !== currentId) return
       toast.error(t('inspect.toast.failed'))
       // 放置失败等错误信息透出
       if (typeof e === 'string' && e) toast.error(e)
-      if (reload) await loadAll(id)
+      if (reload) await loadAll(id, refreshEpoch)
     } finally {
-      saving = false
+      if (op === opSeq) saving = false
     }
   }
 
   /** 打开改装详情弹窗（行内「检视」与仓库页直达共用） */
   async function openView(it: PhxStashItemRow): Promise<void> {
     if (!currentId) return
-    const v = await phxInspect.inspect(currentId, it.id)
-    if (!v) {
-      toast.error(t('inspect.toast.notfound'))
-      return
+    const id = currentId
+    const req = ++openSeq
+    try {
+      const v = await phxInspect.inspect(id, it.id)
+      if (req !== openSeq || id !== currentId) return
+      if (!v) {
+        toast.error(t('inspect.toast.notfound'))
+        return
+      }
+      playSound('pop')
+      sheetItem = it
+      view = v
+      sheetOpen = true
+    } catch (e) {
+      if (req !== openSeq || id !== currentId) return
+      toast.error(t('inspect.toast.failed'))
+      if (typeof e === 'string' && e) toast.error(e)
     }
-    playSound('pop')
-    sheetItem = it
-    view = v
-    sheetOpen = true
   }
 
   /** 当前武器存为用户预设（弹窗保持打开；本页不展示用户预设，无需刷新） */
   async function addPreset(): Promise<void> {
-    if (!currentId || !sheetItem) return
+    if (!currentId || !sheetItem || saving) return
+    const id = currentId
+    const itemId = sheetItem.id
+    const op = ++opSeq
     saving = true
     try {
-      await phxInspect.presetAdd(currentId, sheetItem.id)
+      await phxInspect.presetAdd(id, itemId)
+      if (op !== opSeq || id !== currentId) return
       playSound('gain')
       toast.success(t('inspect.toast.saved'))
     } catch (e) {
+      if (op !== opSeq || id !== currentId) return
       toast.error(t('inspect.toast.failed'))
       if (typeof e === 'string' && e) toast.error(e)
     } finally {
-      saving = false
+      if (op === opSeq) saving = false
     }
   }
 
@@ -134,15 +155,20 @@
   /** 导出弹窗内当前武器（取消 = 静默返回） */
   async function exportSheet(): Promise<void> {
     if (!currentId || !sheetItem || !view) return
+    const id = currentId
+    const itemId = sheetItem.id
+    const itemName = view.name
     const path = await save({
-      defaultPath: safeName(view.name),
+      defaultPath: safeName(itemName),
       filters: [{ name: 'JSON', extensions: ['json'] }]
     })
-    if (!path) return
+    if (!path || id !== currentId) return
     try {
-      await phxInspect.exportWeapon(currentId, sheetItem.id, path)
-      toast.success(t('inspect.toast.exported', { name: view.name }))
+      await phxInspect.exportWeapon(id, itemId, path)
+      if (id !== currentId) return
+      toast.success(t('inspect.toast.exported', { name: itemName }))
     } catch (e) {
+      if (id !== currentId) return
       toast.error(t('inspect.toast.failed'))
       if (typeof e === 'string' && e) toast.error(e)
     }
@@ -166,6 +192,7 @@
 
   function closeSheet(): void {
     playSound('ui')
+    openSeq += 1
     sheetOpen = false
   }
 
@@ -178,6 +205,8 @@
   function confirmDlg(): void {
     if (!currentId || !sheetItem) return
     const wid = sheetItem.id
+    openSeq += 1
+    dlgOpen = false
     sheetOpen = false
     view = null
     sheetItem = null
@@ -186,20 +215,30 @@
   }
 
   /** 全量刷新：当前档案 → 检视页数据（图鉴独立加载，不依赖档案） */
-  async function loadAll(id: string): Promise<void> {
-    const data = await phxStash.load(id)
-    if (!data) {
+  async function loadAll(id: string, epoch: number): Promise<void> {
+    try {
+      const data = await phxStash.load(id)
+      if (epoch !== refreshEpoch || id !== currentId) return
+      if (!data) {
+        weapons = []
+        loaded = false
+        return
+      }
+      weapons = data.items.filter((i) => i.isWeapon)
+      loaded = true
+    } catch {
+      if (epoch !== refreshEpoch || id !== currentId) return
       weapons = []
       loaded = false
-      return
     }
-    weapons = data.items.filter((i) => i.isWeapon)
-    loaded = true
   }
 
-  async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    currentId = id ?? ''
+  async function refresh(): Promise<boolean> {
+    const epoch = ++refreshEpoch
+    opSeq += 1
+    openSeq += 1
+    currentId = ''
+    weapons = []
     loaded = false
     booting = true
     seg = 'view'
@@ -207,22 +246,38 @@
     sheetOpen = false
     sheetItem = null
     view = null
+    dlgOpen = false
+    saving = false
+    let id: string | null = null
     try {
-      builds = await phxInspect.loadGlobalBuilds()
+      id = (await phxProfile.current()) ?? null
     } catch {
-      builds = []
+      id = null
     }
+    if (epoch !== refreshEpoch) return false
+    currentId = id ?? ''
+    let nextBuilds: PhxBuildView[] = []
+    try {
+      nextBuilds = await phxInspect.loadGlobalBuilds()
+    } catch {
+      nextBuilds = []
+    }
+    if (epoch !== refreshEpoch) return false
+    builds = nextBuilds
     if (!currentId) {
       weapons = []
       booting = false
-      return
+      return true
     }
-    await loadAll(currentId)
+    await loadAll(currentId, epoch)
+    if (epoch !== refreshEpoch) return false
     booting = false
+    return true
   }
 
   onMount(() => {
-    void refresh().then(() => {
+    void refresh().then((fresh) => {
+      if (!fresh) return
       // 仓库页「检视」直达：URL 带 id 参数时自动打开详情弹窗
       const direct = page.url.searchParams.get('id')
       if (direct) {

@@ -59,8 +59,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    /* region 整体穿透，但卡片内动作按钮要可点 */
-    pointer-events: auto;
+    /* 提示本身不接事件，让下方同一位置的保存/导航按钮始终可点；只有动作按钮例外 */
+    pointer-events: none;
     background: var(--phx-glass);
     backdrop-filter: blur(20px);
     border: 0.5px solid var(--phx-sep-strong);
@@ -90,6 +90,8 @@
   }
   .act {
     flex: none;
+    /* 父级穿透时，唯一可交互的后代仍接收指针 */
+    pointer-events: auto;
     border: 0;
     background: none;
     padding: 0;

@@ -12,7 +12,7 @@
  */
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { SvelteSet } from 'svelte/reactivity'
+import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import {
   phxAuth,
   phxSync,
@@ -36,8 +36,43 @@ const COOLDOWN_MS = 60000 // 失败后自动路径冷却
 
 type SyncKey = 'soundEnabled' | 'motionEnabled' | 'locale' | 'readAnnouncements'
 
-/** 本地待推送键集合（push 成功清空；无 UI 消费，仅引擎内部读写） */
-const DIRTY = new SvelteSet<SyncKey>()
+/**
+ * 待推送键 + 逐键修订号。push 只能确认“发起时看到的那一版”：
+ * 在途期间同一键被再次修改，修订号会前进，成功回执不得把它清掉。
+ * 独立导出便于用假 IPC 做定向测试，不依赖 Tauri 运行时。
+ */
+export function createDirtyTracker<K extends string>() {
+  const dirty = new SvelteSet<K>()
+  const revisions = new SvelteMap<K, number>()
+  return {
+    mark(key: K): void {
+      dirty.add(key)
+      revisions.set(key, (revisions.get(key) ?? 0) + 1)
+    },
+    get size(): number {
+      return dirty.size
+    },
+    has(key: K): boolean {
+      return dirty.has(key)
+    },
+    snapshot(): ReadonlyMap<K, number> {
+      return new SvelteMap([...dirty].map((key) => [key, revisions.get(key) ?? 0]))
+    },
+    /** 只清掉仍是快照那一版的键；返回剩余脏键数。 */
+    acknowledge(snapshot: ReadonlyMap<K, number>): number {
+      for (const [key, revision] of snapshot) {
+        if (dirty.has(key) && revisions.get(key) === revision) dirty.delete(key)
+      }
+      return dirty.size
+    },
+    clear(): void {
+      dirty.clear()
+    }
+  }
+}
+
+/** 本地待推送键集合（push 按修订号确认；无 UI 消费，仅引擎内部读写） */
+const DIRTY = createDirtyTracker<SyncKey>()
 
 /** 镜像：last-write-wins 三键的当前值，用于去重（$effect 回填触发 setter 时同值忽略） */
 const mirror: { soundEnabled: boolean; motionEnabled: boolean; locale: Locale } = {
@@ -54,8 +89,8 @@ let trailingTimer: ReturnType<typeof setTimeout> | null = null
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let lastPushMs = 0
 let cooldownUntil = 0
-let pullInFlight = false
-let pushInFlight = false
+let activePush: Promise<void> | null = null
+let activePull: Promise<void> | null = null
 let initialized = false
 
 /** 云同步 UI 状态（设置页 GitHub 账号分区渲染依据） */
@@ -116,9 +151,17 @@ function applyRemote(s: PhxSyncSettings): void {
       mirror.locale = s.locale as Locale
       setLocale(s.locale as Locale)
     }
-    // 并集有新增 → 回推远端补齐（只增不减）
-    if (s.readAnnouncements && importReadIds(s.readAnnouncements)) {
-      DIRTY.add('readAnnouncements')
+    // 已读是并集：本地新学到的远端项、或远端缺少的本地项，都要回推补齐。
+    // 只在“远端有新增”时标脏会漏掉第二种情况：另一台设备用较旧子集覆盖远端后，
+    // 本地已读并不会再增加，若不回推，下一次别的设备拉取就会把这批已读覆盖掉。
+    if (Array.isArray(s.readAnnouncements)) {
+      const remoteIds = new Set(s.readAnnouncements)
+      const grew = importReadIds(s.readAnnouncements)
+      const remoteMissingLocal = [...announcements.readIds].some((id) => !remoteIds.has(id))
+      if (grew || remoteMissingLocal) {
+        DIRTY.mark('readAnnouncements')
+        schedulePush()
+      }
     }
   } finally {
     remoteApplying = false
@@ -127,61 +170,112 @@ function applyRemote(s: PhxSyncSettings): void {
 
 // —— 推送编排（方案 §6.2）——
 
-/** 本地变更后调：防抖 → 节流（不足间隔挂 trailing 补推）→ 自动推送 */
+/** 挂唯一的自动补推定时器（节流剩余时间 / 失败冷却 / 防抖共用，后到的更晚到期会覆盖早的）。 */
+function scheduleAutoFlush(delay: number): void {
+  if (trailingTimer) clearTimeout(trailingTimer)
+  trailingTimer = setTimeout(() => {
+    trailingTimer = null
+    autoFlush()
+  }, Math.max(0, delay))
+}
+
+/** 自动路径到期：同时受节流与失败冷却约束；有脏键就一定安排下一次补推，不靠用户再改一次设置。 */
+function autoFlush(): void {
+  if (!sync.configured || DIRTY.size === 0 || activePush) return
+  const now = Date.now()
+  const due = Math.max(lastPushMs + THROTTLE_MS, cooldownUntil)
+  if (now < due) {
+    scheduleAutoFlush(due - now)
+    return
+  }
+  void doPush(true)
+}
+
+/** 本地变更后调：防抖 → 自动到期检查（节流/冷却不足则挂 trailing 补推）→ 推送 */
 function schedulePush(): void {
   if (!sync.configured) return
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    const since = Date.now() - lastPushMs
-    if (since < THROTTLE_MS) {
-      if (!trailingTimer) {
-        trailingTimer = setTimeout(() => {
-          trailingTimer = null
-          void doPush(true)
-        }, THROTTLE_MS - since)
-      }
-      return
-    }
-    void doPush(true)
+    autoFlush()
   }, DEBOUNCE_MS)
 }
 
-/** 推送；auto=false（手动路径）绕过冷却。push 成功才清 DIRTY（pull 不清）。 */
-async function doPush(auto: boolean): Promise<void> {
-  if (pushInFlight || DIRTY.size === 0) return
-  if (auto && Date.now() < cooldownUntil) return
-  pushInFlight = true
-  try {
-    await phxSync.push(collectSettings())
-    DIRTY.clear()
-    lastPushMs = Date.now()
-    sync.lastSyncMs = lastPushMs
-    sync.lastError = false
-    cooldownUntil = 0
-  } catch {
-    cooldownUntil = Date.now() + COOLDOWN_MS
-    sync.lastError = true
-  } finally {
-    pushInFlight = false
+function stopPushTimers(): void {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer)
+    debounceTimer = null
   }
+  if (trailingTimer) {
+    clearTimeout(trailingTimer)
+    trailingTimer = null
+  }
+}
+
+/**
+ * 推送；auto=false（手动路径）绕过冷却。
+ * 开始时取脏键修订快照，成功只确认未在途变更的键；在途又被改过的键留在 DIRTY，
+ * 本次 finally 会安排补推，因此不会被旧请求的成功回执误清。
+ */
+async function doPush(auto: boolean): Promise<void> {
+  // 手动同步恰好撞上自动推送时，等它结束后再按手动规则（忽略冷却）尝试一次。
+  while (activePush) await activePush
+  if (!sync.configured || DIRTY.size === 0) return
+  if (auto && Date.now() < cooldownUntil) {
+    scheduleAutoFlush(cooldownUntil - Date.now())
+    return
+  }
+  const snapshot = DIRTY.snapshot()
+  const payload = collectSettings()
+  let ok = false
+  const run = (async () => {
+    try {
+      await phxSync.push(payload)
+      ok = true
+      DIRTY.acknowledge(snapshot)
+      lastPushMs = Date.now()
+      sync.lastSyncMs = lastPushMs
+      sync.lastError = false
+      cooldownUntil = 0
+    } catch {
+      cooldownUntil = Date.now() + COOLDOWN_MS
+      sync.lastError = true
+    } finally {
+      activePush = null
+      if (sync.configured && DIRTY.size > 0) {
+        const now = Date.now()
+        // 成功但还有在途新改动 → 节流窗口后的 trailing；失败 → 冷却后自动重试。
+        scheduleAutoFlush(ok ? Math.max(0, lastPushMs + THROTTLE_MS - now) : Math.max(0, cooldownUntil - now))
+      }
+    }
+  })()
+  activePush = run
+  await run
 }
 
 /** 拉取远端并合并；成功也更新最近同步时间并解除冷却 */
 async function doPull(): Promise<void> {
-  if (pullInFlight) return
-  pullInFlight = true
-  try {
-    const r = await phxSync.pull()
-    if (r.settings) applyRemote(r.settings)
-    sync.lastSyncMs = Date.now()
-    sync.lastError = false
-    cooldownUntil = 0
-  } catch {
-    sync.lastError = true
-  } finally {
-    pullInFlight = false
+  if (activePull) {
+    await activePull
+    return
   }
+  const run = (async () => {
+    try {
+      const r = await phxSync.pull()
+      if (r.settings) applyRemote(r.settings)
+      sync.lastSyncMs = Date.now()
+      sync.lastError = false
+      cooldownUntil = 0
+      // 本地已有未上云改动（包括离线期间积累的脏键）在登录/启动拉取后补推。
+      if (sync.configured && DIRTY.size > 0) schedulePush()
+    } catch {
+      sync.lastError = true
+    } finally {
+      activePull = null
+    }
+  })()
+  activePull = run
+  await run
 }
 
 /** 手动「立即同步 / 立即重试」：先拉后推（有脏键才推），绕过冷却 */
@@ -280,24 +374,24 @@ function registerHooks(): void {
   onSoundChange((v) => {
     if (remoteApplying || v === mirror.soundEnabled) return
     mirror.soundEnabled = v
-    DIRTY.add('soundEnabled')
+    DIRTY.mark('soundEnabled')
     schedulePush()
   })
   onMotionChange((v) => {
     if (remoteApplying || v === mirror.motionEnabled) return
     mirror.motionEnabled = v
-    DIRTY.add('motionEnabled')
+    DIRTY.mark('motionEnabled')
     schedulePush()
   })
   onLocaleChange((l) => {
     if (remoteApplying || l === mirror.locale) return
     mirror.locale = l
-    DIRTY.add('locale')
+    DIRTY.mark('locale')
     schedulePush()
   })
   onReadIdsChange(() => {
     if (remoteApplying) return
-    DIRTY.add('readAnnouncements')
+    DIRTY.mark('readAnnouncements')
     schedulePush()
   })
 }
@@ -335,6 +429,7 @@ export async function initSync(): Promise<void> {
     sync.lastSyncMs = null
     sync.lastError = false
     DIRTY.clear()
+    stopPushTimers()
   })
 
   try {

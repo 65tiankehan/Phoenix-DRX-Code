@@ -15,6 +15,8 @@
     phxProfile,
     phxBackup,
     phxStash,
+    type PhxItemLimitRow,
+    type PhxItemLimitsInput,
     type PhxStashItemRow,
     type PhxStashOp,
     type PhxOrganizeOpts,
@@ -32,6 +34,21 @@
   import { fade, fly } from 'svelte/transition'
   import { cubicIn } from 'svelte/easing'
   import { springOut } from '$lib/motion'
+  import {
+    anchorFromRect,
+    ghostBox,
+    gridGeometry,
+    gridRectsOverlap,
+    itemWithinGrid,
+    passedDragThreshold,
+    predictGridDrop
+  } from '$lib/stashGrid'
+  import {
+    classifyTransferDrop,
+    type TransferRequest,
+    type TransferSource,
+    type TransferTarget
+  } from '$lib/stashTransfer'
 
   /** reduced-motion 双通道：系统偏好或项目设置任一命中 → 动效时长归零 */
   function reduceMotion(): boolean {
@@ -81,9 +98,16 @@
   }
 
   let currentId = $state('')
+  /** 后端投影的父级身份：顶层网格/打开容器的 fromParentId、口袋与特殊槽的 toParentId。 */
+  let stashId = $state('')
+  let pocketsId = $state('')
   let items = $state<PhxStashItemRow[]>([])
   let equipment = $state<{ slot: string; item: PhxStashItemRow | null }[]>([])
   let pockets = $state<PhxStashItemRow[]>([])
+  /** SPT 5 模板声明的 SpecialSlot*（含存档遗留槽）：独立槽位，不参与仓库网格/普通口袋/批量清装备。 */
+  let specialSlots = $state<{ slot: string; item: PhxStashItemRow | null }[]>([])
+  /** 选中的特殊槽物品 id；用 id 而不是槽名，换槽/互换后选中仍跟随同一件物品。 */
+  let spSel = $state('')
   let categories = $state<{ id: string; name: string; parentId: string | null }[]>([])
   let addable = $state<
     {
@@ -94,12 +118,19 @@
       categoryId: string
       w: number
       h: number
+      limit?: PhxItemLimitRow
     }[]
   >([])
   /** 添加物品的目标：仓库网格 / 口袋（口袋格是 1×1，只列 1×1 物品） */
   let addTarget = $state<'stash' | 'pocket'>('stash')
   /** 一次添加几件（1..9999）：后端按堆叠上限自动拆行，口袋只放 1 件 */
   let addCount = $state(1)
+  /** 添加新物品时的余量草稿；与下方选中物品的编辑共用同一套字段校验与写盘操作。 */
+  let addLimitTpl = $state('')
+  let limitMeta = $state<PhxItemLimitRow | null>(null)
+  let limitCurrent = $state('')
+  let limitMaximum = $state('')
+  let limitError = $state('')
   /** 弹匣 / 弹药包是否按模板默认弹种装满（关掉 = 只加空壳） */
   let fillAmmo = $state(true)
   /** 口袋格名：口袋模板的四个 1×1 格（pocket1..pocket4） */
@@ -111,13 +142,35 @@
   let boxSel = $state('')
 /** 容器格子的下标数组。用真实下标，不能用 Array(n) 的元素（那是 empty，取出来会变 NaN） */
 const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys()] : [])
+  /** 容器内越界旧数据不进显式轨道层，避免隐式行列挤歪其他子件。 */
+  const boxPlaceable = $derived(
+    boxView
+      ? boxView.items.filter((it) => itemWithinGrid(it, boxView!.cols, boxView!.rows, it.rot))
+      : []
+  )
   let boxErr = $state('')
   /** 容器内整理：正在算 / 上一次整理的结果提示 */
   let boxTidy = $state(false)
   let boxNote = $state('')
-  /** 拖拽态：正在拖的物品 id / 鼠标悬停的格子下标 */
+  /** 容器内拖拽态：来源 id、指针/抓取锚点、当前预览朝向；资格与落点交给 stashGrid。 */
   let boxDrag = $state('')
-  let boxOver = $state(-1)
+  let boxDragRot = $state(false)
+  let boxDragAnchor = $state({ x: 0.5, y: 0.5 })
+  let boxDragPos = $state<{ x: number; y: number } | null>(null)
+  let boxDragMoved = $state(false)
+  let boxStageEl = $state<HTMLDivElement | null>(null)
+  let boxCardEl = $state<HTMLDivElement | null>(null)
+  /** 从容器里拖出并离开悬浮窗后保持隐藏，直到松手；否则回到原区域会再次挡住落点。 */
+  let boxDragDetached = $state(false)
+  /** 悬浮容器的标题栏拖动位置；null = 原来的居中位置。 */
+  let boxFloat = $state<{ x: number; y: number } | null>(null)
+  let boxFloatPointerId = -1
+  let boxFloatEl: HTMLElement | null = null
+  let boxFloatStart = { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0 }
+  let boxFloatMoved = false
+  let boxPointerId = -1
+  let boxDragEl: HTMLElement | null = null
+  let boxStart = { x: 0, y: 0 }
   let rubles = $state(0)
   let dollars = $state(0)
   let euros = $state(0)
@@ -198,22 +251,54 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   const moddedCount = $derived(visItems.filter((i) => i.modded).length)
   /** 有格位的物品（容器内子件 x = -1，不参与格子绘制） */
   const placed = $derived(visItems.filter((i) => i.x >= 0 && i.y >= 0))
+  /** 只把尺寸与坐标都落在显式网格内的物品交给物品层：异常旧数据不能撑出隐式轨道挤歪整张仓库。 */
+  const placeable = $derived(
+    placed.filter((it) => itemWithinGrid(it, stashCols, stashRows, it.rot))
+  )
   /** 格子视图可用：档案给出了网格尺寸且至少一件物品有坐标 */
   const canGrid = $derived(stashCols > 0 && stashRows > 0)
   /** 格子视图里被点选的物品（点一下选中，再决定检视/删除，避免误触） */
   let selId = $state('')
-  /** 拖动摆放：dragId 非空表示正在拖某件物品 */
+  /** 同格拖动摆放：dragId 非空表示正在拖某件物品；落点只由 stashGrid 纯函数预测。 */
   let dragId = $state('')
-  let dragDx = 0
-  let dragDy = 0
   let gstageEl = $state<HTMLDivElement | null>(null)
   /** 跟随光标的幽灵块：拖起来要看得见手上拿着什么 */
   let dragPos = $state<{ x: number; y: number } | null>(null)
-  let dragBox = $state({ w: 0, h: 0, lx: 0, ly: 0 })
+  let dragRot = $state(false)
+  let dragAnchor = $state({ x: 0.5, y: 0.5 })
+  let dragMoved = $state(false)
   let dragLabel = $state('')
+  let dragPointerId = -1
+  let dragEl: HTMLElement | null = null
+  let dragStart = { x: 0, y: 0 }
+  /** 口袋 / 特殊槽拖动只决定命中的目标卡片；交换与保护规则仍由 Rust 命令把关。 */
+  let pocketDragId = $state('')
+  let pocketDragFrom = $state('')
+  let pocketDragPos = $state<{ x: number; y: number } | null>(null)
+  let pocketDragLabel = $state('')
+  let pocketEls: Record<string, HTMLDivElement | null> = {}
+  let pocketPointerId = -1
+  let pocketDragEl: HTMLElement | null = null
+  let pocketStart = { x: 0, y: 0 }
+  let pocketMoved = false
+  let pocketDragRot = $state(false)
+  let slotDragId = $state('')
+  let slotDragFrom = $state('')
+  let slotDragPos = $state<{ x: number; y: number } | null>(null)
+  let slotDragLabel = $state('')
+  let slotEls: Record<string, HTMLButtonElement | null> = {}
+  let slotPointerId = -1
+  let slotDragEl: HTMLElement | null = null
+  let slotStart = { x: 0, y: 0 }
+  let slotMoved = false
+  let slotDragRot = $state(false)
   /** 刚落位的物品：松手成功后闪一下，让「放下了」看得见 */
   let justMoved = $state('')
   const selItem = $derived(visItems.find((i) => i.id === selId) ?? null)
+  const spSelRow = $derived(specialSlots.find((s) => s.item?.id === spSel) ?? null)
+  const spSelItem = $derived(spSelRow?.item ?? null)
+  /** 余量/耐久编辑框跟随当前可见选中项：仓库页跟网格物品，装备页跟特殊槽物品。 */
+  const editItem = $derived(seg === 'equip' ? spSelItem : seg === 'stash' ? selItem : null)
   /** 占用格数（旋转时宽高互换）；空格数 = 总格 - 占用 */
   const usedCells = $derived(
     placed.reduce((n, i) => n + (i.rot ? i.h : i.w) * (i.rot ? i.w : i.h), 0)
@@ -231,6 +316,290 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
         )
       : addable
     return hit.slice(0, 3)
+  })
+
+  /**
+   * 拖动期间的唯一预测源：宽度只量真实 .gstage（含宽屏上限），矩形/阻挡与播放壳共用 stashGrid。
+   * 未越过点击阈值时钉住原起点：旋转预览不会因锚点换向意外跳格，越过阈值后才跟随指针。
+   */
+  const dragGeometry = $derived.by(() => {
+    if (!dragPos || !gstageEl || !canGrid) return null
+    return gridGeometry({
+      width: gstageEl.getBoundingClientRect().width,
+      cols: stashCols,
+      rows: stashRows
+    })
+  })
+  const dragItem = $derived(dragId ? (items.find((i) => i.id === dragId) ?? null) : null)
+  const dragBox = $derived.by(() => {
+    const geo = dragGeometry
+    const it = dragItem
+    if (!geo || !it) return { w: 0, h: 0, lx: 0, ly: 0 }
+    return ghostBox(geo, it, dragRot, dragAnchor)
+  })
+  /** 容器内拖动共用同一套预测；网格来自当前打开箱子的真实 cols/rows。 */
+  const boxDragItem = $derived(
+    boxDrag && boxView ? (boxView.items.find((i) => i.id === boxDrag) ?? null) : null
+  )
+  const boxGeometry = $derived.by(() => {
+    if (!boxDragPos || !boxStageEl || !boxView) return null
+    return gridGeometry({
+      width: boxStageEl.getBoundingClientRect().width,
+      cols: boxView.cols,
+      rows: boxView.rows
+    })
+  })
+  const boxDragBox = $derived.by(() => {
+    const geo = boxGeometry
+    const it = boxDragItem
+    if (!geo || !it) return { w: 0, h: 0, lx: 0, ly: 0 }
+    return ghostBox(geo, it, boxDragRot, boxDragAnchor)
+  })
+  const boxDragLabel = $derived.by(() => {
+    const it = boxDragItem
+    if (!it) return ''
+    return (boxDragRot ? it.h : it.w) * (boxDragRot ? it.w : it.h) > 1
+      ? it.name
+      : shortOf(it.name)
+  })
+  /**
+   * 跨网格 / 口袋 / 特殊槽的统一落点。
+   * 前端只量真实 DOM 并按普通几何选目标；是否可转移、能否互换及真实模板资格仍由后端裁决。
+   * 旧有同网格/同槽命令仍负责原本就支持的普通移动；新父子级与单件互换交 stash_transfer_item。
+   */
+  interface TransferDrag extends Omit<TransferSource, 'item'> {
+    item: PhxStashItemRow
+    pointer: { x: number; y: number }
+    anchor: { x: number; y: number }
+    rot: boolean
+    moved: boolean
+  }
+  interface TransferGridHit {
+    zone: 'stash' | 'box'
+    parentId: string
+    slotId?: string
+    own: boolean
+    left: number
+    top: number
+    width: number
+    height: number
+    geometry: NonNullable<ReturnType<typeof gridGeometry>>
+    items: readonly PhxStashItemRow[]
+  }
+  interface TransferIntent {
+    source: TransferDrag
+    target: TransferTarget
+    prediction: ReturnType<typeof predictGridDrop> | null
+    occupied: number
+    verdict: ReturnType<typeof classifyTransferDrop>
+  }
+
+  const activeTransferSource = $derived.by((): TransferDrag | null => {
+    if (dragId && dragItem && dragPos && stashId) {
+      return {
+        zone: 'stash',
+        parentId: stashId,
+        item: dragItem,
+        pointer: dragPos,
+        anchor: dragAnchor,
+        rot: dragRot,
+        moved: dragMoved
+      }
+    }
+    if (boxDrag && boxDragItem && boxDragPos && boxView) {
+      return {
+        zone: 'box',
+        parentId: boxView.id,
+        slotId: boxView.slot,
+        item: boxDragItem,
+        pointer: boxDragPos,
+        anchor: boxDragAnchor,
+        rot: boxDragRot,
+        moved: boxDragMoved
+      }
+    }
+    if (pocketDragId && pocketDragPos && pocketsId) {
+      const p = pockets.find((row) => row.id === pocketDragId)
+      if (p) {
+        return {
+          zone: 'pocket',
+          parentId: pocketsId,
+          slotId: pocketDragFrom,
+          item: p,
+          pointer: pocketDragPos,
+          anchor: { x: 0.5, y: 0.5 },
+          rot: pocketDragRot,
+          moved: pocketMoved
+        }
+      }
+    }
+    if (slotDragId && slotDragPos && pocketsId) {
+      const row = specialSlots.find((sp) => sp.item?.id === slotDragId)
+      if (row?.item) {
+        return {
+          zone: 'special',
+          parentId: pocketsId,
+          slotId: slotDragFrom,
+          item: row.item,
+          pointer: slotDragPos,
+          anchor: { x: 0.5, y: 0.5 },
+          rot: slotDragRot,
+          moved: slotMoved
+        }
+      }
+    }
+    return null
+  })
+
+  function transferPointIn(point: { x: number; y: number }, r: { left: number; top: number; width: number; height: number }): boolean {
+    return r.width > 0 && r.height > 0 && point.x >= r.left && point.x <= r.left + r.width && point.y >= r.top && point.y <= r.top + r.height
+  }
+
+  function transferGridHits(source: TransferDrag, detached: boolean): TransferGridHit[] {
+    const hits: TransferGridHit[] = []
+    // 悬浮容器画在顶层：先量它。源从容器拖出并离开卡片后，本次拖动不再回落到隐藏的容器。
+    if (boxView && boxStageEl && !(source.zone === 'box' && detached)) {
+      const r = boxStageEl.getBoundingClientRect()
+      const geometry = gridGeometry({ width: r.width, cols: boxView.cols, rows: boxView.rows })
+      if (geometry) {
+        hits.push({
+          zone: 'box',
+          parentId: boxView.id,
+          slotId: boxView.slot,
+          own: source.zone === 'box' && source.parentId === boxView.id && source.slotId === boxView.slot,
+          left: r.left,
+          top: r.top,
+          width: r.width,
+          height: r.height,
+          geometry,
+          items: boxView.items
+        })
+      }
+    }
+    if (seg === 'stash' && viewMode === 'grid' && canGrid && gstageEl) {
+      const r = gstageEl.getBoundingClientRect()
+      const geometry = gridGeometry({ width: r.width, cols: stashCols, rows: stashRows })
+      if (geometry) {
+        hits.push({
+          zone: 'stash',
+          parentId: stashId,
+          own: source.zone === 'stash' && source.parentId === stashId,
+          left: r.left,
+          top: r.top,
+          width: r.width,
+          height: r.height,
+          geometry,
+          items
+        })
+      }
+    }
+    return hits
+  }
+
+  function transferOccupants(itemsHere: readonly PhxStashItemRow[], sourceId: string, prediction: ReturnType<typeof predictGridDrop>): number {
+    let n = 0
+    const candidate = {
+      x: prediction.x,
+      y: prediction.y,
+      w: prediction.footprint.w,
+      h: prediction.footprint.h
+    }
+    for (const other of itemsHere) {
+      if (other.id === sourceId || !Number.isFinite(other.x) || !Number.isFinite(other.y) || other.x < 0 || other.y < 0) continue
+      const w = other.rot ? other.h : other.w
+      const h = other.rot ? other.w : other.h
+      if (gridRectsOverlap(candidate, { x: other.x, y: other.y, w, h })) n++
+    }
+    return n
+  }
+
+  function resolveTransfer(source: TransferDrag, point: { x: number; y: number }, detached = false): TransferIntent | null {
+    if (!source.parentId) return null
+    for (const surface of transferGridHits(source, detached)) {
+      if (!transferPointIn(point, surface)) continue
+      const prediction = predictGridDrop({
+        geometry: surface.geometry,
+        item: source.item,
+        others: surface.items,
+        pointer: point,
+        origin: { left: surface.left, top: surface.top },
+        anchor: source.anchor,
+        rot: source.rot,
+        pinOrigin: surface.own && !source.moved
+      })
+      const target: TransferTarget =
+        surface.zone === 'box'
+          ? {
+              zone: 'box',
+              parentId: surface.parentId,
+              slotId: surface.slotId ?? '',
+              x: prediction.x,
+              y: prediction.y,
+              rot: prediction.rot
+            }
+          : { zone: 'stash', parentId: surface.parentId, x: prediction.x, y: prediction.y, rot: prediction.rot }
+      const geometryOk = prediction.valid || prediction.reason === 'occupied'
+      const occupied = prediction.reason === 'occupied' ? transferOccupants(surface.items, source.item.id, prediction) : 0
+      return {
+        source,
+        target,
+        prediction,
+        occupied,
+        verdict: classifyTransferDrop(source, target, occupied, geometryOk)
+      }
+    }
+    // 卡片边框、标题与底部提示区仍遮住下面的仓库；落在那里不是穿透到仓库的落点。
+    if (boxView && boxCardEl && !(source.zone === 'box' && detached)) {
+      if (transferPointIn(point, boxCardEl.getBoundingClientRect())) return null
+    }
+    if (pocketsId) {
+      for (const cell of POCKET_CELLS) {
+        const el = pocketEls[cell]
+        if (!el || !transferPointIn(point, el.getBoundingClientRect())) continue
+        const target: TransferTarget = { zone: 'pocket', parentId: pocketsId, slotId: cell }
+        const occupied = pockets.some((p) => p.id !== source.item.id && (p.slotId ?? '') === cell) ? 1 : 0
+        return { source, target, prediction: null, occupied, verdict: classifyTransferDrop(source, target, occupied) }
+      }
+      for (const sp of specialSlots) {
+        const el = slotEls[sp.slot]
+        if (!el || !transferPointIn(point, el.getBoundingClientRect())) continue
+        const target: TransferTarget = { zone: 'special', parentId: pocketsId, slotId: sp.slot }
+        const occupied = sp.item && sp.item.id !== source.item.id ? 1 : 0
+        return { source, target, prediction: null, occupied, verdict: classifyTransferDrop(source, target, occupied) }
+      }
+    }
+    return null
+  }
+
+  const transferIntent = $derived.by((): TransferIntent | null => {
+    const source = activeTransferSource
+    return source ? resolveTransfer(source, source.pointer, boxDragDetached) : null
+  })
+  const stashTransferPreview = $derived(
+    transferIntent?.target.zone === 'stash' && transferIntent.prediction?.rect ? transferIntent : null
+  )
+  const boxTransferPreview = $derived(
+    transferIntent?.target.zone === 'box' && transferIntent.prediction?.rect ? transferIntent : null
+  )
+  const transferDropOk = $derived(
+    transferIntent?.verdict.kind === 'move' || transferIntent?.verdict.kind === 'swap'
+  )
+  const pocketDropSlot = $derived(
+    transferDropOk && transferIntent?.target.zone === 'pocket' ? transferIntent.target.slotId : ''
+  )
+  const specialDropSlot = $derived(
+    transferDropOk && transferIntent?.target.zone === 'special' ? transferIntent.target.slotId : ''
+  )
+
+  /** 选中物品变化、保存后重读或切回仓库页时，编辑框跟随真实实例值。 */
+  $effect(() => {
+    const lim = editItem?.limit
+    limitMeta = lim ?? null
+    if (lim) {
+      limitCurrent = String(lim.current)
+      limitMaximum = String(lim.maximum)
+      limitError = ''
+    }
   })
 
   /** 底格坐标列表（行优先）；比 Array(n) + Math.floor 干净，也免掉未使用占位变量 */
@@ -254,55 +623,282 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
 
   type Placed = (typeof placed)[number]
 
-  /** 指针位置 → 0 基格坐标（夹在网格范围内） */
-  function cellSize(): number {
-    if (!gstageEl) return 0
-    const box = gstageEl.getBoundingClientRect()
-    return (box.width - 4 * (stashCols - 1)) / stashCols
+  function releaseDragCapture(el: HTMLElement | null, pointerId: number): void {
+    if (el && pointerId >= 0 && el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId)
+  }
+
+  function resetDrag(): void {
+    const el = dragEl
+    const pointerId = dragPointerId
+    dragEl = null
+    dragPointerId = -1
+    dragId = ''
+    dragPos = null
+    dragRot = false
+    dragMoved = false
+    dragAnchor = { x: 0.5, y: 0.5 }
+    releaseDragCapture(el, pointerId)
   }
 
   function startDrag(ev: PointerEvent, it: Placed): void {
-    if (ev.button !== 0 || !canGrid) return
+    if (ev.button !== 0 || ev.isPrimary === false || !canGrid || saving || dragId) return
     const el = ev.currentTarget as HTMLElement
     const rect = el.getBoundingClientRect()
-    dragDx = ev.clientX - rect.left
-    dragDy = ev.clientY - rect.top
-    dragBox = { w: rect.width, h: rect.height, lx: dragDx, ly: dragDy }
+    dragAnchor = anchorFromRect({ x: ev.clientX, y: ev.clientY }, rect)
+    dragRot = it.rot
+    dragMoved = false
+    dragStart = { x: ev.clientX, y: ev.clientY }
     dragLabel = it.w * it.h > 1 ? it.name : shortOf(it.name)
     dragId = it.id
     dragPos = { x: ev.clientX, y: ev.clientY }
+    dragPointerId = ev.pointerId
+    dragEl = el
     el.setPointerCapture(ev.pointerId)
   }
 
-  /** 拖动过程：只更新幽灵坐标，不碰其它 state，避免整张格子重渲染 */
+  /** 拖动只更新幽灵与预测所需状态；真正写盘只在松手后交后端校验一次。 */
   function moveDrag(ev: PointerEvent): void {
-    if (!dragId) return
-    dragPos = { x: ev.clientX, y: ev.clientY }
+    if (!dragId || ev.pointerId !== dragPointerId) return
+    const point = { x: ev.clientX, y: ev.clientY }
+    dragPos = point
+    if (!dragMoved && passedDragThreshold(dragStart, point)) dragMoved = true
+  }
+
+  /** 浏览器接管原生拖拽/手势时不会再派发 pointerup；主动收掉幽灵与指针捕获。 */
+  function cancelDrag(ev?: PointerEvent): void {
+    if (ev && ev.pointerId !== dragPointerId) return
+    resetDrag()
+  }
+
+  function toggleStashRotate(): void {
+    if (!dragId || saving) return
+    dragRot = !dragRot
+    playSound('toggle')
+  }
+
+  /** 单次 transfer 写盘：后端负责备份、原子替换、读回校验；成功/失败都重读隔离档与已开容器。 */
+  async function applyTransfer(request: TransferRequest, openBoxBefore: PhxBoxView | null): Promise<void> {
+    if (!currentId || saving) return
+    const id = currentId
+    saving = true
+    if (openBoxBefore) boxBusy = true
+    boxErr = ''
+    try {
+      await phxStash.transferItem(id, request)
+      playSound('success')
+      toast.success(t('stash.toast.saved'))
+      await loadAll(id)
+      if (openBoxBefore) {
+        boxView = await phxStash.box(id, openBoxBefore.id, openBoxBefore.slot)
+        boxSel = ''
+      }
+    } catch (e) {
+      playSound('alert')
+      toast.error(t('stash.toast.failed'))
+      const detail = typeof e === 'string' && e ? e : ''
+      if (detail) {
+        toast.error(detail)
+        if (openBoxBefore) boxErr = detail
+      }
+      await loadAll(id)
+      if (openBoxBefore) {
+        try {
+          boxView = await phxStash.box(id, openBoxBefore.id, openBoxBefore.slot)
+        } catch (reopenError) {
+          boxView = null
+          toast.error(typeof reopenError === 'string' && reopenError ? reopenError : t('stash.toast.failed'))
+        }
+      }
+    } finally {
+      saving = false
+      if (openBoxBefore) boxBusy = false
+    }
+  }
+
+  /**
+   * 松手只提交一次。原本支持的同网格/同槽普通移动继续走旧 op；
+   * 跨父级、跨槽及单件互换才走 stash_transfer_item，不把任何失败分支拆成多次写入。
+   */
+  async function commitResolvedDrop(
+    source: TransferDrag,
+    point: { x: number; y: number },
+    detached: boolean,
+    openBoxBefore: PhxBoxView | null
+  ): Promise<void> {
+    if (saving) return
+    const intent = resolveTransfer(source, point, detached)
+    if (!intent) return
+    const verdict = intent.verdict
+    if (verdict.kind === 'noop') return
+    if (verdict.kind === 'invalid') {
+      playSound('alert')
+      return
+    }
+    const target = verdict.target
+    if (source.zone === 'pocket' && target.zone === 'pocket' && source.parentId === target.parentId) {
+      moveInPocket(source.item.id, target.slotId)
+      return
+    }
+    if (source.zone === 'special' && target.zone === 'special' && source.parentId === target.parentId) {
+      moveSpecial(source.item.id, target.slotId)
+      return
+    }
+    if (verdict.kind === 'move' && target.zone === 'stash' && source.zone === 'stash' && source.parentId === target.parentId) {
+      const movedId = source.item.id
+      const ok = await runOps([{ op: 'moveItem', id: movedId, x: target.x, y: target.y, rot: target.rot }], true)
+      if (!ok) return
+      justMoved = movedId
+      setTimeout(() => {
+        if (justMoved === movedId) justMoved = ''
+      }, 700)
+      return
+    }
+    if (
+      verdict.kind === 'move' &&
+      target.zone === 'box' &&
+      source.zone === 'box' &&
+      openBoxBefore &&
+      source.parentId === target.parentId &&
+      source.slotId === target.slotId
+    ) {
+      await commitBoxMove(source.item, target.x, target.y, target.rot)
+      return
+    }
+    await applyTransfer(verdict.request, openBoxBefore)
   }
 
   async function endDrag(ev: PointerEvent, it: Placed): Promise<void> {
-    const wasDragging = dragId === it.id
-    dragId = ''
-    dragPos = null
-    if (!wasDragging || !gstageEl) return
-    const box = gstageEl.getBoundingClientRect()
-    const step = cellSize() + 4
-    // 用「指针 - 抓取偏移」反推左上角所在格，抓边角时整体才不会偏一格
-    const left = ev.clientX - dragDx - box.left
-    const top = ev.clientY - dragDy - box.top
-    const w = it.rot ? it.h : it.w
-    const nx = Math.max(0, Math.min(stashCols - w, Math.round(left / step)))
-    const ny = Math.max(0, Math.round(top / step))
-    if (nx === it.x && ny === it.y) {
+    if (!dragId || dragId !== it.id || ev.pointerId !== dragPointerId) return
+    const source = activeTransferSource
+    if (!source) return
+    const point = { x: ev.clientX, y: ev.clientY }
+    const moved = dragMoved || passedDragThreshold(dragStart, point)
+    const keepSelecting = !moved && source.rot === it.rot
+    resetDrag()
+    if (saving) return
+    if (keepSelecting) {
       selectItem(it.id)
       return
     }
-    const movedId = it.id
-    await runOps([{ op: 'moveItem', id: movedId, x: nx, y: ny, rot: it.rot }], true)
-    justMoved = movedId
-    setTimeout(() => {
-      if (justMoved === movedId) justMoved = ''
-    }, 700)
+    await commitResolvedDrop({ ...source, pointer: point, moved }, point, false, boxView)
+  }
+
+  /** 普通口袋内拖动：只把目标格名交给现有 moveInPocket（后端按模板校验并备份）。 */
+  function pocketPointerDown(ev: PointerEvent, p: PhxStashItemRow): void {
+    if (ev.button !== 0 || ev.isPrimary === false || saving || dragId || boxDrag || pocketDragId || slotDragId) return
+    // 行内换格 / 取出 / 删除按钮保留原生按钮点击，不能把按按钮误当成抓物品。
+    if (ev.target instanceof Element && ev.target.closest('button')) return
+    const from = p.slotId ?? ''
+    if (!POCKET_CELLS.includes(from)) return
+    const el = ev.currentTarget as HTMLElement
+    pocketStart = { x: ev.clientX, y: ev.clientY }
+    pocketMoved = false
+    pocketDragRot = false
+    pocketDragId = p.id
+    pocketDragFrom = from
+    pocketDragLabel = shortOf(p.name)
+    pocketDragPos = { x: ev.clientX, y: ev.clientY }
+    pocketPointerId = ev.pointerId
+    pocketDragEl = el
+    el.setPointerCapture(ev.pointerId)
+  }
+
+  function pocketMoveDrag(ev: PointerEvent): void {
+    if (!pocketDragId || ev.pointerId !== pocketPointerId) return
+    const point = { x: ev.clientX, y: ev.clientY }
+    pocketDragPos = point
+    if (!pocketMoved && passedDragThreshold(pocketStart, point)) pocketMoved = true
+  }
+
+  function resetPocketDrag(): void {
+    const el = pocketDragEl
+    const pointerId = pocketPointerId
+    pocketDragEl = null
+    pocketPointerId = -1
+    pocketMoved = false
+    pocketDragRot = false
+    pocketDragId = ''
+    pocketDragFrom = ''
+    pocketDragPos = null
+    pocketDragLabel = ''
+    releaseDragCapture(el, pointerId)
+  }
+
+  function cancelPocketDrag(ev?: PointerEvent): void {
+    if (ev && ev.pointerId !== pocketPointerId) return
+    resetPocketDrag()
+  }
+
+  async function pocketPointerUp(ev: PointerEvent): Promise<void> {
+    if (!pocketDragId || ev.pointerId !== pocketPointerId) return
+    const source = activeTransferSource
+    if (!source) return
+    const point = { x: ev.clientX, y: ev.clientY }
+    const moved = pocketMoved || passedDragThreshold(pocketStart, point)
+    resetPocketDrag()
+    if (saving) return
+    if (!moved) return
+    await commitResolvedDrop({ ...source, pointer: point, moved: true }, point, false, boxView)
+  }
+
+  /** 特殊槽间拖动：空槽迁入、占槽互换及任务绑定保护的裁决都在 Rust 端。 */
+  function slotPointerDown(ev: PointerEvent, sp: { slot: string; item: PhxStashItemRow | null }): void {
+    if (ev.button !== 0 || ev.isPrimary === false || saving || dragId || boxDrag || pocketDragId || slotDragId) return
+    if (!sp.item) return
+    const el = ev.currentTarget as HTMLElement
+    slotStart = { x: ev.clientX, y: ev.clientY }
+    slotMoved = false
+    slotDragRot = false
+    slotDragId = sp.item.id
+    slotDragFrom = sp.slot
+    slotDragLabel = shortOf(sp.item.name)
+    slotDragPos = { x: ev.clientX, y: ev.clientY }
+    slotPointerId = ev.pointerId
+    slotDragEl = el
+    el.setPointerCapture(ev.pointerId)
+  }
+
+  function slotMoveDrag(ev: PointerEvent): void {
+    if (!slotDragId || ev.pointerId !== slotPointerId) return
+    const point = { x: ev.clientX, y: ev.clientY }
+    slotDragPos = point
+    if (!slotMoved && passedDragThreshold(slotStart, point)) slotMoved = true
+  }
+
+  function resetSlotDrag(): void {
+    const el = slotDragEl
+    const pointerId = slotPointerId
+    slotDragEl = null
+    slotPointerId = -1
+    slotMoved = false
+    slotDragRot = false
+    slotDragId = ''
+    slotDragFrom = ''
+    slotDragPos = null
+    slotDragLabel = ''
+    releaseDragCapture(el, pointerId)
+  }
+
+  function cancelSlotDrag(ev?: PointerEvent): void {
+    if (ev && ev.pointerId !== slotPointerId) return
+    resetSlotDrag()
+  }
+
+  async function slotPointerUp(ev: PointerEvent): Promise<void> {
+    if (!slotDragId || ev.pointerId !== slotPointerId) return
+    const id = slotDragId
+    const source = activeTransferSource
+    if (!source) return
+    const point = { x: ev.clientX, y: ev.clientY }
+    const moved = slotMoved || passedDragThreshold(slotStart, point)
+    resetSlotDrag()
+    if (saving) return
+    if (!moved) {
+      // 普通指针点击在松手时选中；键盘/读屏触发的 click 在 onclick 里处理。
+      selectSpecial(id)
+      return
+    }
+    await commitResolvedDrop({ ...source, pointer: point, moved: true }, point, false, boxView)
   }
 
 
@@ -332,8 +928,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
 
   /** 即时保存：op 列表交 Rust 逐条执行；reload = 成功后重读对账 */
-  async function runOps(ops: PhxStashOp[], reload: boolean): Promise<void> {
-    if (!currentId || !ops.length) return
+  async function runOps(ops: PhxStashOp[], reload: boolean): Promise<boolean> {
+    if (!currentId || !ops.length) return false
     const id = currentId
     saving = true
     try {
@@ -341,11 +937,13 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       playSound('success')
       toast.success(t('stash.toast.saved'))
       if (reload) await loadAll(id)
+      return true
     } catch (e) {
       toast.error(t('stash.toast.failed'))
       // 放置失败（如仓库已满）等错误信息透出
       if (typeof e === 'string' && e) toast.error(e)
       if (reload) await loadAll(id)
+      return false
     } finally {
       saving = false
     }
@@ -353,6 +951,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
 
   /** —— 容器内移动（2026-12-04）：打开箱子换格子，不用先在游戏里拿出来 —— */
   async function openBox(containerId: string): Promise<void> {
+    cancelBoxFloat()
     boxBusy = true
     boxErr = ''
     boxSel = ''
@@ -371,6 +970,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
 
   function closeBox(): void {
+    resetBoxDrag()
+    cancelBoxFloat()
     boxView = null
     boxSel = ''
     boxErr = ''
@@ -380,7 +981,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   /** 只整理这一个容器内部：按尺寸优先重排它的子件（写前自动备份） */
   async function tidyBoxNow(): Promise<void> {
     const v = boxView
-    if (!v || boxTidy) return
+    if (!v || boxTidy || boxDrag) return
     boxTidy = true
     boxErr = ''
     boxNote = ''
@@ -406,55 +1007,169 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     playSound('ui')
   }
 
-  /** 拖拽：按住物品拖到空格松手。用 pointer 事件而不是 HTML5 DnD ——
-   *  WebView2 里原生拖拽经常起不来（2026-12-04 真机试过，一动都不动）。
-   *  点选那条路保留：拖拽只是加速，键盘 / 触屏仍然能点。 */
-  function boxPointerDown(e: PointerEvent, id: string): void {
-    if (e.button !== 0) return
-    boxDrag = id
-    // 这里不能顺手写 boxSel：按下之后若原地松手会再触发 click → boxPick 看到
-    // 已经选中就把它反选掉，点选-再点空格的整条路直接失效（2026-12-05 真机抓到：
-    // 点物品再点空格，存档不动、底栏还停在“先点物品”的提示）。
-    // 于是按下只记拖拽源；真正落点由 pointerup 用 boxDrag 补选。
-    boxOver = -1
+  /** 拖标题栏只挪悬浮卡片自身，绝不写档；与物品拖拽各自持有捕获指针。 */
+  function endBoxFloatPointer(e?: PointerEvent): void {
+    if (e && e.pointerId !== boxFloatPointerId) return
+    const el = boxFloatEl
+    const pointerId = boxFloatPointerId
+    boxFloatEl = null
+    boxFloatPointerId = -1
+    releaseDragCapture(el, pointerId)
   }
 
-  function boxHover(cell: number): void {
-    if (boxDrag) boxOver = cell
+  function cancelBoxFloat(): void {
+    endBoxFloatPointer()
+    boxFloat = null
+    boxFloatMoved = false
   }
 
-  async function boxPointerUp(): Promise<void> {
-    const cell = boxOver
-    const from = boxDrag
+  function boxFloatDown(e: PointerEvent): void {
+    if (e.button !== 0 || e.isPrimary === false || boxFloatPointerId >= 0) return
+    // 标题栏里的按钮保留原生点击；只有空白标题区域负责移动。
+    if (e.target instanceof Element && e.target.closest('button')) return
+    const card = boxCardEl
+    if (!card) return
+    const r = card.getBoundingClientRect()
+    if (!r.width || !r.height) return
+    boxFloatStart = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, width: r.width, height: r.height }
+    boxFloatMoved = false
+    boxFloatPointerId = e.pointerId
+    const el = e.currentTarget as HTMLElement
+    boxFloatEl = el
+    el.setPointerCapture(e.pointerId)
+  }
+
+  function boxFloatMove(e: PointerEvent): void {
+    if (boxFloatPointerId < 0 || e.pointerId !== boxFloatPointerId) return
+    const dx = e.clientX - boxFloatStart.x
+    const dy = e.clientY - boxFloatStart.y
+    if (dx || dy) boxFloatMoved = true
+    const margin = 8
+    const maxX = Math.max(margin, window.innerWidth - boxFloatStart.width - margin)
+    const maxY = Math.max(margin, window.innerHeight - boxFloatStart.height - margin)
+    boxFloat = {
+      x: Math.round(Math.max(margin, Math.min(maxX, boxFloatStart.left + dx))),
+      y: Math.round(Math.max(margin, Math.min(maxY, boxFloatStart.top + dy)))
+    }
+  }
+
+  function boxFloatUp(e: PointerEvent): void {
+    if (e.pointerId !== boxFloatPointerId) return
+    const moved = boxFloatMoved
+    endBoxFloatPointer(e)
+    if (moved) playSound('ui')
+  }
+
+  /** 容器内拖拽只负责预测；命中合法落点后仍走原 save(moveItem) 的备份与后端校验。 */
+  function releaseBoxCapture(): void {
+    const el = boxDragEl
+    const pointerId = boxPointerId
+    boxDragEl = null
+    boxPointerId = -1
+    releaseDragCapture(el, pointerId)
+  }
+
+  function resetBoxDrag(): void {
+    releaseBoxCapture()
+    boxDragDetached = false
     boxDrag = ''
-    boxOver = -1
-    if (cell < 0 || !boxView || !from) return
-    // 拖拽落点：按下时没写 boxSel（见上），这里补上，boxDrop 才有东西可挪。
-    boxSel = from
-    await boxDrop(cell % boxView.cols, Math.floor(cell / boxView.cols))
+    boxDragPos = null
+    boxDragRot = false
+    boxDragMoved = false
+    boxDragAnchor = { x: 0.5, y: 0.5 }
   }
 
-  async function boxDrop(x: number, y: number): Promise<void> {
+  async function commitBoxMove(it: PhxStashItemRow, x: number, y: number, rot: boolean): Promise<boolean> {
     const v = boxView
-    if (!v || !boxSel || boxBusy) return
-    const it = v.items.find((i) => i.id === boxSel)
-    if (!it || (it.x === x && it.y === y)) return
+    if (!v || boxBusy || boxTidy || saving) return false
     boxBusy = true
     boxErr = ''
     try {
       await phxStash.save(currentId, {
-        ops: [{ op: 'moveItem', id: it.id, x, y, rot: it.rot }]
+        ops: [{ op: 'moveItem', id: it.id, x, y, rot }]
       })
       playSound('pop')
       await loadAll(currentId)
       boxView = await phxStash.box(currentId, v.id, v.slot)
       boxSel = ''
+      return true
     } catch (e) {
       boxErr = typeof e === 'string' && e ? e : t('stash.toast.failed')
       playSound('alert')
+      return false
     } finally {
       boxBusy = false
     }
+  }
+
+  /** 点选一条保留：选中物品再点空格，不依赖拖拽（键盘、读屏与触屏都能用）。 */
+  async function boxDrop(x: number, y: number): Promise<void> {
+    const v = boxView
+    if (!v || !boxSel || boxBusy || boxDrag) return
+    const it = v.items.find((i) => i.id === boxSel)
+    if (!it || (it.x === x && it.y === y)) return
+    await commitBoxMove(it, x, y, it.rot)
+  }
+
+  /** 用 Pointer Events + 指针捕获，不依赖 WebView2 里不稳定的原生 HTML5 DnD。 */
+  function boxPointerDown(e: PointerEvent, id: string): void {
+    if (e.button !== 0 || e.isPrimary === false || boxBusy || boxTidy || saving || boxDrag) return
+    const it = boxView?.items.find((i) => i.id === id)
+    if (!it || !boxView || !boxStageEl) return
+    const el = e.currentTarget as HTMLElement
+    const rect = el.getBoundingClientRect()
+    boxDragAnchor = anchorFromRect({ x: e.clientX, y: e.clientY }, rect)
+    boxDragRot = it.rot
+    boxDragMoved = false
+    boxStart = { x: e.clientX, y: e.clientY }
+    boxDragPos = { x: e.clientX, y: e.clientY }
+    boxDrag = id
+    boxPointerId = e.pointerId
+    boxDragEl = el
+    el.setPointerCapture(e.pointerId)
+  }
+
+  function boxMoveDrag(e: PointerEvent): void {
+    if (!boxDrag || e.pointerId !== boxPointerId) return
+    const point = { x: e.clientX, y: e.clientY }
+    boxDragPos = point
+    if (!boxDragMoved && passedDragThreshold(boxStart, point)) boxDragMoved = true
+    // 只认指针是否真的离开整个悬浮窗：移出后露出仓库，拖回来仍可落回容器。
+    if (boxDragMoved && boxCardEl) {
+      boxDragDetached = !transferPointIn(point, boxCardEl.getBoundingClientRect())
+    }
+  }
+
+  function cancelBoxDrag(e?: PointerEvent): void {
+    if (e && e.pointerId !== boxPointerId) return
+    resetBoxDrag()
+  }
+
+  function toggleBoxRotate(): void {
+    if (!boxDrag || boxBusy || boxTidy || saving) return
+    boxDragRot = !boxDragRot
+    playSound('toggle')
+  }
+
+  async function boxPointerUp(e: PointerEvent): Promise<void> {
+    if (!boxDrag || e.pointerId !== boxPointerId) return
+    const source = activeTransferSource
+    const view = boxView
+    if (!source || !view) {
+      resetBoxDrag()
+      return
+    }
+    const pointer = { x: e.clientX, y: e.clientY }
+    const moved = boxDragMoved || passedDragThreshold(boxStart, pointer)
+    const detached = moved && !!boxCardEl && !transferPointIn(pointer, boxCardEl.getBoundingClientRect())
+    const keepSelecting = !moved && source.rot === source.item.rot
+    resetBoxDrag()
+    if (boxBusy || boxTidy || saving) return
+    if (keepSelecting) {
+      boxPick(source.item.id)
+      return
+    }
+    await commitResolvedDrop({ ...source, pointer, moved }, pointer, detached, view)
   }
 
   /** —— 一键整理（P1 重排 + P2 归箱 + P3 造箱 / 方案）—— */
@@ -787,6 +1502,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   function confirmDlg(): void {
     if (dlgKind === 'one') {
       items = items.filter((i) => i.id !== dlgId)
+      specialSlots = specialSlots.map((s) => (s.item?.id === dlgId ? { ...s, item: null } : s))
+      if (spSel === dlgId) spSel = ''
       void runOps([{ op: 'removeItems', ids: [dlgId] }], true)
     } else if (dlgKind === 'stash') {
       const ids = items.map((i) => i.id)
@@ -803,16 +1520,67 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     }
   }
 
-  function addItem(tpl: string): void {
+  /** 只接受普通十进制有限数；小数值原样交给 Rust，整数不经过浮点取整。 */
+  function parseLimitInput(raw: string): number | null {
+    const s = raw.trim()
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null
+    const n = Number(s)
+    return Number.isFinite(n) ? n : null
+  }
+
+  function openAddLimit(tpl: string, lim: PhxItemLimitRow): void {
+    playSound('ui')
+    addLimitTpl = tpl
+    limitMeta = lim
+    limitCurrent = String(lim.current)
+    limitMaximum = String(lim.maximum)
+    limitError = ''
+  }
+
+  function readLimitInputs(lim: PhxItemLimitRow): PhxItemLimitsInput | null {
+    const current = parseLimitInput(limitCurrent)
+    const maximum = lim.editableMaximum ? parseLimitInput(limitMaximum) : lim.maximum
+    if (current === null || maximum === null) {
+      limitError = t('stash.limit.invalid')
+      playSound('alert')
+      return null
+    }
+    limitError = ''
+    return { current, maximum }
+  }
+
+  /** 已有实例：同一操作改当前余量与（仅耐久可改的）实例上限，成功后重读真实值。 */
+  async function saveSelectedLimit(): Promise<void> {
+    const it = editItem
+    const lim = it?.limit
+    if (!it || !lim || saving) return
+    const input = readLimitInputs(lim)
+    if (!input) return
+    const ok = await runOps([{ op: 'setItemLimits', id: it.id, ...input }], true)
+    if (ok) toast.success(t('stash.limit.saved'))
+  }
+
+  async function addItem(tpl: string): Promise<void> {
+    if (saving) return
     playSound('gain')
     if (addTarget === 'pocket') {
-      void runOps([{ op: 'addToPocket', tpl }], true)
+      await runOps([{ op: 'addToPocket', tpl }], true)
       return
     }
     // 数量由「数量」步进器给；后端按堆叠上限自动拆成多行（stash.rs add_item_to_stash）
     // fillAmmo：弹匣 / 弹药包按模板默认弹种装满，关掉只加空壳
     const count = Math.min(9999, Math.max(1, Math.floor(addCount) || 1))
-    void runOps([{ op: 'addItem', tpl, count, fillAmmo }], true)
+    let limits: PhxItemLimitsInput | undefined
+    if (addLimitTpl === tpl && limitMeta) {
+      const input = readLimitInputs(limitMeta)
+      if (!input) return
+      limits = input
+    }
+    const ok = await runOps([{ op: 'addItem', tpl, count, fillAmmo, ...(limits ? { limits } : {}) }], true)
+    if (ok && addLimitTpl === tpl) {
+      addLimitTpl = ''
+      limitError = ''
+    }
   }
 
   /** 口袋内换格（pocket1..pocket4）；目标格有物品时后端两者互换 */
@@ -826,6 +1594,24 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     void runOps([{ op: 'pocketTakeOut', id }], true)
   }
 
+  function specialName(slot: string): string {
+    const m = /^SpecialSlot(\d+)$/.exec(slot)
+    return m ? t('stash.special.label', { n: m[1] }) : slot
+  }
+
+  /** 点特殊槽卡片：有物品则选中/取消，空槽只清空选中。 */
+  function selectSpecial(id: string | undefined): void {
+    playSound('ui')
+    spSel = id ? (spSel === id ? '' : id) : ''
+  }
+
+  /** 特殊槽间移动/与占用槽互换；方向规则、保护和异常数据由 Rust 端校验后再备份写盘。 */
+  function moveSpecial(id: string, slot: string): void {
+    if (saving) return
+    playSound('ui')
+    void runOps([{ op: 'moveInSpecialSlot', id, slot }], true)
+  }
+
   /** 全量刷新：当前档案 → 仓库页数据（仅 PMC） */
   async function loadAll(id: string): Promise<void> {
     const data = await phxStash.load(id)
@@ -833,6 +1619,10 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       items = []
       equipment = []
       pockets = []
+      specialSlots = []
+      stashId = ''
+      pocketsId = ''
+      spSel = ''
       categories = []
       addable = []
       stashCols = 0
@@ -843,6 +1633,9 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     items = data.items
     equipment = data.equipment
     pockets = data.pockets
+    stashId = data.stashId ?? ''
+    pocketsId = data.pocketsId ?? ''
+    specialSlots = data.specialSlots ?? []
     categories = data.categories
     addable = data.addable
     rubles = data.rubles
@@ -871,6 +1664,10 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       items = []
       equipment = []
       pockets = []
+      specialSlots = []
+      stashId = ''
+      pocketsId = ''
+      spSel = ''
       categories = []
       addable = []
       booting = false
@@ -902,7 +1699,188 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   })
 </script>
 
-<div class="page">
+{#snippet limitFields(lim: PhxItemLimitRow, existing: boolean)}
+  <div class="limbox">
+    <span class="limtitle">
+      {t('stash.limit.title')} ·
+      {lim.kind === 'durability'
+        ? t('stash.limit.kind.durability')
+        : lim.kind === 'medical'
+          ? t('stash.limit.kind.medical')
+          : t('stash.limit.kind.resource')}
+    </span>
+    <label class="limfield">
+      <span>{t('stash.limit.current')}</span>
+      <input
+        class="limin"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        aria-label={t('stash.limit.current')}
+        value={limitCurrent}
+        oninput={(e) => {
+          limitCurrent = e.currentTarget.value
+          limitError = ''
+        }}
+      />
+    </label>
+    {#if lim.editableMaximum}
+      <label class="limfield">
+        <span>{t('stash.limit.maximum')}</span>
+        <input
+          class="limin"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          aria-label={t('stash.limit.maximum')}
+          value={limitMaximum}
+          oninput={(e) => {
+            limitMaximum = e.currentTarget.value
+            limitError = ''
+          }}
+        />
+      </label>
+    {:else}
+      <span class="limfield">
+        <span>{t('stash.limit.maximum')}</span>
+        <span class="limfixed">{lim.maximum} · {t('stash.limit.fixed')}</span>
+      </span>
+    {/if}
+    {#if existing}
+      <button class="limapply" type="button" disabled={saving} onclick={() => void saveSelectedLimit()}>
+        {t('stash.limit.apply')}
+      </button>
+    {:else}
+      <span class="limhint">{t('stash.limit.newHint')}</span>
+    {/if}
+    {#if limitError}<span class="limerr" role="alert">{limitError}</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet slotTray()}
+  <!-- 仓库侧也常驻口袋与模板特殊槽：从网格/容器可直接拖入，也可作为跨父级拖拽的来源。 -->
+  <div class="pwrap tray-pockets">
+    <div class="phead">
+      {t('stash.slot.Pockets')}
+      <span class="pcount">{pockets.length} / 4</span>
+    </div>
+    {#each POCKET_CELLS as cell, ci (cell)}
+      {@const p = pockets.find((x) => (x.slotId ?? '') === cell)}
+      <div
+        class="pitem"
+        role="group"
+        class:vacant={!p}
+        class:dragging={!!p && pocketDragId === p.id}
+        class:dropok={pocketDropSlot === cell}
+        bind:this={pocketEls[cell]}
+        onpointerdown={(ev) => {
+          if (p) pocketPointerDown(ev, p)
+        }}
+        onpointermove={pocketMoveDrag}
+        onpointerup={pocketPointerUp}
+        onpointercancel={cancelPocketDrag}
+        ondragstart={(ev) => ev.preventDefault()}
+      >
+        <span class="pno">{ci + 1}</span>
+        {#if p}
+          <PhxItemIcon tpl={p.tpl} name={p.name} size="sm" square />
+          <div class="iname">{p.name}{p.count > 1 ? ` ×${p.count}` : ''}</div>
+          <div class="pmove">
+            {#each POCKET_CELLS as target, ti (target)}
+              <button
+                class="pcell"
+                type="button"
+                class:on={target === cell}
+                aria-label={`${t('stash.slot.Pockets')} ${ti + 1}`}
+                onclick={() => moveInPocket(p.id, target)}
+              >{ti + 1}</button>
+            {/each}
+          </div>
+          <PhxTooltip label={t('stash.pocket.takeout')}>
+            <button class="abtn" type="button" aria-label={t('stash.pocket.takeout')} disabled={saving} onclick={() => takeOutOfPocket(p.id)}>
+              <PhxIcon markup={ICON.out} />
+            </button>
+          </PhxTooltip>
+          <PhxTooltip label={t('stash.aria.del')}>
+            <button class="abtn del" type="button" aria-label={t('stash.aria.del')} onclick={() => askRemove(p.id)}>
+              <PhxIcon markup={ICON.trash} />
+            </button>
+          </PhxTooltip>
+        {:else}
+          <div class="pempty">{t('stash.pocket.empty')}</div>
+        {/if}
+      </div>
+    {/each}
+  </div>
+  {#if specialSlots.length}
+    <div class="pwrap spwrap tray-special">
+      <div class="phead">
+        {t('stash.special.title')}
+        <span class="pcount">{specialSlots.filter((s) => s.item).length} / {specialSlots.length}</span>
+      </div>
+      <div class="spcards">
+        {#each specialSlots as sp (sp.slot)}
+          <button
+            class="spitem"
+            class:vacant={!sp.item}
+            class:dragging={!!sp.item && slotDragId === sp.item.id}
+            class:dropok={specialDropSlot === sp.slot}
+            type="button"
+            draggable="false"
+            bind:this={slotEls[sp.slot]}
+            aria-label={sp.item
+              ? `${specialName(sp.slot)} · ${sp.item.name}`
+              : `${specialName(sp.slot)} · ${t('stash.special.empty')}`}
+            onclick={(e) => {
+              if (e.detail === 0) selectSpecial(sp.item?.id)
+            }}
+            onpointerdown={(ev) => slotPointerDown(ev, sp)}
+            onpointermove={slotMoveDrag}
+            onpointerup={slotPointerUp}
+            onpointercancel={cancelSlotDrag}
+            ondragstart={(ev) => ev.preventDefault()}
+          >
+            {#if sp.item}
+              <PhxItemIcon tpl={sp.item.tpl} name={sp.item.name} size="sm" square />
+              <span class="spinfo">
+                <span class="spname">{sp.item.name}{sp.item.count > 1 ? ` ×${sp.item.count}` : ''}</span>
+                <span class="spid">{specialName(sp.slot)}</span>
+              </span>
+            {:else}
+              <span class="spempty-ico">—</span>
+              <span class="spinfo">
+                <span class="spname dim">{specialName(sp.slot)}</span>
+                <span class="spid">{t('stash.special.empty')}</span>
+              </span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+  {#if pocketDragPos && pocketDragId}
+    <div
+      class="gdrag slot-ghost"
+      class:box-ghost={!!boxView}
+      aria-hidden="true"
+      style="transform:translate3d({pocketDragPos.x + 10}px, {pocketDragPos.y + 10}px, 0)"
+    >
+      <span class="gdrag-name">{pocketDragLabel}</span>
+    </div>
+  {/if}
+  {#if slotDragPos && slotDragId}
+    <div
+      class="gdrag slot-ghost"
+      class:box-ghost={!!boxView}
+      aria-hidden="true"
+      style="transform:translate3d({slotDragPos.x + 10}px, {slotDragPos.y + 10}px, 0)"
+    >
+      <span class="gdrag-name">{slotDragLabel}</span>
+    </div>
+  {/if}
+{/snippet}
+
+<div class="page" class:box-open={!!boxView}>
   <header class="main-head">
     <div>
       <div class="large-title">{t('nav.stash')}</div>
@@ -1041,6 +2019,9 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                   <div class="gsel">
                     <span class="gsname">{selItem.name}{selItem.count > 1 ? ` ×${selItem.count}` : ''}</span>
                     <span class="gsid">{selItem.tpl}</span>
+                    {#if selItem.limit}
+                      {@render limitFields(selItem.limit, true)}
+                    {/if}
                     <span class="fspacer"></span>
                     {#if selItem.isWeapon}
                       <button class="gsbtn" type="button" onclick={() => { playSound('pop'); goto(resolve(`/inspect?id=${selItem!.id}`)) }}>
@@ -1061,8 +2042,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                 {/if}
                 </div>
                 <div class="gstage" bind:this={gstageEl} style="grid-template-columns:repeat({stashCols}, minmax(0, 1fr))">
-                  <!-- 单层 CSS Grid：底格与物品共用同一套网格线。格子边长由 aspect-ratio 撑出，
-                       物品用 grid-column / grid-row 占位，尺寸自动跟随容器，不再手算像素。 -->
+                  <!-- 底格只用显式行列撑出真实舞台尺寸；物品与落点叠在同一尺寸的显式轨道层，
+                       不在同一隐式网格里混排，旧数据越界也不会挤歪底格。 -->
                   {#each gridCells as c (`${c.x}:${c.y}`)}
                     <!-- 保护行斜纹：预览时先让玩家看见「这几行不会被碰」 -->
                     <span
@@ -1071,38 +2052,60 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                       style="grid-column:{c.x + 1};grid-row:{c.y + 1}"
                     ></span>
                   {/each}
-                  {#each placed as it (it.id)}
-                    <button
-                      class="gitem"
-                      class:on={selId === it.id}
-                      class:dragging={dragId === it.id}
-                      class:pulse={justMoved === it.id}
-                      class:org-move={previewing && orgMoveIds.has(it.id)}
-                      class:org-take={previewing && orgTakeIds.has(it.id)}
-                      type="button"
-                      style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
-                      onpointerdown={(ev) => startDrag(ev, it)}
-                      onpointermove={moveDrag}
-                      onpointerup={(ev) => endDrag(ev, it)}
-                      ondblclick={() => it.isContainer && void openBox(it.id)}
-                      oncontextmenu={(ev) => openItemMenu(ev, it)}
-                    >
-                      <PhxItemIcon tpl={it.tpl} name={it.name} size={it.w * it.h > 1 ? 'lg' : 'md'} square />
-                      <span class="gname" class:wide={it.w * it.h > 1}>
-                        {it.w * it.h > 1 ? it.name : shortOf(it.name)}
-                      </span>
-                      {#if it.count > 1}<span class="gnum">×{it.count}</span>{/if}
-                      {#if it.modded}<span class="gmod"><PhxIcon markup={ICON.warn} /></span>{/if}
-                      {#if previewing && orgTakeIds.has(it.id)}
-                        <span class="org-tag">{t('stash.org.tagBox')}</span>
-                      {/if}
-                    </button>
-                  {/each}
+                  <div
+                    class="gitems"
+                    style="grid-template-columns:repeat({stashCols}, minmax(0, 1fr));grid-template-rows:repeat({stashRows}, minmax(0, 1fr))"
+                  >
+                    {#if stashTransferPreview?.prediction?.rect && dragId && (dragMoved || dragRot !== dragItem?.rot)}
+                      <span
+                        class="gdrop"
+                        class:bad={!stashTransferPreview.prediction.valid}
+                        aria-hidden="true"
+                        style="grid-column:{stashTransferPreview.prediction.x + 1} / span {stashTransferPreview.prediction.footprint.w};grid-row:{stashTransferPreview.prediction.y + 1} / span {stashTransferPreview.prediction.footprint.h}"
+                      ></span>
+                    {/if}
+                    {#each placeable as it (it.id)}
+                      <button
+                        class="gitem"
+                        class:on={selId === it.id}
+                        class:dragging={dragId === it.id}
+                        class:pulse={justMoved === it.id}
+                        class:org-move={previewing && orgMoveIds.has(it.id)}
+                        class:org-take={previewing && orgTakeIds.has(it.id)}
+                        type="button"
+                        draggable="false"
+                        style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
+                        onclick={(ev) => {
+                          if (ev.detail === 0) selectItem(it.id)
+                        }}
+                        onpointerdown={(ev) => startDrag(ev, it)}
+                        onpointermove={moveDrag}
+                        onpointerup={(ev) => void endDrag(ev, it)}
+                        onpointercancel={cancelDrag}
+                        ondragstart={(ev) => ev.preventDefault()}
+                        ondblclick={() => !boxView && it.isContainer && void openBox(it.id)}
+                        oncontextmenu={(ev) => {
+                          if (!boxView) openItemMenu(ev, it)
+                        }}
+                      >
+                        <PhxItemIcon tpl={it.tpl} name={it.name} size={it.w * it.h > 1 ? 'lg' : 'md'} square />
+                        <span class="gname" class:wide={it.w * it.h > 1}>
+                          {it.w * it.h > 1 ? it.name : shortOf(it.name)}
+                        </span>
+                        {#if it.count > 1}<span class="gnum">×{it.count}</span>{/if}
+                        {#if it.modded}<span class="gmod"><PhxIcon markup={ICON.warn} /></span>{/if}
+                        {#if previewing && orgTakeIds.has(it.id)}
+                          <span class="org-tag">{t('stash.org.tagBox')}</span>
+                        {/if}
+                      </button>
+                    {/each}
+                  </div>
                 </div>
 
-                {#if dragPos}
+                {#if dragPos && dragItem}
                   <div
                     class="gdrag"
+                    class:box-ghost={!!boxView}
                     style="transform:translate3d({dragPos.x - dragBox.lx}px, {dragPos.y - dragBox.ly}px, 0) scale(1.03);width:{dragBox.w}px;height:{dragBox.h}px"
                   >
                     <span class="gdrag-name">{dragLabel}</span>
@@ -1122,6 +2125,19 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                     <span class="mmod" class:show={it.modded}><PhxIcon markup={ICON.warn} /></span>
                     <span class="iid">{it.tpl}</span>
                     <div class="acts">
+                      {#if it.limit}
+                        <button
+                          class="abtn"
+                          type="button"
+                          aria-label={t('stash.limit.open')}
+                          onclick={() => {
+                            switchView('grid')
+                            selId = it.id
+                          }}
+                        >
+                          <span class="limglyph">{t('stash.limit.short')}</span>
+                        </button>
+                      {/if}
                       {#if it.isWeapon}
                         <!-- 检视入口（10 屏弹窗已落地）：武器行跳转检视页并自动开弹窗 -->
                         <PhxTooltip label={t('stash.aria.inspect')}>
@@ -1149,6 +2165,9 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
           </section>
 
           <aside class="side">
+            <div class="card mini stash-access">
+              {@render slotTray()}
+            </div>
             <div class="card mini">
               <div class="mini-h">{t('stash.money.title')}<span class="muted" style="font-weight:400">{t('stash.money.note')}</span></div>
               {#each MONEY as m (m.tpl)}
@@ -1233,7 +2252,17 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                 <div class="qrow">
                   <span class="qname">{a.name}</span>
                   <span class="qiid">{a.tpl.slice(0, 8)}…</span>
-                  <button class="qadd" type="button" disabled={saving} onclick={() => addItem(a.tpl)}>{t('stash.act.add')}</button>
+                  <div class="qacts">
+                    {#if a.limit && addLimitTpl !== a.tpl}
+                      <button class="limopen" type="button" onclick={() => openAddLimit(a.tpl, a.limit!)}>
+                        {t('stash.limit.open')}
+                      </button>
+                    {/if}
+                    <button class="qadd" type="button" disabled={saving} onclick={() => void addItem(a.tpl)}>{t('stash.act.add')}</button>
+                  </div>
+                  {#if a.limit && addLimitTpl === a.tpl}
+                    {@render limitFields(a.limit, false)}
+                  {/if}
                 </div>
               {/each}
               {#if !quickAddable.length}<div class="qnone">{t('stash.empty.none')}</div>{/if}
@@ -1288,7 +2317,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                 class="atchip"
                 type="button"
                 class:on={addTarget === 'pocket'}
-                onclick={() => { playSound('ui'); addTarget = 'pocket' }}
+                onclick={() => { playSound('ui'); addTarget = 'pocket'; addLimitTpl = ''; limitError = '' }}
               >{t('stash.add.target.pocket')}</button>
               {#if addTarget === 'pocket'}
                 <span class="atnote">{pockets.length} / 4</span>
@@ -1332,9 +2361,19 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                   <PhxItemIcon tpl={a.tpl} name={a.name} square />
                   <div class="iname">{a.name}</div>
                   <span class="iid">{a.tpl}</span>
-                  <button class="addbtn" type="button" disabled={saving} onclick={() => addItem(a.tpl)}>
-                    {t('stash.act.add')}
-                  </button>
+                  <div class="aacts">
+                    {#if a.limit && addTarget === 'stash' && addLimitTpl !== a.tpl}
+                      <button class="limopen" type="button" onclick={() => openAddLimit(a.tpl, a.limit!)}>
+                        {t('stash.limit.open')}
+                      </button>
+                    {/if}
+                    <button class="addbtn" type="button" disabled={saving} onclick={() => void addItem(a.tpl)}>
+                      {t('stash.act.add')}
+                    </button>
+                  </div>
+                  {#if a.limit && addTarget === 'stash' && addLimitTpl === a.tpl}
+                    {@render limitFields(a.limit, false)}
+                  {/if}
                 </div>
               {/each}
               {#if !visAddable.length}<div class="empty">{t('stash.empty.none')}</div>{/if}
@@ -1380,7 +2419,21 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
               </div>
               {#each POCKET_CELLS as cell, ci (cell)}
                 {@const p = pockets.find((x) => (x.slotId ?? '') === cell)}
-                <div class="pitem" class:vacant={!p}>
+                <div
+                  class="pitem"
+                  role="group"
+                  class:vacant={!p}
+                  class:dragging={!!p && pocketDragId === p.id}
+                  class:dropok={pocketDropSlot === cell}
+                  bind:this={pocketEls[cell]}
+                  onpointerdown={(ev) => {
+                    if (p) pocketPointerDown(ev, p)
+                  }}
+                  onpointermove={pocketMoveDrag}
+                  onpointerup={pocketPointerUp}
+                  onpointercancel={cancelPocketDrag}
+                  ondragstart={(ev) => ev.preventDefault()}
+                >
                   <span class="pno">{ci + 1}</span>
                   {#if p}
                     <PhxItemIcon tpl={p.tpl} name={p.name} size="sm" square />
@@ -1412,6 +2465,117 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
                 </div>
               {/each}
             </div>
+            <!-- SPT 5 特殊槽：模板声明的独立装备槽（SpecialSlot*），不是口袋格，不计入 4 格口袋。 -->
+            {#if specialSlots.length}
+              <div class="pwrap spwrap">
+                <div class="phead">
+                  {t('stash.special.title')}
+                  <span class="pcount">{specialSlots.filter((s) => s.item).length} / {specialSlots.length}</span>
+                </div>
+                <div class="spcards">
+                  {#each specialSlots as sp (sp.slot)}
+                    {@const active = !!sp.item && spSel === sp.item.id}
+                    <button
+                      class="spitem"
+                      class:on={active}
+                      class:vacant={!sp.item}
+                      class:dragging={!!sp.item && slotDragId === sp.item.id}
+                      class:dropok={specialDropSlot === sp.slot}
+                      type="button"
+                      draggable="false"
+                      bind:this={slotEls[sp.slot]}
+                      aria-pressed={active}
+                      aria-label={sp.item
+                        ? `${specialName(sp.slot)} · ${sp.item.name}`
+                        : `${specialName(sp.slot)} · ${t('stash.special.empty')}`}
+                      onclick={(e) => {
+                        if (e.detail === 0) selectSpecial(sp.item?.id)
+                      }}
+                      onpointerdown={(ev) => slotPointerDown(ev, sp)}
+                      onpointermove={slotMoveDrag}
+                      onpointerup={slotPointerUp}
+                      onpointercancel={cancelSlotDrag}
+                      ondragstart={(ev) => ev.preventDefault()}
+                    >
+                      {#if sp.item}
+                        <PhxItemIcon tpl={sp.item.tpl} name={sp.item.name} size="sm" square />
+                        <span class="spinfo">
+                          <span class="spname">{sp.item.name}{sp.item.count > 1 ? ` ×${sp.item.count}` : ''}</span>
+                          <span class="spid">{specialName(sp.slot)} · {sp.item.tpl}</span>
+                        </span>
+                      {:else}
+                        <span class="spempty-ico">—</span>
+                        <span class="spinfo">
+                          <span class="spname dim">{specialName(sp.slot)}</span>
+                          <span class="spid">{t('stash.special.empty')}</span>
+                        </span>
+                      {/if}
+                    </button>
+                  {/each}
+                </div>
+                {#if spSelRow?.item}
+                  {@const it = spSelRow.item}
+                  <div class="gsel spdetail">
+                    <span class="gsname">{it.name}{it.count > 1 ? ` ×${it.count}` : ''}</span>
+                    <span class="gsid">{it.tpl}</span>
+                    {#if it.modded}<span class="mmod show"><PhxIcon markup={ICON.warn} /></span>{/if}
+                    {#if it.limit}
+                      {@render limitFields(it.limit, true)}
+                    {/if}
+                    <span class="fspacer"></span>
+                    {#if it.isWeapon}
+                      <button class="gsbtn" type="button" onclick={() => { playSound('pop'); goto(resolve(`/inspect?id=${it.id}`)) }}>
+                        {t('stash.aria.inspect')}
+                      </button>
+                    {/if}
+                    {#if it.isContainer}
+                      <button class="gsbtn" type="button" onclick={() => void openBox(it.id)}>
+                        {t('stash.box.open')}
+                      </button>
+                    {/if}
+                    <button class="gsbtn del" type="button" disabled={saving} onclick={() => askRemove(it.id)}>
+                      {t('stash.aria.del')}
+                    </button>
+                  </div>
+                  <div class="spdest">
+                    <span class="splabel">{t('stash.special.detail')}</span>
+                    {#each specialSlots as target (target.slot)}
+                      {#if target.slot !== spSelRow?.slot}
+                        <button
+                          class="spmove"
+                          type="button"
+                          disabled={saving}
+                          onclick={() => moveSpecial(it.id, target.slot)}
+                        >{t('stash.special.swapTo', { slot: specialName(target.slot) })}</button>
+                      {/if}
+                    {/each}
+                  </div>
+                  <div class="sphint">{t('stash.special.swapNote')}</div>
+                {:else}
+                  <div class="sphint">{t('stash.special.note')}</div>
+                {/if}
+              </div>
+            {/if}
+            {#if pocketDragPos && pocketDragId}
+              <div
+                class="gdrag slot-ghost"
+                class:box-ghost={!!boxView}
+                aria-hidden="true"
+                style="transform:translate3d({pocketDragPos.x + 10}px, {pocketDragPos.y + 10}px, 0)"
+              >
+                <span class="gdrag-name">{pocketDragLabel}</span>
+              </div>
+            {/if}
+            {#if slotDragPos && slotDragId}
+              <div
+                class="gdrag slot-ghost"
+                class:box-ghost={!!boxView}
+                aria-hidden="true"
+                style="transform:translate3d({slotDragPos.x + 10}px, {slotDragPos.y + 10}px, 0)"
+              >
+                <span class="gdrag-name">{slotDragLabel}</span>
+              </div>
+            {/if}
           </div>
         </section>
       {/if}
@@ -1423,22 +2587,26 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
 </div>
 
 {#if boxView}
-  <!-- 容器内移动：点里面的东西选中，再点空格就挪过去。遮罩用 button 过 a11y 门禁 -->
-  <button
-    class="box-mask"
-    type="button"
-    aria-label={t('stash.box.close')}
-    onclick={closeBox}
-  ></button>
+  <!-- 容器浮窗：遮罩只负责压暗，不吃指针；这样网格、口袋与特殊槽仍可作为同一次拖拽的来源/落点。关闭走 × 或 Esc。 -->
+  <div class="box-mask" aria-hidden="true"></div>
   <div
     class="box-card"
+    class:floating={!!boxFloat}
     role="dialog"
-    aria-modal="true"
+    aria-modal="false"
     aria-label={t('stash.box.title')}
     tabindex="-1"
-    onpointerup={() => void boxPointerUp()}
+    bind:this={boxCardEl}
+    style={boxFloat ? `left:${boxFloat.x}px;top:${boxFloat.y}px;transform:none` : undefined}
   >
-    <div class="box-head">
+    <div
+      class="box-head"
+      role="presentation"
+      onpointerdown={boxFloatDown}
+      onpointermove={boxFloatMove}
+      onpointerup={boxFloatUp}
+      onpointercancel={(e) => endBoxFloatPointer(e)}
+    >
       <span class="box-name">{boxView.name}</span>
       <span class="box-dim">{boxView.cols} × {boxView.rows}</span>
       <button
@@ -1455,37 +2623,49 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     <!-- 空格层与物品层分开：两层用同一套轨道，空格才能按序号对齐。
          混在一个网格里时，物品先占了显式格子，空格会被自动排到剩下的位置，
          结果是「第 1 列第 1 行」的按钮其实画在第 8 列（2026-12-05 真机抓到的错位）。 -->
-    <div class="box-stage" style="--cols:{boxView.cols};--rows:{boxView.rows}">
+    <div class="box-stage" bind:this={boxStageEl} style="--cols:{boxView.cols};--rows:{boxView.rows}">
       <div
         class="box-cells"
         style="grid-template-columns:repeat({boxView.cols}, minmax(0, 1fr))"
       >
         {#each boxCells as cell (cell)}
-          <!-- 空格按钮：点它把选中的东西挪到这一格；也接拖拽落点 -->
+          <!-- 空格按钮：点它把选中的东西挪到这一格 -->
           {@const cx = cell % boxView.cols}
           {@const cy = Math.floor(cell / boxView.cols)}
           <button
             class="box-cell"
-            class:over={boxOver === cell}
             type="button"
             aria-label={t('stash.box.cell', { x: cx + 1, y: cy + 1 })}
             onclick={() => void boxDrop(cx, cy)}
-            onpointerenter={() => boxHover(cell)}
           ></button>
         {/each}
       </div>
       <div
         class="box-items"
+        style="grid-template-columns:repeat({boxView.cols}, minmax(0, 1fr));grid-template-rows:repeat({boxView.rows}, minmax(0, 1fr))"
       >
-        {#each boxView.items as it (it.id)}
+        {#if boxTransferPreview?.prediction?.rect && boxDrag && (boxDragMoved || boxDragRot !== boxDragItem?.rot)}
+          <span
+            class="box-drop"
+            class:bad={!boxTransferPreview.prediction.valid}
+            aria-hidden="true"
+            style="grid-column:{boxTransferPreview.prediction.x + 1} / span {boxTransferPreview.prediction.footprint.w};grid-row:{boxTransferPreview.prediction.y + 1} / span {boxTransferPreview.prediction.footprint.h}"
+          ></span>
+        {/if}
+        {#each boxPlaceable as it (it.id)}
           <button
             class="box-item"
             class:on={boxSel === it.id}
             class:dragging={boxDrag === it.id}
             type="button"
-            style="left:calc({it.x} / {boxView.cols} * 100%);top:calc({it.y} / {boxView.rows} * 100%);width:calc({it.rot ? it.h : it.w} / {boxView.cols} * 100%);height:calc({it.rot ? it.w : it.h} / {boxView.rows} * 100%)"
-            onclick={() => boxPick(it.id)}
+            draggable="false"
+            style="grid-column:{it.x + 1} / span {it.rot ? it.h : it.w};grid-row:{it.y + 1} / span {it.rot ? it.w : it.h}"
+            onclick={(e) => e.detail === 0 && boxPick(it.id)}
             onpointerdown={(e) => boxPointerDown(e, it.id)}
+            onpointermove={boxMoveDrag}
+            onpointerup={(e) => void boxPointerUp(e)}
+            onpointercancel={cancelBoxDrag}
+            ondragstart={(e) => e.preventDefault()}
           >
             <span class="box-iname">{shortOf(it.name)}</span>
             {#if it.count > 1}<span class="box-num">×{it.count}</span>{/if}
@@ -1499,6 +2679,15 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       {#if boxErr}<span class="box-err">{boxErr}</span>{/if}
     </div>
   </div>
+  {#if boxDragPos && boxDragItem}
+    <div
+      class="gdrag box-ghost"
+      aria-hidden="true"
+      style="transform:translate3d({boxDragPos.x - boxDragBox.lx}px, {boxDragPos.y - boxDragBox.ly}px, 0) scale(1.03);width:{boxDragBox.w}px;height:{boxDragBox.h}px"
+    >
+      <span class="gdrag-name">{boxDragLabel}</span>
+    </div>
+  {/if}
 {/if}
 
 {#if orgOpen}
@@ -1743,16 +2932,56 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
 
 <svelte:window
   onkeydown={(e) => {
-    // 两层浮层都按 Esc 收：先收右键菜单，再收容器卡片（与 PhxDialog 的规矩一致）
-    if (e.key !== 'Escape') return
-    if (ctxMenu) {
-      e.preventDefault()
-      closeItemMenu()
+    // 两层浮层都按 Esc 收：先收右键菜单/正在拖的物品，再收容器卡片（与 PhxDialog 的规矩一致）
+    if (e.key === 'Escape') {
+      if (ctxMenu) {
+        e.preventDefault()
+        closeItemMenu()
+        return
+      }
+      if (boxDrag) {
+        e.preventDefault()
+        cancelBoxDrag()
+        return
+      }
+      if (boxFloatPointerId >= 0) {
+        e.preventDefault()
+        cancelBoxFloat()
+        return
+      }
+      if (dragId) {
+        e.preventDefault()
+        cancelDrag()
+        return
+      }
+      if (pocketDragId) {
+        e.preventDefault()
+        cancelPocketDrag()
+        return
+      }
+      if (slotDragId) {
+        e.preventDefault()
+        cancelSlotDrag()
+        return
+      }
+      if (boxView) {
+        e.preventDefault()
+        closeBox()
+      }
       return
     }
-    if (boxView) {
+    if ((!boxDrag && !dragId && !pocketDragId && !slotDragId) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+    if (e.key.toLowerCase() === 'r') {
       e.preventDefault()
-      closeBox()
+      if (boxDrag) toggleBoxRotate()
+      else if (dragId) toggleStashRotate()
+      else if (pocketDragId && !saving) {
+        pocketDragRot = !pocketDragRot
+        playSound('toggle')
+      } else if (slotDragId && !saving) {
+        slotDragRot = !slotDragRot
+        playSound('toggle')
+      }
     }
   }}
 />
@@ -1788,7 +3017,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
       ? t('stash.dlg.stash.title')
       : t('stash.dlg.equip.title')}
   text={dlgKind === 'one'
-    ? t('stash.dlg.rm.text', { name: [...items, ...pockets].find((i) => i.id === dlgId)?.name ?? '' })
+    ? t('stash.dlg.rm.text', { name: [...items, ...pockets, ...specialSlots.flatMap((s) => (s.item ? [s.item] : []))].find((i) => i.id === dlgId)?.name ?? '' })
     : dlgKind === 'stash'
       ? t('stash.dlg.stash.text', { n: items.length })
       : t('stash.dlg.equip.text')}
@@ -2398,6 +3627,24 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     padding: 0 0 6px;
     border-top: 0.5px solid var(--phx-sep);
   }
+  /* 仓库侧栏常驻口袋/特殊槽：沿用装备页行卡片，只收掉外层卡片已提供的留白。 */
+  .stash-access .tray-pockets {
+    border-top: 0;
+    padding-bottom: 0;
+  }
+  .stash-access .tray-special {
+    margin-top: 4px;
+    padding-bottom: 0;
+  }
+  .stash-access .spcards {
+    padding: 6px 10px 8px 13px;
+  }
+  .stash-access .spitem {
+    flex-basis: 100%;
+  }
+  .stash-access .spid {
+    display: none;
+  }
   .phead {
     font-size: 12px;
     font-weight: 600;
@@ -2454,6 +3701,139 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     color: var(--phx-text-3);
     padding: 0;
     grid-column: 2 / -1;
+  }
+  /* 特殊槽：独立卡片行，只在装备页展示，不套用口袋的六列行布局。 */
+  .spcards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 14px 10px;
+  }
+  .spitem {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 0.5px solid var(--phx-sep);
+    background: var(--phx-surface-2);
+    color: var(--phx-text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .spitem:not(.vacant):hover,
+  .spitem:focus-visible {
+    border-color: var(--phx-accent-dim);
+  }
+  .spitem.on {
+    border-color: var(--phx-accent);
+    background: var(--phx-fill-quaternary);
+  }
+  .spitem.vacant {
+    background: transparent;
+    opacity: 0.72;
+  }
+  /* 口袋与特殊槽拖动：抓手只在有物品的行上，行内小按钮仍保留自己的指针光标。 */
+  .pitem:not(.vacant),
+  .spitem:not(.vacant) {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .pitem.dragging,
+  .spitem.dragging {
+    opacity: 0.4;
+    cursor: grabbing;
+  }
+  .pitem.dropok,
+  .spitem.dropok {
+    opacity: 1;
+    border-color: var(--phx-accent);
+    background: var(--phx-accent-dim);
+    box-shadow: inset 0 0 0 1px var(--phx-accent);
+  }
+  .spinfo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+  .spname {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spname.dim,
+  .spid {
+    color: var(--phx-text-3);
+  }
+  .spid {
+    font-size: 10.5px;
+    font-family: var(--phx-font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spempty-ico {
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--phx-text-3);
+    flex: none;
+  }
+  .spdetail {
+    margin: 0 14px 8px;
+  }
+  /* 选中条复用 .gsel 的排版，但实心底色用本主题已定义的 token，不沿用未定义的 surface-3。 */
+  .gsel.spdetail {
+    background: var(--phx-surface-2);
+    padding: 7px 10px;
+  }
+  .spdest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px 8px;
+  }
+  .splabel {
+    font-size: 11.5px;
+    color: var(--phx-text-2);
+    margin-right: 2px;
+  }
+  .spmove {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 0.5px solid var(--phx-sep);
+    background: var(--phx-surface);
+    color: var(--phx-text);
+    font-family: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .spmove:not(:disabled):hover,
+  .spmove:focus-visible {
+    border-color: var(--phx-accent);
+    color: var(--phx-accent);
+  }
+  .spmove:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .sphint {
+    padding: 0 14px 9px;
+    font-size: 11.5px;
+    color: var(--phx-text-3);
+    line-height: 1.45;
   }
   /* 添加物品目标选择（仓库 / 口袋） */
   .atarget {
@@ -2590,12 +3970,35 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     min-height: min(520px, calc(100vh - 332px));
     overflow-y: auto;
   }
-  /* 格子舞台：两层同一个 grid 参数叠放 —— 底格层画格子，物品层用 grid-column/row 定位。
-     格子尺寸完全由容器宽度按 1fr 均分决定，窗口怎么变都对，不再手算像素。 */
+  /* 格子舞台：底格撑出真实尺寸；物品层是绝对铺满的独立显式网格。
+     两层只共享测得的舞台宽度/轨道间距，越界旧物品不会再生成隐式轨道挤偏底格。 */
   .gstage {
     display: grid;
     gap: 4px;
     max-width: 100%;
+    position: relative;
+  }
+  .gitems {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    gap: 4px;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .gdrop,
+  .box-drop {
+    box-sizing: border-box;
+    z-index: 0;
+    pointer-events: none;
+    border: 1px solid var(--phx-accent);
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--phx-accent) 14%, transparent);
+  }
+  .gdrop.bad,
+  .box-drop.bad {
+    border-color: var(--phx-danger);
+    background: color-mix(in srgb, var(--phx-danger) 14%, transparent);
   }
   .gcell {
     aspect-ratio: 1;
@@ -2693,6 +4096,10 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   .gitem {
     cursor: grab;
     transition: none;
+    pointer-events: auto;
+    z-index: 1;
+    touch-action: none;
+    user-select: none;
   }
   .gitem.dragging {
     opacity: 0.22;
@@ -2717,6 +4124,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     position: fixed;
     left: 0;
     top: 0;
+    box-sizing: border-box;
     z-index: 40;
     pointer-events: none;
     display: flex;
@@ -2728,6 +4136,20 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
     opacity: 0.92;
     will-change: transform;
+  }
+  .box-ghost { z-index: calc(var(--phx-z-overlay) + 2); }
+  /* 容器悬浮时只放行拖拽源，其他底层按钮/输入不接收指针，避免在旧容器视图上并发改档。 */
+  .page.box-open .main-head,
+  .page.box-open .toolbar,
+  .page.box-open .gselslot,
+  .page.box-open .side > .card:not(.stash-access),
+  .page.box-open .stash-access .pmove,
+  .page.box-open .stash-access .abtn {
+    pointer-events: none;
+  }
+  .slot-ghost {
+    max-width: 180px;
+    padding: 6px 10px;
   }
   .gdrag-name {
     font-size: 12px;
@@ -2774,6 +4196,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   }
   .gsel {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-bottom: 8px;
@@ -2803,6 +4226,96 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     cursor: pointer;
   }
   .gsbtn.del { color: var(--phx-danger); }
+  /* 余量与上限：生成草稿和已有实例共用这一套控件；只读上限直接标明模板固定。 */
+  .limbox {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 8px;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--phx-text-2);
+  }
+  .gsel > .limbox {
+    flex: 1 1 390px;
+  }
+  .arow > .limbox,
+  .qrow > .limbox {
+    grid-column: 1 / -1;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--phx-fill-tertiary);
+  }
+  .limtitle {
+    color: var(--phx-text-3);
+    white-space: nowrap;
+  }
+  .limfield {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .limin {
+    width: 68px;
+    height: 24px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border-radius: 6px;
+    border: 1px solid var(--phx-accent-dim);
+    outline: none;
+    background: var(--phx-surface);
+    color: var(--phx-text);
+    font: inherit;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .limin:focus {
+    border-color: var(--phx-accent);
+  }
+  .limfixed {
+    color: var(--phx-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .limapply,
+  .limopen {
+    height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--phx-surface);
+    color: var(--phx-text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .limapply {
+    background: var(--phx-accent);
+    color: var(--phx-on-accent);
+    font-weight: 600;
+  }
+  .limapply:disabled,
+  .limopen:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .limhint {
+    color: var(--phx-text-3);
+    white-space: nowrap;
+  }
+  .limerr {
+    flex-basis: 100%;
+    color: var(--phx-danger);
+  }
+  .limglyph {
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .aacts,
+  .qacts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
   .ghint {
     margin-top: 8px;
     font-size: 11px;
@@ -3098,7 +4611,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     border: 0;
     padding: 0;
     background: rgba(0, 0, 0, 0.42);
-    cursor: default;
+    pointer-events: none;
     z-index: var(--phx-z-overlay);
   }
   .box-card {
@@ -3123,7 +4636,12 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     gap: 8px;
     padding: 16px;
     border-bottom: 0.5px solid var(--phx-sep);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
   }
+  .box-card.floating .box-head { cursor: grabbing; }
+  .box-card.floating { max-height: 80vh; }
   .box-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--phx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .box-dim { font-family: var(--phx-font-mono); font-size: 11px; color: var(--phx-text-3); }
   .box-tidy {
@@ -3141,12 +4659,19 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   .box-tidy:disabled { opacity: 0.45; cursor: default; }
   .box-note { font-size: 11.5px; color: var(--phx-green); }
   /* 物品层整体不吃指针事件，只有物品本身重新打开：这样指针能穿过空白落到空格层 */
-  .box-item { position: absolute; margin: 2px; box-sizing: border-box; pointer-events: auto; cursor: grab; overflow: hidden; }
-  .box-item.dragging { opacity: 0.4; cursor: grabbing; }
-  .box-cell.over {
-    border-color: var(--phx-accent);
-    background: color-mix(in srgb, var(--phx-accent) 20%, transparent);
+  .box-item {
+    position: relative;
+    z-index: 1;
+    margin: 2px;
+    box-sizing: border-box;
+    pointer-events: auto;
+    cursor: grab;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
   }
+  .box-item.dragging { opacity: 0.4; cursor: grabbing; }
+  .box-drop { margin: 2px; border-radius: 6px; }
   .box-x {
     flex: none;
     width: 24px;
@@ -3181,6 +4706,8 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     position: absolute;
     inset: 0;
     z-index: 1;
+    display: grid;
+    gap: 4px;
     pointer-events: none;
   }
   .box-cell {
@@ -3208,7 +4735,7 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
     border-radius: 6px;
     background: var(--phx-surface-3);
     color: var(--phx-text-2);
-    cursor: pointer;
+    cursor: grab;
     overflow: hidden;
   }
   .box-item.on { border-color: var(--phx-accent); box-shadow: inset 0 0 0 1px var(--phx-accent); }

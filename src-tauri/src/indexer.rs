@@ -52,6 +52,9 @@ pub struct IndexReport {
     pub profile: String,
     pub db_fingerprint: String,
     pub profile_fingerprint: String,
+    /// 当前手工映射表的签名；映射改了，即使档案与数据库未变也不能沿用旧索引
+    #[serde(default)]
+    pub overrides_fingerprint: String,
     /// 建索引花的时间（毫秒），给「这张表到底贵不贵」留证据
     pub built_ms: u64,
     /// 这次是命中缓存还是现建
@@ -177,6 +180,7 @@ fn build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, String> {
         profile: profile_id.to_string(),
         db_fingerprint: db.fingerprint(),
         profile_fingerprint: stamp_of(&profile_path).unwrap_or_default(),
+        overrides_fingerprint: overrides_fingerprint(&overrides),
         built_ms: started.elapsed().as_millis() as u64,
         from_cache: false,
         tpl_count: db.tpl_count,
@@ -197,6 +201,7 @@ fn load_or_build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, Strin
 
     let db_dir = database_dir(app).ok_or("未找到服务器数据库目录")?;
     let db_fp = crate::db::cached(&db_dir)?.fingerprint();
+    let overrides_fp = overrides_fingerprint(&load_overrides(app));
 
     let profiles = profiles_dir(app).ok_or("未找到存档目录")?;
     let profile_path = std::path::Path::new(&profiles).join(format!("{profile_id}.json"));
@@ -204,7 +209,10 @@ fn load_or_build(app: &AppHandle, profile_id: &str) -> Result<IndexReport, Strin
 
     if let Ok(text) = fs::read_to_string(&path) {
         if let Ok(mut cached) = serde_json::from_str::<IndexReport>(&text) {
-            if cached.db_fingerprint == db_fp && cached.profile_fingerprint == profile_fp {
+            if cached.db_fingerprint == db_fp
+                && cached.profile_fingerprint == profile_fp
+                && cached.overrides_fingerprint == overrides_fp
+            {
                 cached.from_cache = true;
                 cached.path = path.to_string_lossy().to_string();
                 return Ok(cached);
@@ -253,6 +261,17 @@ fn split_unknown(
 
 fn overrides_path(app: &AppHandle) -> Option<PathBuf> {
     Some(index_dir(app)?.join("overrides.json"))
+}
+
+/// 映射表的稳定签名（FNV-1a；键来自有序 BTreeMap，同一张表始终得到同一结果）
+fn overrides_fingerprint(map: &BTreeMap<String, String>) -> String {
+    let bytes = serde_json::to_vec(map).unwrap_or_default();
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in bytes {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
 }
 
 /// 读映射表；文件缺失或损坏都当空表（不阻断报告）。
@@ -373,5 +392,24 @@ mod tests {
         let dups = dup_candidates(&db);
         assert_eq!(dups.len(), 1);
         assert_eq!(dups[0].tpls, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn overrides_fingerprint_changes_when_mapping_changes() {
+        let mut first: BTreeMap<String, String> = BTreeMap::new();
+        let mut reordered: BTreeMap<String, String> = BTreeMap::new();
+        assert_eq!(overrides_fingerprint(&first), overrides_fingerprint(&reordered));
+
+        first.insert("mod_item".into(), "real".into());
+        let initial = overrides_fingerprint(&first);
+        reordered.insert("mod_item".into(), "real".into());
+        assert_eq!(initial, overrides_fingerprint(&reordered));
+
+        // 同一未知项改指另一件模板，或撤回映射，都必须使旧索引失效。
+        first.insert("mod_item".into(), "other".into());
+        assert_ne!(initial, overrides_fingerprint(&first));
+        first.remove("mod_item");
+        assert_ne!(initial, overrides_fingerprint(&first));
+        assert_eq!(overrides_fingerprint(&first), overrides_fingerprint(&BTreeMap::new()));
     }
 }

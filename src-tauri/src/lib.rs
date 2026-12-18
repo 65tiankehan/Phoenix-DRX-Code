@@ -278,6 +278,16 @@ async fn stash_save(app: AppHandle, id: String, data: StashSaveData) -> Result<S
     stash::save_stash(&app, &id, &data)
 }
 
+/// PMC 单件物品跨父级转移/互换：全量校验后一次备份、一次原子写、回读核对。
+#[tauri::command]
+async fn stash_transfer_item(
+    app: AppHandle,
+    id: String,
+    request: stash::StashTransferRequest,
+) -> Result<SaveResult, String> {
+    stash::transfer_item(&app, &id, &request)
+}
+
 /// 仓库一键整理（P1：顶层物品重排）。`dryRun` 只算不写，前端先用它出预览。
 #[tauri::command]
 async fn stash_organize(
@@ -677,19 +687,28 @@ pub fn run() {
                 }
                 let _ = win.center();
             }
-            tray::init(app.handle()).expect("托盘初始化失败");
+            // 静默验收进程只验证原版窗口与真实后端；托盘/登录恢复/更新检查不属于被测范围，
+            // 且隐藏窗口无法创建托盘（WebView2 0x8007139F）。正常启动不设置该变量，行为不变。
+            let quiet_accept = std::env::var_os("PHX_QUIET_ACCEPT").is_some();
+            if !quiet_accept {
+                tray::init(app.handle()).expect("托盘初始化失败");
+            }
             // GitHub 会话恢复：凭据库里有 token 则回填内存会话（登录态不依赖前端时序）
-            auth::restore();
+            if !quiet_accept {
+                auth::restore();
+            }
             // 启动静默检查更新：延迟 3 秒避开启动高峰，受设置开关控制，
             // 失败/无更新零 UI（manual=false 静默语义在 updater::check 内）
             let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(3));
-                if !settings::get(&handle).check_updates {
-                    return;
-                }
-                let _ = tauri::async_runtime::block_on(updater::check(handle, false));
-            });
+            if !quiet_accept {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if !settings::get(&handle).check_updates {
+                        return;
+                    }
+                    let _ = tauri::async_runtime::block_on(updater::check(handle, false));
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -726,7 +745,7 @@ pub fn run() {
             skills_load, skills_save,
             health_load, health_save,
             hideout_load, hideout_save,
-    stash_load, stash_save, stash_box, stash_tidy_box,
+    stash_load, stash_save, stash_transfer_item, stash_box, stash_tidy_box,
     stash_organize,
             stash_checkup,
             indexer::index_report,

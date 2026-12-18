@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::backup::backup_before_write;
+use crate::clothing::PhxLookOption;
 use crate::profile::{is_safe_id, profiles_dir, SaveResult};
 use crate::server::current_server;
 
@@ -386,10 +387,10 @@ fn special_slots_count(item: &Value) -> i64 {
 /// 角色页选项集。database 缺失时各字段为空集，不阻塞页面
 pub fn load_options(app: &AppHandle) -> CharOptions {
     let mut opts = CharOptions::default();
-    let Some(db) = database_dir(app) else {
+    let Some(db_root) = database_dir(app) else {
         return opts;
     };
-    let db = Path::new(&db);
+    let db = Path::new(&db_root);
 
     // 经验增量表：globals.json 的 config.exp.level.exp_table
     // 4.1.6 真实元素是对象 `{exp: N}`（79 项），旧版才是裸数字，两种都要吃；
@@ -442,6 +443,11 @@ pub fn load_options(app: &AppHandle) -> CharOptions {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     };
+    // 与「形象服装」页共用同一套 SPT 5 权威模板/白名单读取；旧目录只作回退。
+    let template_looks = names
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|n| crate::clothing::template_look_options(&db_root, n, &side));
     let types_dir = db.join("bots").join("types");
     let mut sources: Vec<std::path::PathBuf> = Vec::new();
     match side.to_ascii_lowercase().as_str() {
@@ -466,9 +472,15 @@ pub fn load_options(app: &AppHandle) -> CharOptions {
             sources = paths;
         }
     }
-    let mut voices: BTreeMap<String, String> = BTreeMap::new();
-    let mut heads: BTreeMap<String, String> = BTreeMap::new();
-    for path in sources {
+    let mut voices: BTreeMap<String, String> = template_looks
+        .as_ref()
+        .map(|(_, v)| v.iter().map(|x| (x.id.clone(), x.name.clone())).collect())
+        .unwrap_or_default();
+    let mut heads: BTreeMap<String, String> = template_looks
+        .as_ref()
+        .map(|(h, _)| h.iter().map(|x| (x.id.clone(), x.name.clone())).collect())
+        .unwrap_or_default();
+    for path in sources.iter().filter(|_| template_looks.is_none()) {
         let Ok(txt) = fs::read_to_string(&path) else {
             continue;
         };
@@ -675,6 +687,40 @@ pub(crate) fn clamp_prestige(value: i64, max: i64) -> i64 {
     }
 }
 
+/// 切换 PMC 阵营时，旧阵营的头型/语音编号不属于新阵营（USEC/BEAR 各有白名单）。
+/// 保留仍在新阵营候选里的项；失效项改为该阵营候选中编号最小的一项，保证结果与界面语言无关。
+/// 只在阵营确实变化时调用，并且读取不到候选时不改外观，避免阻断旧版数据库上的普通保存。
+fn repair_looks_after_side_change(pmc: &mut CharSideData, heads: &[PhxLookOption], voices: &[PhxLookOption]) {
+    if !heads.is_empty() && !heads.iter().any(|o| o.id == pmc.head) {
+        if let Some(fallback) = heads.iter().min_by(|a, b| a.id.cmp(&b.id)) {
+            pmc.head = fallback.id.clone();
+        }
+    }
+    if !voices.is_empty() && !voices.iter().any(|o| o.id == pmc.voice) {
+        if let Some(fallback) = voices.iter().min_by(|a, b| a.id.cmp(&b.id)) {
+            pmc.voice = fallback.id.clone();
+        }
+    }
+}
+
+fn repair_pmc_looks_for_new_side(app: &AppHandle, raw: &Value, pmc: &mut CharSideData, previous_side: &str) {
+    let target = match pmc.side.as_str() {
+        "Bear" => "Bear",
+        "Usec" => "Usec",
+        _ => return,
+    };
+    if target == previous_side {
+        return;
+    }
+    let Some(db) = database_dir(app) else { return };
+    let names = crate::server::locale_names(app, Some(raw))
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let (heads, voices) = crate::clothing::load_look_options(&db, &names, target);
+    repair_looks_after_side_change(pmc, &heads, &voices);
+}
+
 /// 角色页写回：先强制备份（领域铁律），再定点替换后整体序列化写回
 pub fn save_char(app: &AppHandle, id: &str, data: &CharSaveData) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
@@ -688,8 +734,14 @@ pub fn save_char(app: &AppHandle, id: &str, data: &CharSaveData) -> Result<SaveR
 
     // 阵营仅 PMC 写 Info.Side；Scav 侧传 is_pmc=false，write_side 不触碰 Info.Side
     // 转生等级按 `templates/prestige.json` 的档位数卡上限；读不到上限时只挡负数，绝不静默压 0
+    let previous_side = raw
+        .pointer("/characters/pmc/Info/Side")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let mut pmc = data.pmc.clone();
     pmc.prestige = clamp_prestige(pmc.prestige, prestige_max(app));
+    repair_pmc_looks_for_new_side(app, &raw, &mut pmc, &previous_side);
     write_side(raw.pointer_mut("/characters/pmc"), &pmc, true);
     write_side(raw.pointer_mut("/characters/scav"), &data.scav, false);
 
@@ -876,6 +928,30 @@ mod tests {
         write_side(Some(&mut side), &data, true);
         assert_eq!(side.pointer("/Info/Nickname"), Some(&json!("NewName")));
         assert_eq!(side.pointer("/Info/LowerNickname"), Some(&json!("newname")));
+    }
+
+    #[test]
+    fn switching_side_repairs_only_looks_outside_new_whitelist() {
+        let heads = vec![
+            PhxLookOption { id: "head-b".into(), name: "B".into() },
+            PhxLookOption { id: "head-a".into(), name: "A".into() },
+        ];
+        let voices = vec![
+            PhxLookOption { id: "voice-z".into(), name: "Z".into() },
+            PhxLookOption { id: "voice-y".into(), name: "Y".into() },
+        ];
+        let mut p = CharSideData {
+            side: "Bear".into(),
+            head: "usec-head".into(),
+            voice: "voice-z".into(),
+            ..Default::default()
+        };
+        repair_looks_after_side_change(&mut p, &heads, &voices);
+        assert_eq!(p.head, "head-a", "失效头型应落到稳定的新阵营候选");
+        assert_eq!(p.voice, "voice-z", "新阵营仍允许的语音应原样保留");
+        let mut empty = CharSideData { head: "keep".into(), voice: "".into(), ..Default::default() };
+        repair_looks_after_side_change(&mut empty, &[], &[]);
+        assert_eq!((empty.head.as_str(), empty.voice.as_str()), ("keep", ""), "读不到候选时不猜测、不清空");
     }
 
     /// 本机真实库自检（默认忽略）：exp_table 必须解析出 79 档（上限 78 级）

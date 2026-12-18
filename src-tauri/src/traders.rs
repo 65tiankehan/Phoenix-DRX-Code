@@ -402,11 +402,81 @@ pub fn save_traders(app: &AppHandle, id: &str, data: &TradersSaveData) -> Result
     })
 }
 
+/// “全部拉满”的助手口径，与商人页 `onMaxAll` 一致：
+/// 逐商人升到自身 base.json 声明的最高等级（绝不写死 4），按最高等级段补足销售额/好感下限，
+/// 已有更高数值不降；单级/缺等级段的商人无法补门槛，保留原值，但仍放行解锁。
+/// 写回仍由 `save_traders` 定点更新四字段并 round2 好感，因此不会覆盖未知字段。
+pub(crate) fn maxed_trader_row(row: &TraderRow) -> TraderSaveRow {
+    let target_level = row.max_level.max(1);
+    let (sales_sum, standing) = row
+        .levels
+        .get((target_level - 1) as usize)
+        .map(|seg| {
+            (
+                seg.min_sales_sum.max(row.sales_sum as f64).round() as i64,
+                seg.min_standing.max(row.standing),
+            )
+        })
+        .unwrap_or((row.sales_sum, row.standing));
+    TraderSaveRow {
+        id: row.id.clone(),
+        loyalty_level: target_level,
+        sales_sum,
+        standing,
+        unlocked: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use std::path::PathBuf;
+
+    fn trader_for_max(level: i64, sales: i64, standing: f64, max_level: i64, levels: Vec<TraderLevel>, unlocked: bool) -> TraderRow {
+        TraderRow {
+            id: "test-trader".into(),
+            nickname: String::new(),
+            english_name: String::new(),
+            avatar: None,
+            loyalty_level: level,
+            sales_sum: sales,
+            standing,
+            unlocked,
+            max_level,
+            levels,
+        }
+    }
+
+    #[test]
+    fn assistant_max_all_uses_each_traders_top_level_and_thresholds() {
+        let levels = vec![
+            TraderLevel { min_sales_sum: 0.0, min_standing: 0.0 },
+            TraderLevel { min_sales_sum: 500_000.0, min_standing: 2.0 },
+            TraderLevel { min_sales_sum: 1_200_000.0, min_standing: 4.0 },
+            TraderLevel { min_sales_sum: 2_500_000.0, min_standing: 6.0 },
+        ];
+        // 三级商人的上限是 base 段数 4，不是固定 4 级也不是一律 1 级：门槛取第 4 段。
+        let low = trader_for_max(2, 750_000, 0.25, 4, levels.clone(), false);
+        let out = maxed_trader_row(&low);
+        assert_eq!(out.loyalty_level, 4);
+        assert_eq!(out.sales_sum, 2_500_000, "低于门槛要补到 minSalesSum");
+        assert_eq!(round2(out.standing), 6.0, "好感补到该段 minStanding");
+        assert!(out.unlocked, "助手全拉满必须解锁");
+
+        // 已有更高数值不降；上限只有 1 的商人也应解锁（对应页面 onMaxAll 的显式放行）。
+        let high = trader_for_max(3, 9_000_000, 8.75, 3, levels, true);
+        let out = maxed_trader_row(&high);
+        assert_eq!(out.loyalty_level, 3, "按商人自身 max_level，不越级");
+        assert_eq!(out.sales_sum, 9_000_000);
+        assert_eq!(out.standing, 8.75);
+        let single = trader_for_max(1, 12_345, 0.5, 1, Vec::new(), false);
+        let out = maxed_trader_row(&single);
+        assert_eq!(out.loyalty_level, 1);
+        assert_eq!(out.sales_sum, 12_345, "无等级段时保留现有销售额");
+        assert_eq!(out.standing, 0.5, "无等级段时保留现有好感");
+        assert!(out.unlocked);
+    }
 
     fn temp_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("phx-avatar-{}-{}", tag, std::process::id()));

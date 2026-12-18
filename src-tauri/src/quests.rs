@@ -726,6 +726,54 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
 /// - 前端有、档案没有 → 以 `{qid, startTime: 0, status, statusTimers}` 补入
 ///   （timers 恒含 Locked；目标状态非 Locked 再记该状态时间）。
 pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<SaveResult, String> {
+    save_quests_impl(app, id, &data.rows, false)
+}
+
+/// 助手用的状态补丁：先取磁盘上全部现有任务（同 qid 取最后一条状态），再只覆盖 updates 点名的目标。
+/// 与读取/写回在同一次文件读取内完成，避免“先 load 一份全表、再 save 另一份”被并发改动拉开窗口；
+/// 也保证目标之外的任务、重复 qid 条目与各条目的未知字段不会被全量差分误删。
+pub fn save_quests_patch(app: &AppHandle, id: &str, updates: &[QuestSaveRow]) -> Result<SaveResult, String> {
+    save_quests_impl(app, id, updates, true)
+}
+
+fn merge_quest_updates(raw: &Value, updates: &[QuestSaveRow]) -> Vec<QuestSaveRow> {
+    let mut rows: Vec<QuestSaveRow> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    if let Some(entries) = raw
+        .pointer("/characters/pmc/Quests")
+        .and_then(|v| v.as_array())
+    {
+        for entry in entries {
+            let Some(qid) = entry.get("qid").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let status = status_of(entry);
+            if let Some(&at) = index.get(qid) {
+                // 与读侧一致：同一 qid 的多条记录以最后一条的状态为准。
+                rows[at].status = status;
+            } else {
+                index.insert(qid.to_string(), rows.len());
+                rows.push(QuestSaveRow { qid: qid.to_string(), status });
+            }
+        }
+    }
+    for update in updates {
+        if let Some(&at) = index.get(&update.qid) {
+            rows[at].status = update.status.clone();
+        } else {
+            index.insert(update.qid.clone(), rows.len());
+            rows.push(QuestSaveRow { qid: update.qid.clone(), status: update.status.clone() });
+        }
+    }
+    rows
+}
+
+fn save_quests_impl(
+    app: &AppHandle,
+    id: &str,
+    rows: &[QuestSaveRow],
+    merge_existing: bool,
+) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
@@ -735,14 +783,22 @@ pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<S
     let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
     let backup_path = backup_before_write(app, &path)?;
 
+    // 助手路径：从本次读到的 raw 组装完整表，只把目标 qid 的状态改成 Success。
+    // 其余 qid（含目标同名的重复条目）都保留，save 的核心差分不会把它们当“缺失”删掉。
+    let merged = if merge_existing {
+        Some(QuestsSaveData { rows: merge_quest_updates(&raw, rows) })
+    } else {
+        None
+    };
+    let rows = merged.as_ref().map(|data| data.rows.as_slice()).unwrap_or(rows);
+
     let language = crate::server::data_language(app, Some(&raw));
     let mut ctx = load_ctx(app, &language);
     if let Some(pmc) = raw.pointer("/characters/pmc") {
         ctx.repeatable = repeatable_groups(pmc);
     }
 
-    let wanted: HashMap<&str, &str> = data
-        .rows
+    let wanted: HashMap<&str, &str> = rows
         .iter()
         .map(|r| (r.qid.as_str(), r.status.as_str()))
         .collect();
@@ -823,7 +879,7 @@ pub fn save_quests(app: &AppHandle, id: &str, data: &QuestsSaveData) -> Result<S
                 .map_or(true, |q| !remove.contains(q))
         });
         // 三轮：新增条目（Locked 起 + 目标状态计时）
-        for row in &data.rows {
+        for row in rows {
             if quests.iter().any(|e| {
                 e.get("qid").and_then(|v| v.as_str()) == Some(row.qid.as_str())
             }) {
@@ -948,6 +1004,38 @@ mod tests {
     fn unknown_status_falls_back_to_locked() {
         assert_eq!(status_of(&json!({ "status": 42 })), "Locked");
         assert_eq!(status_of(&json!({})), "Locked");
+    }
+
+    #[test]
+    fn assistant_patch_keeps_every_other_quest_and_overrides_only_targets() {
+        let original = json!({
+            "characters": { "pmc": { "Quests": [
+                { "qid": "task-a", "status": 2, "startTime": 111, "completedConditions": ["keep-a"], "modField": {"x": 1} },
+                { "qid": "task-b", "status": 1, "startTime": 222, "completedConditions": ["keep-b"] },
+                { "qid": "mod-missing-qid" },
+                // 重复 qid：读侧以最后一条为准；写成完整表时只保留一行，但 save 按 qid 命中原数组每一条。
+                { "qid": "task-c", "status": "Started", "startTime": 333, "modField": "old" },
+                { "qid": "task-c", "status": 3, "startTime": 444, "modField": "latest" },
+            ] } }
+        });
+        let updates = vec![
+            QuestSaveRow { qid: "task-b".into(), status: "Success".into() },
+            QuestSaveRow { qid: "new-missing-quest".into(), status: "Success".into() },
+        ];
+
+        let full = merge_quest_updates(&original, &updates);
+        let status = |qid: &str| full.iter().find(|r| r.qid == qid).map(|r| r.status.as_str());
+        assert_eq!(status("task-a"), Some("Started"), "目标外已有任务必须原状态保留");
+        assert_eq!(status("task-c"), Some("AvailableForFinish"), "重复 qid 取最后一条，不能被当成缺失删掉");
+        assert_eq!(status("task-b"), Some("Success"), "目标任务覆盖为完成");
+        assert_eq!(status("new-missing-quest"), Some("Success"), "档案没有的目标才补入");
+        assert_eq!(full.iter().filter(|r| r.qid == "task-c").count(), 1, "完整表按 qid 去重");
+        assert_eq!(status("mod-missing-qid"), Some("Locked"), "缺 qid 状态字段的模组条目也保留，并按读取语义视为未解锁");
+        assert_eq!(full.len(), 5, "完整表保留目标外条目、合并重复 qid 后再补入新目标");
+        // 合并只读原档，不触碰目标及非目标条目的附加字段（真正写回时 save 核心对原条目定点改 status）。
+        assert_eq!(original.pointer("/characters/pmc/Quests/0/modField/x"), Some(&json!(1)));
+        assert_eq!(original.pointer("/characters/pmc/Quests/4/modField"), Some(&json!("latest")));
+        assert_eq!(original.pointer("/characters/pmc/Quests/2/qid"), Some(&json!("mod-missing-qid")));
     }
 
     #[test]

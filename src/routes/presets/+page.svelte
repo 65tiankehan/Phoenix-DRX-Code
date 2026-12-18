@@ -47,6 +47,8 @@
   let dlgHeading = $state('')
   let dlgText = $state('')
   let dlgAction: (() => Promise<void>) | null = null
+  /** 每次刷新递增：旧档案或旧请求的异步回包不得写进当前页。 */
+  let profileEpoch = 0
 
   /** 页头说明：SPT 版本 · 档案已加载 · 预设说明（稿图三段拼接） */
   const metaText = $derived.by(() => {
@@ -75,37 +77,66 @@
     const hit = t(key)
     return hit === key ? '' : hit
   }
+  /** SPT 5 特殊槽没有 stash.slot.* 静态词条：统一显示为可读的槽名，遗留自定义槽保留原名。 */
+  const specialName = (slot: string): string => {
+    const m = /^SpecialSlot(\d+)$/.exec(slot)
+    return m ? t('stash.special.label', { n: m[1] }) : slot
+  }
   /** 文件名净化：替换非法字符 */
   const safeName = (name: string): string => `${name.replace(/[\\/:*?"<>|]/g, '_')}.json`
 
   /** 只重拉预设数据（写操作后对账） */
-  async function loadAll(): Promise<void> {
-    if (!currentId) return
-    const data = await phxPresets.load(currentId)
-    weapons = data?.weapons ?? []
-    equipment = data?.equipment ?? []
+  async function loadAll(id = currentId): Promise<void> {
+    if (!id) return
+    const epoch = profileEpoch
+    try {
+      const data = await phxPresets.load(id)
+      if (epoch !== profileEpoch || id !== currentId) return
+      weapons = data?.weapons ?? []
+      equipment = data?.equipment ?? []
+    } catch (e) {
+      if (epoch === profileEpoch && id === currentId) failToast(e)
+    }
   }
 
   /** 全量刷新：首次进入 / 托盘切档 */
   async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    currentId = id ?? ''
+    const epoch = ++profileEpoch
+    currentId = ''
+    weapons = []
+    equipment = []
+    hero = null
+    dlgOpen = false
+    dlgAction = null
+    dlgHeading = ''
+    dlgText = ''
+    inspectSeq += 1
+    pv = null
+    pvBusy = false
     booting = true
     seg = 'weapon'
     fName = ''
     openIds = []
-    hero = null
-    if (!currentId) {
+    try {
+      const id = (await phxProfile.current()) ?? ''
+      if (epoch !== profileEpoch) return
+      currentId = id
+      if (!id) return
+      const [data, h] = await Promise.all([phxPresets.load(id), phxProfile.load(id)])
+      if (epoch !== profileEpoch) return
+      hero = h
+      weapons = data?.weapons ?? []
+      equipment = data?.equipment ?? []
+    } catch (e) {
+      if (epoch !== profileEpoch) return
+      currentId = ''
       weapons = []
       equipment = []
-      booting = false
-      return
+      hero = null
+      failToast(e)
+    } finally {
+      if (epoch === profileEpoch) booting = false
     }
-    const [data, h] = await Promise.all([phxPresets.load(currentId), phxProfile.load(currentId)])
-    hero = h
-    weapons = data?.weapons ?? []
-    equipment = data?.equipment ?? []
-    booting = false
   }
 
   function askDlg(heading: string, text: string, action: () => Promise<void>): void {
@@ -128,8 +159,8 @@
   }
 
   /** 统一写操作：saving 互斥 + 成功音 + 写后对账 */
-  async function runWrite(fn: () => Promise<unknown>): Promise<void> {
-    if (!currentId || saving) return
+  async function runWrite(id: string, fn: () => Promise<unknown>): Promise<void> {
+    if (!id || saving) return
     saving = true
     try {
       await fn()
@@ -139,17 +170,18 @@
       failToast(e)
     } finally {
       saving = false
-      await loadAll()
+      await loadAll(id)
     }
   }
 
   /** 武器预设加入仓库（拷贝语义，预设保留，故不重读预设） */
   async function toStash(b: PhxBuildView): Promise<void> {
-    if (!currentId || saving) return
+    const id = currentId
+    if (!id || saving) return
     playSound('gain')
     saving = true
     try {
-      await phxPresets.toStash(currentId, 'weapon', b.id)
+      await phxPresets.toStash(id, 'weapon', b.id)
       playSound('success')
       toast.success(t('presets.toast.saved'))
     } catch (e) {
@@ -160,15 +192,17 @@
   }
 
   async function exportOne(kind: Seg, target: string, name: string): Promise<void> {
-    if (!currentId || saving) return
-    const path = await save({
-      defaultPath: safeName(name),
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (!path) return
+    const id = currentId
+    const epoch = profileEpoch
+    if (!id || saving) return
     saving = true
     try {
-      await phxPresets.export(currentId, kind, target, path)
+      const path = await save({
+        defaultPath: safeName(name),
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+      if (!path || epoch !== profileEpoch || id !== currentId) return
+      await phxPresets.export(id, kind, target, path)
       playSound('success')
       toast.success(t('presets.toast.exported', { name }))
     } catch (e) {
@@ -179,14 +213,16 @@
   }
 
   function removeOne(kind: Seg, target: string, name: string): void {
-    if (!currentId || saving) return
+    const id = currentId
+    if (!id || saving) return
     askDlg(t('presets.dlg.removeTitle'), t('presets.dlg.removeText', { name }), () =>
-      runWrite(() => phxPresets.remove(currentId, kind, target))
+      runWrite(id, () => phxPresets.remove(id, kind, target))
     )
   }
 
   function removeAll(): void {
-    if (!currentId || saving) return
+    const id = currentId
+    if (!id || saving) return
     const cur = seg === 'weapon' ? weapons : equipment
     if (cur.length === 0) {
       toast.warning(t('presets.toast.noneRemove'))
@@ -196,23 +232,25 @@
     askDlg(
       t(kind === 'weapon' ? 'presets.dlg.clearWeapons' : 'presets.dlg.clearEquip'),
       '',
-      () => runWrite(() => phxPresets.removeAll(currentId, kind))
+      () => runWrite(id, () => phxPresets.removeAll(id, kind))
     )
   }
 
   async function exportAll(): Promise<void> {
-    if (!currentId || saving) return
+    const id = currentId
+    const epoch = profileEpoch
+    if (!id || saving) return
     const cur = seg === 'weapon' ? weapons : equipment
     if (cur.length === 0) {
       toast.warning(t('presets.toast.noneExport'))
       return
     }
-    const dir = await open({ directory: true })
-    if (!dir || typeof dir !== 'string') return
     const kind: Seg = seg
     saving = true
     try {
-      const n = await phxPresets.exportAll(currentId, kind, dir)
+      const dir = await open({ directory: true })
+      if (!dir || typeof dir !== 'string' || epoch !== profileEpoch || id !== currentId) return
+      const n = await phxPresets.exportAll(id, kind, dir)
       playSound('success')
       toast.success(t('presets.toast.exportedAll', { n }))
     } catch (e) {
@@ -223,17 +261,19 @@
   }
 
   async function importFiles(): Promise<void> {
-    if (!currentId || saving) return
-    const picked = await open({
-      multiple: true,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    const list = Array.isArray(picked) ? picked : picked ? [picked] : []
-    if (list.length === 0) return
+    const id = currentId
+    const epoch = profileEpoch
+    if (!id || saving) return
     const kind: Seg = seg
     saving = true
     try {
-      const r = await phxPresets.import(currentId, kind, list)
+      const picked = await open({
+        multiple: true,
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+      const list = Array.isArray(picked) ? picked : picked ? [picked] : []
+      if (list.length === 0 || epoch !== profileEpoch || id !== currentId) return
+      const r = await phxPresets.import(id, kind, list)
       if (r.imported > 0) {
         playSound('success')
         toast.success(t('presets.toast.imported', { n: r.imported }))
@@ -245,7 +285,7 @@
       failToast(e)
     } finally {
       saving = false
-      await loadAll()
+      await loadAll(id)
     }
   }
 
@@ -257,17 +297,23 @@
   /** 预设内物品检视：预设 items 是独立数组，走后端 `inspect_preset` 拿同一套聚合指标 */
   let pv = $state<PhxBuildView | null>(null)
   let pvBusy = $state(false)
+  let inspectSeq = 0
   async function inspectSlot(presetId: string, itemId: string): Promise<void> {
-    if (!currentId) return
+    const id = currentId
+    if (!id) return
+    const seq = ++inspectSeq
     playSound('ui')
     pvBusy = true
     pv = null
     try {
-      const v = await phxInspect.inspectPreset(currentId, presetId, itemId)
+      const v = await phxInspect.inspectPreset(id, presetId, itemId)
+      if (seq !== inspectSeq || id !== currentId) return
       pv = v
       if (!v) toast.warning(t('inspect.toast.notfound'))
+    } catch (e) {
+      if (seq === inspectSeq && id === currentId) failToast(e)
     } finally {
-      pvBusy = false
+      if (seq === inspectSeq) pvBusy = false
     }
   }
 
@@ -629,6 +675,37 @@
                             class="abtn"
                             aria-label={row.item.isWeapon ? t('stash.aria.inspect') : t('presets.aria.openContainer')}
                             onclick={() => row.item && void inspectSlot(e.id, row.item.id)}
+                          >
+                            <PhxIcon markup={ICON.eye} />
+                          </button>
+                        </PhxTooltip>
+                      {/if}
+                    </div>
+                  {:else}
+                    <div class="icon-b blank">—</div>
+                    <div class="iname blank">{t('presets.slot.empty')}</div>
+                    <div class="mmod"></div>
+                    <div class="iid">—</div>
+                    <div class="acts"></div>
+                  {/if}
+                </div>
+              {/each}
+              <!-- 特殊槽只读展示：属于装备视图，不是普通口袋格；保留独立槽名，不参与计数。 -->
+              {#each e.specialSlots ?? [] as sp (sp.slot)}
+                <div class="srow sprow">
+                  <div class="slotname">{specialName(sp.slot)}</div>
+                  {#if sp.item}
+                    <div class="icon-b">{sp.item.name.slice(0, 1)}</div>
+                    <div class="iname">{sp.item.name}{sp.item.count > 1 ? ` ×${sp.item.count}` : ''}</div>
+                    <div class="mmod" class:show={sp.item.modded}><PhxIcon markup={ICON.warn} /></div>
+                    <div class="iid">{sp.item.id}</div>
+                    <div class="acts">
+                      {#if sp.item.isWeapon || sp.item.isContainer}
+                        <PhxTooltip label={sp.item.isWeapon ? t('stash.aria.inspect') : t('presets.aria.openContainer')}>
+                          <button
+                            class="abtn"
+                            aria-label={sp.item.isWeapon ? t('stash.aria.inspect') : t('presets.aria.openContainer')}
+                            onclick={() => sp.item && void inspectSlot(e.id, sp.item.id)}
                           >
                             <PhxIcon markup={ICON.eye} />
                           </button>
@@ -1284,6 +1361,9 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--phx-text-2);
+  }
+  .sprow .slotname {
+    color: var(--phx-accent);
   }
 
   .pwrap {

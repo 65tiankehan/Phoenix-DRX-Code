@@ -14,3 +14,12 @@ src-tauri/gen/
 # 版本语料（约 83 MB，可由 tools/corpus/fetch.py 复现，不进版本库）
 tools/corpus/corpus/
 tools/corpus/out/
+
+# 本机验收运行产物：夹具、浏览器缓存、证据与旧版发布样本可由工具重造，不进版本库
+tools/accept/evidence/
+tools/accept/release-check/
+tools/accept/s1-ilspy/
+tools/accept/s2-real/
+tools/accept/s3-real/
+__pycache__/
+*.pyc

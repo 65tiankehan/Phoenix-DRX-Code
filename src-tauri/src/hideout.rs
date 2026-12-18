@@ -17,7 +17,7 @@
 //!   startTimestamp 后 progress 置满（前端算好传回，Rust 原样写）；
 //! - 写回铁律：先备份，后整体替换三段数据（Areas / Production / unlockedProductionRecipe）。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -368,6 +368,19 @@ pub fn save_hideout(app: &AppHandle, id: &str, data: &HideoutSaveData) -> Result
     let backup_path = backup_before_write(app, &path)?;
 
     let area_infos = load_area_infos(app);
+    let known_recipe_ids: HashSet<String> = load_recipes(app)
+        .iter()
+        .filter_map(|r| r.get("_id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let original_production = raw
+        .pointer("/characters/pmc/Hideout/Production")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let original_unlocked: Vec<Value> = raw
+        .pointer("/characters/pmc/UnlockedInfo/unlockedProductionRecipe")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     // 上限表：stages 数 − 1
     let mut maxes: HashMap<i64, i64> = HashMap::new();
     for a in &area_infos {
@@ -410,29 +423,12 @@ pub fn save_hideout(app: &AppHandle, id: &str, data: &HideoutSaveData) -> Result
     if let Some(h) = raw.pointer_mut("/characters/pmc/Hideout") {
         h["Areas"] = Value::Array(areas_out);
 
-        // Production：全量替换（键 = recipeId；完成折算已由前端算好）
-        let mut prod = serde_json::Map::new();
-        for c in &data.crafts {
-            prod.insert(
-                c.recipe_id.clone(),
-                json!({
-                    "recipeId": c.recipe_id,
-                    "progress": c.progress,
-                    "productionTime": c.production_time,
-                    "startTimestamp": c.start_timestamp
-                }),
-            );
-        }
-        h["Production"] = Value::Object(prod);
+        // 已知配方由界面全量提交；未知条目与额外字段原样保留，避免裸 JSON 写回丢数据。
+        h["Production"] = merge_production(Some(&original_production), &data.crafts, &known_recipe_ids);
     }
 
-    // 解锁清单：UnlockedInfo 缺失则建；去重保序
-    let mut unlocked: Vec<Value> = Vec::new();
-    for u in &data.unlocked {
-        if !u.is_empty() && !unlocked.iter().any(|x| x.as_str() == Some(u)) {
-            unlocked.push(json!(u));
-        }
-    }
+    // 解锁清单：UnlockedInfo 缺失则建；去重保序，数据库已不认识的旧解锁项不删。
+    let unlocked = merge_unlocked(&original_unlocked, &data.unlocked, &known_recipe_ids);
     if let Some(pmc) = raw.pointer_mut("/characters/pmc") {
         if pmc.get("UnlockedInfo").is_none() {
             pmc["UnlockedInfo"] = json!({});
@@ -450,6 +446,75 @@ pub fn save_hideout(app: &AppHandle, id: &str, data: &HideoutSaveData) -> Result
 }
 
 // ———————— 写入侧纯函数（可单测） ————————
+
+/// 合并进行中生产：界面只能看到数据库配方列表中的行，因此只让这些行按提交值更新。
+/// 数据库已移除的旧生产行、以及已知行上的额外字段都原样保留。
+pub(crate) fn merge_production(
+    original: Option<&Value>,
+    crafts: &[HideoutCraftSet],
+    known: &HashSet<String>,
+) -> Value {
+    let original_map = original.and_then(Value::as_object);
+    let mut out = serde_json::Map::new();
+    for c in crafts {
+        // 界面只能编辑数据库可识别的配方。即使收到残留/伪造的未知 recipeId，
+        // 也不能把它当新行写入或覆盖原档里的模组生产；未知行由下方原样保留。
+        if !known.contains(&c.recipe_id) {
+            continue;
+        }
+        let mut row = original_map
+            .and_then(|m| {
+                m.values()
+                    .find(|v| v.get("recipeId").and_then(Value::as_str) == Some(c.recipe_id.as_str()))
+                    .and_then(Value::as_object)
+                    .cloned()
+            })
+            .unwrap_or_default();
+        row.insert("recipeId".into(), json!(c.recipe_id));
+        row.insert("progress".into(), json!(c.progress));
+        row.insert("productionTime".into(), json!(c.production_time));
+        row.insert("startTimestamp".into(), json!(c.start_timestamp));
+        out.insert(c.recipe_id.clone(), Value::Object(row));
+    }
+    if let Some(m) = original_map {
+        for (key, value) in m {
+            // 有可识别 recipeId 且在当前数据库清单中的行，界面负责更新或删除；
+            // 其余（旧版本/模组残留）一律保留，不让一次无关保存把它们抹掉。
+            let recognized = value
+                .get("recipeId")
+                .and_then(Value::as_str)
+                .is_some_and(|rid| known.contains(rid));
+            if !recognized && !out.contains_key(key) {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// 合并解锁配方：提交的已知项按界面清单写入，原档中数据库不认识的 ID 保留并去重。
+pub(crate) fn merge_unlocked(
+    original: &[Value],
+    incoming: &[String],
+    known: &HashSet<String>,
+) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for id in incoming {
+        if !id.is_empty() && !out.iter().any(|v| v.as_str() == Some(id.as_str())) {
+            out.push(json!(id));
+        }
+    }
+    for value in original {
+        let keep = match value.as_str() {
+            Some(id) => !known.contains(id),
+            None => true,
+        };
+        if keep && !out.contains(value) {
+            out.push(value.clone());
+        }
+    }
+    out
+}
 
 /// 把「区域等级表」合并进原 Areas 数组：只改 `level`，其余字段逐字保留。
 ///
@@ -744,5 +809,116 @@ mod tests {
         assert!(!is_auxiliary_area(&weapon_rack));
         assert!(!is_auxiliary_area(&fragile_wall));
         assert!(!is_auxiliary_area(&stale_unknown));
+    }
+
+    #[test]
+    fn production_merge_updates_known_rows_and_preserves_hidden_fields_and_unknowns() {
+        let original = json!({
+            "known1": {
+                "recipeId": "known1", "progress": 1.0, "productionTime": 24.0,
+                "startTimestamp": 10, "extraFlag": true, "nested": {"keep": 7}
+            },
+            "known2": {
+                "recipeId": "known2", "progress": 4.0, "productionTime": 12.0,
+                "startTimestamp": 20
+            },
+            "legacy": {
+                "recipeId": "removed-from-db", "progress": 2.0, "productionTime": 8.0,
+                "startTimestamp": 30, "modNote": "保留"
+            }
+        });
+        let known: HashSet<String> = ["known1", "known2"].into_iter().map(String::from).collect();
+        let incoming = vec![HideoutCraftSet {
+            recipe_id: "known1".into(),
+            progress: 2.5,
+            production_time: 24.0,
+            start_timestamp: 15,
+        }];
+
+        let out = merge_production(Some(&original), &incoming, &known);
+        let rows = out.as_object().unwrap();
+        assert_eq!(rows.len(), 2);
+        let updated = rows.get("known1").unwrap();
+        assert_eq!(updated["progress"], 2.5);
+        assert_eq!(updated["productionTime"], 24.0);
+        assert_eq!(updated["startTimestamp"], 15);
+        assert_eq!(updated["extraFlag"], true, "已知配方上的扩展字段不能丢");
+        assert_eq!(updated["nested"]["keep"], 7);
+        assert!(rows.get("known2").is_none(), "界面提交的已知清单决定已知行的去留");
+        assert_eq!(rows.get("legacy").unwrap(), &original["legacy"], "未知旧生产原样保留");
+    }
+
+    #[test]
+    fn production_merge_rejects_unknown_incoming_rows_without_mutating_or_creating() {
+        let original = json!({
+            "known1": {
+                "recipeId": "known1", "progress": 1.0, "productionTime": 24.0,
+                "startTimestamp": 10, "extraFlag": true
+            },
+            "mod-recipe-unknown": {
+                "recipeId": "mod-recipe-unknown", "progress": 1.5, "productionTime": 4.0,
+                "startTimestamp": 1111, "modOnly": "KEEP"
+            }
+        });
+        let known: HashSet<String> = ["known1"].into_iter().map(String::from).collect();
+        let incoming = vec![
+            HideoutCraftSet {
+                recipe_id: "known1".into(),
+                progress: 24.0,
+                production_time: 24.0,
+                start_timestamp: 20,
+            },
+            HideoutCraftSet {
+                recipe_id: "mod-recipe-unknown".into(),
+                progress: 999.0,
+                production_time: 999.0,
+                start_timestamp: 999,
+            },
+            HideoutCraftSet {
+                recipe_id: "forged-new-mod-row".into(),
+                progress: 3.0,
+                production_time: 4.0,
+                start_timestamp: 888,
+            },
+        ];
+
+        let out = merge_production(Some(&original), &incoming, &known);
+        let rows = out.as_object().unwrap();
+        assert_eq!(rows.len(), 2, "未知提交不能创建新行");
+        assert_eq!(rows["known1"]["progress"], 24.0, "合法配方仍正常更新");
+        assert_eq!(rows["known1"]["extraFlag"], true);
+        assert_eq!(rows["mod-recipe-unknown"], original["mod-recipe-unknown"], "未知生产字节语义原样保留");
+        assert!(!rows.contains_key("forged-new-mod-row"));
+    }
+
+    #[test]
+    fn unlocked_merge_keeps_legacy_ids_and_deduplicates_without_resurrecting_removed_known() {
+        let original = vec![
+            json!("known1"),
+            json!("known2"),
+            json!("legacy"),
+            json!("legacy"),
+            json!("mod-new"),
+        ];
+        let known: HashSet<String> = ["known1", "known2"].into_iter().map(String::from).collect();
+        let incoming = vec!["known2".to_string(), "known2".to_string()];
+
+        let out = merge_unlocked(&original, &incoming, &known);
+        assert_eq!(out, vec![json!("known2"), json!("legacy"), json!("mod-new")]);
+    }
+
+    #[test]
+    fn empty_original_keeps_normal_ui_payload() {
+        let known: HashSet<String> = ["a"].into_iter().map(String::from).collect();
+        let crafts = vec![HideoutCraftSet {
+            recipe_id: "a".into(),
+            progress: 0.0,
+            production_time: 8.0,
+            start_timestamp: 123,
+        }];
+        let production = merge_production(None, &crafts, &known);
+        assert_eq!(production["a"]["recipeId"], "a");
+        assert_eq!(production["a"]["startTimestamp"], 123);
+        assert_eq!(merge_unlocked(&[], &["a".into()], &known), vec![json!("a")]);
     }
 }

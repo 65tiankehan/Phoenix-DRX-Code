@@ -3,49 +3,76 @@
   // 数据由 Rust `indexer::index_report` 给出，落盘在 %APPDATA%\com.phoenix.drx\index\。
   // 视觉走 02b 主页同一套语言：页头 + 便当网格 + surface-2 卡片（不是自创的整行列表）。
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import { t } from '$lib/i18n/i18n.svelte'
   import { phxIndex, type PhxIndexReport } from '$lib/ipc'
 
   let rep = $state<PhxIndexReport | null>(null)
   let err = $state('')
   let loading = $state(true)
+  let busy = $state(false)
+  let epoch = 0
   // 每行未知项的输入框草稿：tpl -> 用户填的目标模板 id
   let draft = $state<Record<string, string>>({})
 
   async function load(): Promise<void> {
+    const token = ++epoch
     loading = true
     err = ''
     try {
-      rep = await phxIndex.report()
+      const next = await phxIndex.report()
+      if (token !== epoch) return
+      rep = next
     } catch (e) {
+      if (token !== epoch) return
+      // 切档或重读失败后不能继续展示上一份报告。
+      rep = null
       err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
-      loading = false
+      if (token === epoch) loading = false
     }
   }
 
   async function mapOne(tpl: string): Promise<void> {
     const target = (draft[tpl] ?? '').trim()
-    if (!target) return
+    if (!target || busy) return
+    const token = epoch
+    busy = true
     try {
       await phxIndex.map(tpl, target)
       draft[tpl] = ''
-      await load()
+      if (token === epoch) await load()
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (token === epoch) err = e instanceof Error ? e.message : JSON.stringify(e)
+    } finally {
+      busy = false
     }
   }
 
   async function unmap(tpl: string): Promise<void> {
+    if (busy) return
+    const token = epoch
+    busy = true
     try {
       await phxIndex.unmap(tpl)
-      await load()
+      if (token === epoch) await load()
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (token === epoch) err = e instanceof Error ? e.message : JSON.stringify(e)
+    } finally {
+      busy = false
     }
   }
 
-  onMount(load)
+  async function refresh(): Promise<void> {
+    draft = {}
+    await load()
+  }
+
+  onMount(() => {
+    void refresh()
+    const off = listen('tray:profile-switched', () => void refresh())
+    return () => { void off.then((unlisten) => unlisten()) }
+  })
 </script>
 
 <div class="page">
@@ -117,9 +144,10 @@
                     class="inp"
                     placeholder={t('index.mapPlaceholder')}
                     bind:value={draft[u.tpl]}
-                    onkeydown={(e) => { if (e.key === 'Enter') void mapOne(u.tpl) }}
+                    disabled={busy}
+                    onkeydown={(e) => { if (e.key === 'Enter' && !busy) void mapOne(u.tpl) }}
                   />
-                  <button class="mini" onclick={() => void mapOne(u.tpl)}>{t('index.mapSave')}</button>
+                  <button class="mini" disabled={busy} onclick={() => void mapOne(u.tpl)}>{t('index.mapSave')}</button>
                 </li>
               {/each}
             </ul>
@@ -143,7 +171,7 @@
                   <span class="cnt">×{m.count}</span>
                   <span class="arrow">→</span>
                   <code class="tpl">{m.target}</code>
-                  <button class="mini" onclick={() => void unmap(m.tpl)}>{t('index.unmap')}</button>
+                  <button class="mini" disabled={busy} onclick={() => void unmap(m.tpl)}>{t('index.unmap')}</button>
                 </li>
               {/each}
             </ul>

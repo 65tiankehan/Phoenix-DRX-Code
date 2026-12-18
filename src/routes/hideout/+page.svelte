@@ -6,9 +6,12 @@
   // stages 数卡控；父子同值联动是前端 UI 语义（每跳按目标自己 maxLevel 卡控），
   // 写入侧不做联动（联动会把上限不一致的家族互相拉扯、顶超各区域上限）。
   import { onMount } from 'svelte'
+  import { beforeNavigate, goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { listen } from '@tauri-apps/api/event'
   import { t } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
+  import { createSerialSaver, createSingleFlightLatest } from '$lib/serialSave'
   import {
     phxProfile,
     phxHideout,
@@ -54,6 +57,10 @@
   /** 自动保存防抖（非渲染态） */
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let dirty = false
+  let refreshing = $state(false)
+  let pendingLeave: string | null = null
+  let leaving = false
+  let saveBlocked = $state(false)
 
   const metaText = $derived(loaded ? t('hideout.meta.loaded') : t('hideout.meta.none'))
 
@@ -93,6 +100,12 @@
         : 0
 
   /**
+   * 仅数据库 production.json 可识别的进行中生产允许编辑。
+   * 模组/旧版残留行（加载时无法解析出产物模板）只读展示，后端同样拒绝覆盖或删除它们。
+   */
+  const isManagedCraft = (c: PhxHideoutCraftRow): boolean => c.productTpl !== ''
+
+  /**
    * 区域等级写入（前端主联动）：复刻参考 HideoutArea.Level setter 语义——
    * 每一跳都按目标自己的 maxLevel 卡控后再赋值，同值递归同步给父与子
    * （Rust 写入侧仅按 stages 数卡控，不做联动）
@@ -111,6 +124,9 @@
   }
 
   function setArea(row: PhxHideoutAreaRow, v: number): void {
+    // maxLevel=0 既可能是原版占位区域，也可能是数据库没有上限信息的模组区域。
+    // 后者原档里可能已有正等级，不能在编辑时被 min(maxLevel) 压成 0。
+    if (!loaded || refreshing || row.maxLevel <= 0) return
     const clamped = Math.max(0, Math.min(row.maxLevel, Math.round(v)))
     if (row.level === clamped) return
     playSound('ui')
@@ -129,14 +145,22 @@
 
   /** 全部拉满：每行独立置为各自上限（不走父子联动——联动会让上限不一致的家族互相拉扯） */
   function maxAllAreas(): void {
-    if (!loaded || !areas.length) return
+    if (!loaded || refreshing || !areas.length) return
+    let changed = false
+    for (const a of areas) {
+      if (a.maxLevel > 0 && a.level !== a.maxLevel) {
+        a.level = a.maxLevel
+        changed = true
+      }
+    }
+    if (!changed) return
     playSound('success')
-    for (const a of areas) a.level = a.maxLevel
     scheduleSave()
   }
 
   /** 已获得勾选 ↔ 存档解锁清单（参考 Added 布尔） */
   function toggleRecipe(row: PhxHideoutRecipeRow): void {
+    if (!loaded || refreshing) return
     playSound('toggle')
     row.added = !row.added
     scheduleSave()
@@ -144,15 +168,17 @@
 
   /** 添加全部配方（参考 AddAllCrafts） */
   function addAllRecipes(): void {
-    if (!loaded || !recipes.length) return
+    if (!loaded || refreshing || !recipes.length) return
+    const pending = recipes.filter((r) => !r.added)
+    if (!pending.length) return
     playSound('success')
-    for (const r of recipes) r.added = true
+    for (const r of pending) r.added = true
     scheduleSave()
   }
 
   /** 设为已完成（参考 SetCraftFinished：剩余小时 × 3600 折回开始时间戳后置满） */
   function finishCraft(c: PhxHideoutCraftRow): void {
-    if (c.finished) return
+    if (!loaded || refreshing || c.finished || !isManagedCraft(c)) return
     playSound('success')
     c.startTimestamp -= Math.round((c.productionTime - c.progress) * 3600)
     c.progress = c.productionTime
@@ -162,19 +188,20 @@
 
   /** 全部完成：仅当存在未完成生产时可用 */
   function finishAllCrafts(): void {
-    if (!crafts.some((c) => !c.finished)) return
+    const pending = crafts.filter((c) => isManagedCraft(c) && !c.finished)
+    if (!loaded || refreshing || !pending.length) return
     playSound('success')
-    for (const c of crafts) {
-      if (!c.finished) {
-        c.startTimestamp -= Math.round((c.productionTime - c.progress) * 3600)
-        c.progress = c.productionTime
-        c.finished = true
-      }
+    for (const c of pending) {
+      c.startTimestamp -= Math.round((c.productionTime - c.progress) * 3600)
+      c.progress = c.productionTime
+      c.finished = true
     }
     scheduleSave()
   }
 
   function askRemoveCraft(id: string): void {
+    const craft = crafts.find((c) => c.id === id)
+    if (!loaded || refreshing || !craft || !isManagedCraft(craft)) return
     playSound('alert')
     dlgKind = 'one'
     dlgId = id
@@ -182,7 +209,7 @@
   }
 
   function askRemoveAllCrafts(): void {
-    if (!crafts.length) return
+    if (!loaded || refreshing || !crafts.some(isManagedCraft)) return
     playSound('alert')
     dlgKind = 'all'
     dlgId = ''
@@ -190,9 +217,11 @@
   }
 
   function confirmRemove(): void {
+    if (!loaded || refreshing) return
     if (dlgKind === 'all') {
-      crafts = []
+      crafts = crafts.filter((c) => !isManagedCraft(c))
     } else {
+      if (!crafts.some((c) => c.id === dlgId && isManagedCraft(c))) return
       crafts = crafts.filter((c) => c.id !== dlgId)
     }
     scheduleSave()
@@ -200,71 +229,124 @@
 
   /** 800ms 防抖全量自动保存；切档（refresh）时丢弃未落盘的防抖 */
   function scheduleSave(): void {
+    if (refreshing || saveBlocked) return
     dirty = true
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => void doSave(), 800)
   }
 
-  async function doSave(): Promise<void> {
-    saveTimer = undefined
-    if (!dirty || !currentId) return
+  /** 单次写盘：取当前界面快照；真正的串行与补写由 runSerialSave 负责。 */
+  async function saveOnce(): Promise<boolean> {
     const id = currentId
-    dirty = false
-    saving = true
-    try {
-      await phxHideout.save(id, {
-        areas: areas.map((a) => ({ type: a.type, level: a.level })),
-        unlocked: recipes.filter((r) => r.added).map((r) => r.id),
-        crafts: crafts.map((c) => ({
+    if (!id || !dirty) return true
+    const payload = {
+      areas: areas.map((a) => ({ type: a.type, level: a.level })),
+      unlocked: recipes.filter((r) => r.added).map((r) => r.id),
+      crafts: crafts
+        .filter(isManagedCraft)
+        .map((c) => ({
           recipeId: c.id,
           progress: c.progress,
           productionTime: c.productionTime,
           startTimestamp: c.startTimestamp
         }))
-      })
+    }
+    dirty = false
+    saving = true
+    try {
+      await phxHideout.save(id, payload)
       toast.success(t('hideout.toast.saved'))
       playSound('success')
+      return true
     } catch {
       dirty = true
       toast.error(t('hideout.toast.failed'))
+      return false
     } finally {
       saving = false
     }
   }
 
-  /** 全量刷新：当前档案 → 藏身处数据（仅 PMC） */
-  async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    currentId = id ?? ''
-    loaded = false
-    booting = true
+  const runSerialSave = createSerialSaver(saveOnce)
+
+  async function doSave(): Promise<void> {
+    saveTimer = undefined
+    if (!dirty || !currentId) return
+    await runSerialSave()
+  }
+
+  /** 刷新/离页屏障：等在途写入与最新补写收尾；明确失败时最多主动重试一轮。 */
+  async function flushPendingSave(): Promise<boolean> {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = undefined
+    if (!currentId || (!dirty && !saving)) return true
+    if (dirty) await runSerialSave()
+    if (await runSerialSave.whenIdle()) {
+      if (!dirty) return true
+      // 等前一笔落盘期间又改了一笔：清掉新设的防抖计时器，并把它并入本轮补写。
+      if (saveTimer) clearTimeout(saveTimer)
+      saveTimer = undefined
+      await runSerialSave()
+      return !dirty && (await runSerialSave.whenIdle())
+    }
+    if (!dirty) return true
+    await runSerialSave()
+    return !dirty && (await runSerialSave.whenIdle())
+  }
+
+  /** 单飞刷新：旧档写入先收尾；过期响应不覆盖更新一轮的界面或保存基线。 */
+  const refreshLatest = createSingleFlightLatest(async (isStale) => {
+    if (!(await flushPendingSave()) || isStale()) return
+    let id = ''
+    let data: Awaited<ReturnType<typeof phxHideout.load>> = null
+    try {
+      id = (await phxProfile.current()) ?? ''
+      if (isStale()) return
+      if (id) data = await phxHideout.load(id)
+    } catch {
+      data = null
+    }
+    if (isStale()) return
+
+    // 当前档案与对应数据在同一次提交切换，不留下新档案编号配旧藏身处的窗口。
+    currentId = id
+    areas = data?.areas ?? []
+    recipes = data?.recipes ?? []
+    crafts = data?.crafts ?? []
+    loaded = Boolean(data)
     dirty = false
+    booting = false
     seg = 'areas'
     fAreaName = ''
     fName = ''
     fArea = ''
-    if (!currentId) {
-      areas = []
-      recipes = []
-      crafts = []
-      booting = false
-      return
+    dlgOpen = false
+  })
+
+  /** 全量刷新：当前档案 → 藏身处数据（仅 PMC） */
+  function refresh(): Promise<void> {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = undefined
+    dlgOpen = false
+    refreshing = true
+    return refreshLatest().finally(() => {
+      refreshing = false
+    })
+  }
+
+  async function leaveAfterFlush(): Promise<void> {
+    const target = pendingLeave
+    if (!target) return
+    saveBlocked = true
+    try {
+      if (!(await flushPendingSave())) return
+      leaving = true
+      await goto(resolve(target as '/'))
+    } finally {
+      saveBlocked = false
+      leaving = false
+      pendingLeave = null
     }
-    const data = await phxHideout.load(currentId)
-    if (!data) {
-      areas = []
-      recipes = []
-      crafts = []
-      booting = false
-      return
-    }
-    areas = data.areas
-    recipes = data.recipes
-    crafts = data.crafts
-    loaded = true
-    booting = false
   }
 
   onMount(() => {
@@ -274,10 +356,28 @@
     return () => {
       void off.then((unlisten) => unlisten())
       if (saveTimer) clearTimeout(saveTimer)
-      if (dirty && currentId) void doSave()
+      saveTimer = undefined
+      // 卸载时可能在途写盘失败；等待它，并在仍失败时按最新状态重试一轮。
+      void flushPendingSave()
     }
   })
+
+  beforeNavigate(({ to, cancel, willUnload }) => {
+    if (willUnload || !to || leaving || (!dirty && !saving)) return
+    cancel()
+    if (pendingLeave) return
+    pendingLeave = `${to.url.pathname}${to.url.search}${to.url.hash}`
+    void leaveAfterFlush()
+  })
+
+  function onBeforeUnload(e: BeforeUnloadEvent): void {
+    if (!dirty && !saving) return
+    e.preventDefault()
+    e.returnValue = ''
+  }
 </script>
+
+<svelte:window onbeforeunload={onBeforeUnload} />
 
 <div class="page">
   <header class="main-head">
@@ -287,18 +387,33 @@
     </div>
     <div class="head-actions">
       {#if seg === 'areas'}
-        <button class="btn primary" type="button" onclick={maxAllAreas} disabled={!loaded || !areas.length || saving}>
+        <button
+          class="btn primary"
+          type="button"
+          onclick={maxAllAreas}
+          disabled={!loaded || !areas.some((a) => a.maxLevel > 0 && a.level !== a.maxLevel) || saving || refreshing}
+        >
           {t('hideout.act.maxAreas')}
         </button>
       {:else if seg === 'recipes'}
-        <button class="btn primary" type="button" onclick={addAllRecipes} disabled={!loaded || !recipes.length || saving}>
+        <button
+          class="btn primary"
+          type="button"
+          onclick={addAllRecipes}
+          disabled={!loaded || !recipes.some((r) => !r.added) || saving || refreshing}
+        >
           {t('hideout.act.addAll')}
         </button>
       {:else}
-        <button class="btn primary" type="button" onclick={finishAllCrafts} disabled={!crafts.some((c) => !c.finished) || saving}>
+        <button
+          class="btn primary"
+          type="button"
+          onclick={finishAllCrafts}
+          disabled={!crafts.some((c) => isManagedCraft(c) && !c.finished) || saving || refreshing}
+        >
           {t('hideout.act.finishAll')}
         </button>
-        <button class="btn ghost" type="button" onclick={askRemoveAllCrafts} disabled={!crafts.length || saving}>
+        <button class="btn ghost" type="button" onclick={askRemoveAllCrafts} disabled={!crafts.some(isManagedCraft) || saving || refreshing}>
           {t('hideout.act.removeAll')}
         </button>
       {/if}
@@ -389,9 +504,19 @@
                   <div class="zbar"><i style={`width:${pctOf(a)}%`}></i></div>
                   <div class="zctl">
                     <div class="stepper">
-                      <button type="button" aria-label={t('hideout.aria.dec', { name: a.name })} onclick={() => stepArea(a, -1)}>−</button>
+                      <button
+                        type="button"
+                        aria-label={t('hideout.aria.dec', { name: a.name })}
+                        onclick={() => stepArea(a, -1)}
+                        disabled={refreshing || a.maxLevel <= 0 || a.level <= 0}
+                      >−</button>
                       <span class="val">{a.level}</span>
-                      <button type="button" aria-label={t('hideout.aria.inc', { name: a.name })} onclick={() => stepArea(a, 1)}>+</button>
+                      <button
+                        type="button"
+                        aria-label={t('hideout.aria.inc', { name: a.name })}
+                        onclick={() => stepArea(a, 1)}
+                        disabled={refreshing || a.maxLevel <= 0 || a.level >= a.maxLevel}
+                      >+</button>
                     </div>
                     <input
                       class="range"
@@ -401,6 +526,7 @@
                       step="1"
                       value={a.level}
                       aria-label={t('hideout.aria.level', { name: a.name })}
+                      disabled={refreshing || a.maxLevel <= 0}
                       oninput={(e) => setArea(a, Number((e.currentTarget as HTMLInputElement).value))}
                     />
                   </div>
@@ -434,6 +560,7 @@
                     role="checkbox"
                     aria-checked={r.added}
                     aria-label={t('hideout.aria.added', { name: r.name })}
+                    disabled={refreshing}
                     onclick={() => toggleRecipe(r)}
                   ></button>
                 </div>
@@ -466,16 +593,18 @@
                   {c.finished ? t('hideout.st.finished') : t('hideout.st.running')}
                 </span>
                 <span class="wpct">{pctOfCraft(c)}%</span>
-                {#if !c.finished}
-                  <button class="minibtn" type="button" onclick={() => finishCraft(c)}>
-                    {t('hideout.act.finish')}
-                  </button>
+                {#if isManagedCraft(c)}
+                  {#if !c.finished}
+                    <button class="minibtn" type="button" onclick={() => finishCraft(c)} disabled={refreshing}>
+                      {t('hideout.act.finish')}
+                    </button>
+                  {/if}
+                  <PhxTooltip label={t('hideout.aria.del')}>
+                    <button class="del" type="button" aria-label={t('hideout.aria.del')} onclick={() => askRemoveCraft(c.id)} disabled={refreshing}>
+                      <PhxIcon markup={ICON.trash} />
+                    </button>
+                  </PhxTooltip>
                 {/if}
-                <PhxTooltip label={t('hideout.aria.del')}>
-                  <button class="del" type="button" aria-label={t('hideout.aria.del')} onclick={() => askRemoveCraft(c.id)}>
-                    <PhxIcon markup={ICON.trash} />
-                  </button>
-                </PhxTooltip>
               </div>
             {/each}
             {#if !visCrafts.length}<div class="empty">{t('hideout.empty.crafts')}</div>{/if}

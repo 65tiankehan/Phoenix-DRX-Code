@@ -6,6 +6,27 @@ type SkillGroupName = 'Common' | 'Mastering'
 const SIDES: readonly SkillSideName[] = ['pmc', 'scav']
 const GROUPS: readonly SkillGroupName[] = ['Common', 'Mastering']
 
+/** 界面点数按整数展示；原始小数在读回时保留，未编辑的行不会重写。 */
+export function skillPoints(progress: number): number {
+  return Number.isFinite(progress) ? Math.round(progress) : 0
+}
+
+/** 编辑后的点数：非负整数，且不超过该行真实上限（坏 cap 按 0 处理）。 */
+export function normalizeSkillProgress(value: number, cap: number): number {
+  const limit = Number.isFinite(cap) ? Math.max(0, Math.floor(cap)) : 0
+  if (!Number.isFinite(value)) return 0
+  return Math.min(limit, Math.max(0, Math.round(value)))
+}
+
+/**
+ * 行内步进是在当前进度上加减，再从任意非整百/小数进度落到整数点。
+ * 不能先把当前值量化到百位：150 加 100 曾被 Math.round(250/100)*100 推到 300。
+ */
+export function stepSkillProgress(progress: number, delta: number, cap: number): number {
+  const current = Number.isFinite(progress) ? progress : 0
+  return normalizeSkillProgress(current + (Number.isFinite(delta) ? delta : 0), cap)
+}
+
 function keyOf(side: string, group: string, id: string): string {
   return JSON.stringify([side, group, id])
 }

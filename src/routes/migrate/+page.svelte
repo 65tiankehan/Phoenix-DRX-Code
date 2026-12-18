@@ -3,6 +3,7 @@
   // 流程：选旧/新库目录 → 预览（只算不写）→ 确认 → 应用（先备份再写）→ 撤回 / 导出报告。
   // 视觉沿用 02b 首页语汇：页头 + 便当卡 + surface-2，全部走 --phx-* token。
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import { t } from '$lib/i18n/i18n.svelte'
   import type { MessageKey } from '$lib/i18n/i18n.svelte'
   import PhxDialog from '$lib/components/PhxDialog.svelte'
@@ -25,6 +26,10 @@
   let ready = $state(false)
   let applyOpen = $state(false)
   let undoOpen = $state(false)
+  /** 预览实际对应的存档与代次；切档即作废，不能把旧预览应用到新档 */
+  let previewProfileId = ''
+  let previewGeneration = -1
+  let profileGeneration = 0
 
   let cur = $derived(profiles.find((p) => p.id === env.currentProfile) ?? null)
 
@@ -63,7 +68,16 @@
   }
 
   function canApply(): boolean {
-    return !busy && plan !== null && plan.shaAfter === null && !plan.writesNothing
+    return !busy && ready && plan !== null && plan.shaAfter === null && !plan.writesNothing
+      && previewProfileId !== '' && previewProfileId === env.currentProfile
+      && previewGeneration === profileGeneration
+  }
+
+  function resetPreview(): void {
+    plan = null
+    previewProfileId = ''
+    previewGeneration = -1
+    applyOpen = false
   }
 
   /** 任何目录改动都会让旧预览失效：旧摘要不能再拿来当「当前会改什么」看 */
@@ -87,89 +101,162 @@
   }
 
   async function load(): Promise<void> {
+    const epoch = profileGeneration
+    ready = false
     try {
       const [e, list] = await Promise.all([phxMigrate.env(), phxProfile.list()])
+      if (epoch !== profileGeneration) return
       env = e
       profiles = list
       if (!toDb && e.currentDb) toDb = e.currentDb
     } catch (e) {
+      if (epoch !== profileGeneration) return
+      env = { currentDb: null, currentProfile: null }
       err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
-      ready = true
+      if (epoch === profileGeneration) ready = true
     }
   }
 
+  function onProfileSwitched(): void {
+    profileGeneration += 1
+    resetPreview()
+    undoOpen = false
+    err = ''
+    done = ''
+    void load()
+  }
+
   async function runPreview(): Promise<void> {
-    if (busy || !env.currentProfile) return
+    if (busy || !ready || !env.currentProfile) return
+    const epoch = profileGeneration
+    const profileId = env.currentProfile
     busy = true
     err = ''
     done = ''
+    resetPreview()
     try {
       const r = await phxMigrate.preview(fromDb.trim(), toDb.trim())
+      if (epoch !== profileGeneration) return
+      const currentId = await phxProfile.current()
+      if (epoch !== profileGeneration || currentId !== profileId || currentId !== env.currentProfile) {
+        resetPreview()
+        return
+      }
       // 预览结果也以它实际用的目录为准（输入框可能带首尾空白）
       fromDb = r.fromDb
       toDb = r.toDb
+      previewProfileId = profileId
+      previewGeneration = epoch
       plan = r
     } catch (e) {
-      plan = null
+      if (epoch !== profileGeneration) return
+      resetPreview()
       err = e instanceof Error ? e.message : JSON.stringify(e)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function openApply(): Promise<void> {
+    const p = plan
+    const epoch = previewGeneration
+    const profileId = previewProfileId
+    if (busy || !p || !canApply()) return
+    busy = true
+    err = ''
+    try {
+      const currentId = await phxProfile.current()
+      if (epoch !== profileGeneration || previewGeneration !== epoch || previewProfileId !== profileId
+        || !plan || currentId !== profileId || currentId !== env.currentProfile) {
+        resetPreview()
+        return
+      }
+      applyOpen = true
+    } catch (e) {
+      if (epoch === profileGeneration) err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
       busy = false
     }
   }
 
   async function doApply(): Promise<void> {
+    const p = plan
+    const epoch = previewGeneration
+    const profileId = previewProfileId
+    applyOpen = false
+    if (busy || !p || !profileId || epoch !== profileGeneration || previewProfileId !== profileId
+      || profileId !== env.currentProfile || p.shaAfter !== null || p.writesNothing || !ready) return
     busy = true
     err = ''
     done = ''
     try {
-      const r = await phxMigrate.apply(fromDb.trim(), toDb.trim())
+      const currentId = await phxProfile.current()
+      if (epoch !== profileGeneration || previewGeneration !== epoch || previewProfileId !== profileId
+        || !plan || currentId !== profileId || currentId !== env.currentProfile) {
+        resetPreview()
+        return
+      }
+      // 三个参数都锁定这份预览：即使校验后托盘瞬时切档，Rust 也只可能写预览对应的旧档，不会落到新档
+      const r = await phxMigrate.apply(p.fromDb, p.toDb, p.profile)
+      if (epoch !== profileGeneration || previewGeneration !== epoch || previewProfileId !== profileId) return
       plan = r
       if (r.shaAfter !== null) done = r.verified ? t('migrate.stateApplied') : t('migrate.stateUnverified')
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (epoch === profileGeneration) err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
       busy = false
     }
   }
 
   async function doUndo(): Promise<void> {
+    const epoch = profileGeneration
     busy = true
     err = ''
     done = ''
     try {
       const r = await phxMigrate.undo()
+      if (epoch !== profileGeneration) return
       if (r.restored) {
         done = t('migrate.undoDone') + r.sha.slice(0, 16) + '…'
         // 撤回后档案回到迁移前，手里的预览/应用结果都过期了
-        plan = null
+        resetPreview()
       } else {
         err = t('migrate.undoBad') + ' sha256 ' + r.sha.slice(0, 16) + '…'
       }
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (epoch === profileGeneration) err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
       busy = false
     }
   }
 
   async function exportNow(): Promise<void> {
-    if (busy || !plan) return
+    const p = plan
+    const epoch = profileGeneration
+    if (busy || !p || !ready || !previewProfileId || previewGeneration !== epoch) return
     busy = true
     err = ''
     done = ''
     try {
-      const kind = plan.shaAfter !== null ? 'apply' : 'preview'
-      const r = await phxMigrate.exportReport(kind, plan)
+      const kind = p.shaAfter !== null ? 'apply' : 'preview'
+      const r = await phxMigrate.exportReport(kind, p)
+      if (epoch !== profileGeneration) return
       done = t('migrate.exported') + ' ' + r.path
     } catch (e) {
-      err = e instanceof Error ? e.message : JSON.stringify(e)
+      if (epoch === profileGeneration) err = e instanceof Error ? e.message : JSON.stringify(e)
     } finally {
       busy = false
     }
   }
 
-  onMount(load)
+  onMount(() => {
+    void load()
+    const off = listen('tray:profile-switched', onProfileSwitched)
+    return () => {
+      void off.then((unlisten) => unlisten())
+    }
+  })
 </script>
 
 <div class="page">
@@ -213,10 +300,10 @@
         <p class="hint2">{t('migrate.toDbHint')}</p>
       </div>
       <div class="picker">
-        <button class="mini primary" disabled={busy || !env.currentProfile || !fromDb.trim() || !toDb.trim()} onclick={() => void runPreview()}>
+        <button class="mini primary" disabled={busy || !ready || !env.currentProfile || !fromDb.trim() || !toDb.trim()} onclick={() => void runPreview()}>
           {t('migrate.preview')}
         </button>
-        <button class="mini primary" disabled={!canApply()} onclick={() => (applyOpen = true)}>{t('migrate.apply')}</button>
+        <button class="mini primary" disabled={!canApply()} onclick={() => void openApply()}>{t('migrate.apply')}</button>
         <button class="mini ghost" disabled={busy} onclick={() => (undoOpen = true)}>{t('migrate.undo')}</button>
         <button class="mini" disabled={busy || !plan} onclick={() => void exportNow()}>{t('migrate.export')}</button>
       </div>

@@ -2,8 +2,9 @@
 //! 结构对照参考编辑器（CharacterInfo.cs 健康区 + CharacterMetric setter）：
 //! - 档案侧：characters.{pmc|scav}.Health——七部位在 BodyParts.{部位}.Health.{Current,
 //!   Maximum}，水分 / 能量直挂 Health.{Hydration|Energy}.{Current, Maximum}；
-//! - 联动口径（参考 CharacterMetric.Current setter）：当前值 > 上限时上限自动抬高
-//!   到当前值；上限可单独下调、不反向联动当前值；两侧数值最低 0；
+//! - 联动口径（参考 CharacterMetric.Current setter）：用户通过“当前值”控件抬高到
+//!   上限以上时，由界面同步抬高上限；上限可单独下调到当前值以下，不反向改动当前值。
+//!   写盘层只把两侧数值分别限制为不低于 0，不用一次全量载荷重新推断操作顺序；
 //! - 写回铁律：先备份，后定点替换；只触碰 Health 子树，不动档案其他字段。
 
 use std::fs;
@@ -123,8 +124,9 @@ pub fn load_health(app: &AppHandle, id: &str) -> Option<HealthData> {
 
 // ———————— 写回 ————————
 
-/// 单侧定点替换：七部位 + 水分 / 能量的 Current / Maximum；
-/// 联动规则在写入侧兜底——当前 > 上限时上限抬高到当前值（CharacterMetric.Current setter）
+/// 单侧定点替换：七部位 + 水分 / 能量的 Current / Maximum。
+/// 当前值与上限各自保真写回；不能因为上限被单独调到当前值以下就把上限改回去。
+/// 当前值输入时“超过上限则抬高上限”的联动由界面 setter 完成，本函数不改另一项。
 fn write_side(side: Option<&mut Value>, data: &HealthSide) {
     let Some(side) = side else { return };
     let Some(health) = side.get_mut("Health") else { return };
@@ -140,16 +142,14 @@ fn write_side(side: Option<&mut Value>, data: &HealthSide) {
         if let Some(hp) = health
             .pointer_mut(&format!("/BodyParts/{key}/Health"))
         {
-            let maximum = vital.maximum.max(0).max(vital.current.max(0));
             hp["Current"] = json!(vital.current.max(0));
-            hp["Maximum"] = json!(maximum);
+            hp["Maximum"] = json!(vital.maximum.max(0));
         }
     }
     for (key, vital) in [("Hydration", data.hydration), ("Energy", data.energy)] {
         if let Some(stat) = health.get_mut(key) {
-            let maximum = vital.maximum.max(0).max(vital.current.max(0));
             stat["Current"] = json!(vital.current.max(0));
-            stat["Maximum"] = json!(maximum);
+            stat["Maximum"] = json!(vital.maximum.max(0));
         }
     }
 }
@@ -173,4 +173,44 @@ pub fn save_health(app: &AppHandle, id: &str, data: &HealthSaveData) -> Result<S
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_side_keeps_lowered_maximum_and_unrelated_health_fields() {
+        let mut side = json!({
+            "Health": {
+                "BodyParts": {
+                    "Head": { "Health": { "Current": 80.0, "Maximum": 100.0, "Extra": "keep" } },
+                    "RightArm": {
+                        "Effects": { "Fracture": { "Time": -1 } },
+                        "Health": { "Current": 60.0, "Maximum": 60.0 }
+                    }
+                },
+                "Hydration": { "Current": 100.0, "Maximum": 100.0 },
+                "Energy": { "Current": 95.0, "Maximum": 100.0 },
+                "Temperature": { "Current": 36.6 }
+            }
+        });
+        let mut data = read_side(Some(&side));
+        data.head.maximum = 45;
+        data.hydration.maximum = 60;
+        data.energy.current = -10;
+        data.energy.maximum = -5;
+
+        write_side(Some(&mut side), &data);
+
+        assert_eq!(side.pointer("/Health/BodyParts/Head/Health/Current").and_then(Value::as_i64), Some(80));
+        assert_eq!(side.pointer("/Health/BodyParts/Head/Health/Maximum").and_then(Value::as_i64), Some(45));
+        assert_eq!(side.pointer("/Health/BodyParts/Head/Health/Extra").and_then(Value::as_str), Some("keep"));
+        assert_eq!(side.pointer("/Health/BodyParts/RightArm/Effects/Fracture/Time").and_then(Value::as_i64), Some(-1));
+        assert_eq!(side.pointer("/Health/Hydration/Current").and_then(Value::as_i64), Some(100));
+        assert_eq!(side.pointer("/Health/Hydration/Maximum").and_then(Value::as_i64), Some(60));
+        assert_eq!(side.pointer("/Health/Energy/Current").and_then(Value::as_i64), Some(0));
+        assert_eq!(side.pointer("/Health/Energy/Maximum").and_then(Value::as_i64), Some(0));
+        assert_eq!(side.pointer("/Health/Temperature/Current").and_then(Value::as_f64), Some(36.6));
+    }
 }

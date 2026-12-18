@@ -2,6 +2,7 @@
   // 14-backup 备份页：两列表格（日期 / 执行）+ 自绘确认弹窗 + 空态。
   // 备份来源唯一（只在「保存修改」时自动生成），页头不设任何按钮（14 稿注 2）。
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import { t } from '$lib/i18n/i18n.svelte'
   import { toast } from '$lib/toast.svelte'
   import { phxBackup, phxProfile, type PhxBackupRow } from '$lib/ipc'
@@ -20,17 +21,46 @@
   let dlgOpen = $state(false)
   let dlgKind = $state<'restore' | 'delete'>('restore')
   let dlgTarget = $state<PhxBackupRow | null>(null)
+  /** 档案上下文与操作的代次；旧档的列表、提示或收尾不得落到新档页面。 */
+  let profileEpoch = 0
+  let opSeq = 0
 
   async function refresh(): Promise<void> {
-    const id = await phxProfile.current()
-    profileId = id ?? ''
-    rows = profileId ? await phxBackup.list(profileId) : []
+    const epoch = ++profileEpoch
+    opSeq += 1
+    busy = false
+    profileId = ''
+    rows = []
+    dlgOpen = false
+    dlgTarget = null
+    try {
+      const id = await phxProfile.current()
+      if (epoch !== profileEpoch) return
+      profileId = id ?? ''
+      const next = profileId ? await phxBackup.list(profileId) : []
+      if (epoch !== profileEpoch) return
+      rows = next
+    } catch {
+      if (epoch === profileEpoch) toast.error(t('backup.toast.failed'))
+    } finally {
+      if (epoch === profileEpoch) {
+        loaded = true
+        booting = false
+      }
+    }
   }
   onMount(() => {
-    void refresh().finally(() => {
-      loaded = true
-      booting = false
+    let disposed = false
+    const off = listen('tray:profile-switched', () => {
+      if (!disposed) void refresh()
     })
+    void refresh()
+    return () => {
+      disposed = true
+      profileEpoch += 1
+      opSeq += 1
+      void off.then((unlisten) => unlisten())
+    }
   })
 
   /** dd.MM.yyyy HH:mm:ss（14 稿注 3：参考 FormatedDate 口径） */
@@ -50,20 +80,26 @@
   async function confirmDlg(): Promise<void> {
     const target = dlgTarget
     if (busy || !target || !profileId) return
+    const kind = dlgKind
+    const id = profileId
+    const epoch = profileEpoch
+    const op = ++opSeq
     busy = true
+    dlgOpen = false
     try {
-      if (dlgKind === 'restore') {
-        await phxBackup.restore(profileId, target.id)
-        toast.success(t('backup.toast.restored'))
+      // 已确认的动作只作用于发起时的目标档案；即使随后切档也不改投新档。
+      if (kind === 'restore') {
+        await phxBackup.restore(id, target.id)
       } else {
-        await phxBackup.delete(profileId, target.id)
-        toast.success(t('backup.toast.deleted'))
+        await phxBackup.delete(id, target.id)
       }
+      if (epoch !== profileEpoch || op !== opSeq || id !== profileId) return
+      toast.success(t(kind === 'restore' ? 'backup.toast.restored' : 'backup.toast.deleted'))
       await refresh()
     } catch {
-      toast.error(t('backup.toast.failed'))
+      if (epoch === profileEpoch && op === opSeq) toast.error(t('backup.toast.failed'))
     } finally {
-      busy = false
+      if (op === opSeq) busy = false
     }
   }
 </script>

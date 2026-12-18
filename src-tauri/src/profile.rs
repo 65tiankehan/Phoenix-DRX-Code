@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +15,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::backup::backup_before_write;
 use crate::server::current_server;
+
+/// state.json 的读-改-写串行化，避免两个窗口同时切档时后写者覆盖前者的服务器映射。
+static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 /// 货币物品模板 id（SPT DefaultValues.cs 权威值）
 const MONEY_RUB: &str = "5449016a4bdc2d6f028b456f";
@@ -60,6 +64,8 @@ struct ProfileState {
 /// 存档 id 仅允许安全文件名字符，防路径穿越
 pub(crate) fn is_safe_id(id: &str) -> bool {
     !id.is_empty()
+        && id != "."
+        && id != ".."
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
@@ -84,10 +90,16 @@ fn state_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 fn load_state(app: &AppHandle) -> ProfileState {
-    let Ok(path) = state_path(app) else {
-        return ProfileState::default();
-    };
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_default()).unwrap_or_default()
+    read_state(app).unwrap_or_default()
+}
+
+fn read_state(app: &AppHandle) -> Result<ProfileState, String> {
+    let path = state_path(app)?;
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("当前存档记录损坏：{e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ProfileState::default()),
+        Err(e) => Err(format!("读取当前存档记录失败：{e}")),
+    }
 }
 
 fn save_state(app: &AppHandle, state: &ProfileState) -> Result<(), String> {
@@ -99,9 +111,15 @@ fn save_state(app: &AppHandle, state: &ProfileState) -> Result<(), String> {
     crate::atomic::write_atomic(path, json).map_err(|e| e.to_string())
 }
 
-/// 服务器维度隔离状态：以 config.json 的 currentServerId 为键
-fn server_key(app: &AppHandle) -> String {
-    current_server(app).map(|s| s.id).unwrap_or_default()
+fn state_guard() -> std::sync::MutexGuard<'static, ()> {
+    STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 服务器维度隔离状态：以 config.json 的 currentServerId 为键。无活动服务器时不得写入空键。
+fn server_key(app: &AppHandle) -> Option<String> {
+    current_server(app)
+        .map(|s| s.id)
+        .filter(|id| !id.trim().is_empty())
 }
 
 fn read_raw_profile(path: &Path) -> Option<Value> {
@@ -232,7 +250,10 @@ pub fn load_hero(app: &AppHandle, id: &str) -> Option<ProfileHero> {
 
 /// 当前服务器选中的存档 id；未选择时为 None
 pub fn get_current_profile_id(app: &AppHandle) -> Option<String> {
-    load_state(app).current.get(&server_key(app)).cloned()
+    let _guard = state_guard();
+    let key = server_key(app)?;
+    let id = load_state(app).current.get(&key).cloned()?;
+    is_safe_id(&id).then_some(id)
 }
 
 /// 按 id 去重、同 id 保留**最后一条**。
@@ -256,10 +277,20 @@ pub(crate) fn keep_last_by_id<T>(items: Vec<T>, key: impl Fn(&T) -> String) -> V
         .collect()
 }
 
-/// 设置当前服务器的选中存档（只记 id，不校验存在性）
+/// 设置当前服务器的选中存档。只接受当前服务器的真实、安全 id；损坏的状态文件不静默覆盖。
 pub fn set_current_profile(app: &AppHandle, id: &str) -> Result<(), String> {
-    let mut state = load_state(app);
-    state.current.insert(server_key(app), id.to_string());
+    if !is_safe_id(id) {
+        return Err(format!("Invalid profile id: {id}"));
+    }
+    let _guard = state_guard();
+    let key = server_key(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
+    let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
+    let profile = Path::new(&dir).join(format!("{id}.json"));
+    if !profile.is_file() {
+        return Err(format!("存档不存在：{id}"));
+    }
+    let mut state = read_state(app)?;
+    state.current.insert(key, id.to_string());
     save_state(app, &state)?;
     Ok(())
 }
@@ -277,4 +308,19 @@ pub fn save_profile(app: &AppHandle, id: &str) -> Result<SaveResult, String> {
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_safe_id;
+
+    #[test]
+    fn profile_ids_reject_dot_segments_and_path_characters() {
+        for ok in ["abc", "6af696c66f81eb33086665b1", "A.b_c-1"] {
+            assert!(is_safe_id(ok), "合法 id 被误拒：{ok}");
+        }
+        for bad in ["", ".", "..", "../x", "a/b", r"a\b", "a:b", "a b", "档"] {
+            assert!(!is_safe_id(bad), "危险 id 被放行：{bad:?}");
+        }
+    }
 }

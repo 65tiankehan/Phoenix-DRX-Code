@@ -22,6 +22,8 @@
   /** 速度（B/s，指数滑动平均）：不再直接显示，用于推算剩余时间 */
   let speed = $state(0)
   let lastSample = { t: 0, r: 0 }
+  let statusInitialized = false
+  let pendingStatus: PhxUpdateStatus | null = null
 
   function sampleSpeed(received: number): void {
     const now = performance.now()
@@ -47,13 +49,43 @@
   }
 
   onMount(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
     void getVersion().then((v) => {
-      currentVer = v
+      if (!cancelled) currentVer = v
     })
-    void phxUpdate.getStatus().then(applyStatus)
-    const un = listen<PhxUpdateStatus>(PHX_UPDATE_EVENT, (e) => applyStatus(e.payload))
+    const un = listen<PhxUpdateStatus>(PHX_UPDATE_EVENT, (e) => {
+      if (cancelled) return
+      if (!statusInitialized) {
+        // 快照返回前已有新事件：保留最新事件，别让较旧的快照随后盖掉它。
+        pendingStatus = e.payload
+        return
+      }
+      applyStatus(e.payload)
+    }).catch(() => null)
+    void (async () => {
+      const off = await un
+      if (cancelled) {
+        off?.()
+        return
+      }
+      unlisten = off
+      try {
+        const snapshot = await phxUpdate.getStatus()
+        if (cancelled) return
+        statusInitialized = true
+        applyStatus(pendingStatus ?? snapshot)
+      } catch {
+        if (!cancelled) {
+          statusInitialized = true
+          if (pendingStatus) applyStatus(pendingStatus)
+        }
+      }
+    })()
     return () => {
-      void un.then((fn) => fn())
+      cancelled = true
+      unlisten?.()
+      unlisten = null
     }
   })
 

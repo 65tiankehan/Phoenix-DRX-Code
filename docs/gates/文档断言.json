@@ -135,7 +135,7 @@
       "id": "release-history-has-latest",
       "say": "发版流程历史表最后一行就是当前版本",
       "doc": "docs/guides/发版流程.md",
-      "anchor": "| v0.4.0 |",
+      "anchor": "| v0.4.1 |",
       "probe": {
         "kind": "release-history",
         "doc": "docs/guides/发版流程.md"
@@ -479,6 +479,138 @@
         "kind": "grep",
         "path": "docs/plans/全版本存档迁移路线.md",
         "pattern": "2026-12-18 封存范围说明",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "warehouse-item-limits-shared-kernel",
+      "say": "通用物品余量与上限已有同一后端规则，生成与已有实例写入共用资格、校验与字段写法",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "通用物品余量与上限",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/stash.rs",
+        "pattern": "fn set_item_limits",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "warehouse-item-limits-original-ui",
+      "say": "物品余量与上限已接回原版仓库页面，界面通过原有保存链提交同一操作",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "原版仓库",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/stash/+page.svelte",
+        "pattern": "setItemLimits",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "rules-function-level-acceptance",
+      "say": "函数级测试是默认验收；已有导出的前端函数可直接经 Tauri invoke 驱动真实后端，鼠标点击只留真实交互",
+      "doc": "AGENTS.md",
+      "anchor": "函数级测试是默认，鼠标点击只验真实交互本身",
+      "probe": {
+        "kind": "grep",
+        "path": "tools/function-accept/run.mjs",
+        "pattern": "Runtime\\.evaluate",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "hideout-production-preserves-hidden",
+      "say": "藏身处写回保留数据库未知的旧生产行及已知行扩展字段",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十五批修复（藏身处写回保留不可见数据）",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/hideout.rs",
+        "pattern": "fn merge_production",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "hideout-unlocked-preserves-hidden",
+      "say": "藏身处写回保留数据库不认识的旧解锁项",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十五批修复（藏身处写回保留不可见数据）",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/hideout.rs",
+        "pattern": "fn merge_unlocked",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "migration-apply-pins-preview-profile",
+      "say": "迁移写盘显式传入预览对应的档案路径，不能把旧预览应用到切档后的新档",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十六批修复（五页切档竞态与旧异步回包）",
+      "probe": {
+        "kind": "grep",
+        "path": "src/lib/ipc.ts",
+        "pattern": "profilePath",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "inspect-stale-results-invalidated",
+      "say": "检视页用刷新代次隔离晚到异步回包",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十六批修复（五页切档竞态与旧异步回包）",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/inspect/+page.svelte",
+        "pattern": "let refreshEpoch = 0",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "encyclopedia-search-resets-virtual-scroll",
+      "say": "图鉴搜索和清空时重置虚拟列表滚动位置",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十六批修复（五页切档竞态与旧异步回包）",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/encyclopedia/+page.svelte",
+        "pattern": "function resetScroll()",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "sync-apply-target-locked",
+      "say": "同步写盘在锁内核对预览时锁定的期望目标，目标已切换就拒绝",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十七批修复（备份与同步的跨档写偏）",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/psync.rs",
+        "pattern": "fn ensure_expected_target",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "sync-source-change-invalidates-preview",
+      "say": "同步页换源或切档后作废已展示的旧预览",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十七批修复（备份与同步的跨档写偏）",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/sync/+page.svelte",
+        "pattern": "onchange={invalidatePreview}",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "backup-restore-pins-initiating-profile",
+      "say": "备份回档固定发起时的档案标识，不随页面切档改投新档",
+      "doc": "docs/plans/重建-原版整页适配方案.md",
+      "anchor": "第四十七批修复（备份与同步的跨档写偏）",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/backup/+page.svelte",
+        "pattern": "phxBackup.restore",
         "expect": "present"
       }
     }

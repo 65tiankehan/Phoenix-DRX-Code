@@ -291,7 +291,49 @@ pub fn inspect_weapon(app: &AppHandle, profile_id: &str, item_id: &str) -> Optio
     build_view(item_id, &name, item_id, &subtree, &db, names.as_ref())
 }
 
-/// 图鉴：服务器 globals.json config.ItemPresets → 全局武器预设视图（只读）
+/// 把服务器原始预设转换为编辑器自己的武器预设文件。
+/// 图鉴读取仍吃 SPT 5 的 `_id/_name/_parent/_items`；导出则须与用户预设同为
+/// `id/name/root/items`，否则原版「预设 → 导入」无法读回刚导出的文件。
+fn normalized_global_preset(preset_id: &str, preset: &Value, names: Option<&Value>) -> Option<Value> {
+    let root = preset
+        .get("_parent")
+        .or_else(|| preset.get("root"))
+        .and_then(Value::as_str)?;
+    let items = preset
+        .get("_items")
+        .or_else(|| preset.get("items"))
+        .and_then(Value::as_array)?;
+    let root_tpl = items
+        .iter()
+        .find(|it| it.get("_id").and_then(Value::as_str) == Some(root))
+        .and_then(|it| it.get("_tpl"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let fallback = preset.get("_name").and_then(Value::as_str).unwrap_or(preset_id);
+    let weapon_name = names
+        .and_then(|n| n.get(format!("{} Name", root_tpl)))
+        .and_then(Value::as_str)
+        .unwrap_or(fallback);
+    let suffix = names
+        .and_then(|n| n.get(preset_id))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    let weapon_name = weapon_name.trim();
+    let name = if suffix.is_empty() {
+        weapon_name.to_string()
+    } else {
+        format!("{} {}", weapon_name, suffix)
+    };
+    Some(json!({
+        "id": preset_id,
+        "name": name,
+        "root": root,
+        "items": items
+    }))
+}
+
+/// 图鉴：服务器 globals.json ItemPresets → 全局武器预设视图（只读）
 pub fn builds_global(app: &AppHandle) -> Vec<BuildView> {
     let Some(db_dir) = database_dir(app) else {
         return Vec::new();
@@ -353,9 +395,6 @@ pub fn preset_add(app: &AppHandle, profile_id: &str, item_id: &str) -> Result<()
     let path = Path::new(&dir).join(format!("{}.json", profile_id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    // 写档案铁律：先备份
-    crate::backup::backup_before_write(app, &path)?;
-
     let items = raw
         .pointer("/characters/pmc/Inventory/items")
         .and_then(|v| v.as_array())
@@ -395,6 +434,8 @@ pub fn preset_add(app: &AppHandle, profile_id: &str, item_id: &str) -> Result<()
     {
         return Err("该武器已在用户预设中".to_string());
     }
+    // 写档案铁律：验证通过、真正落盘前先备份；重复加入的拒绝不应留下空备份。
+    crate::backup::backup_before_write(app, &path)?;
     builds.push(build);
     let out = serde_json::to_string_pretty(&raw).map_err(|e| e.to_string())?;
     crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())
@@ -410,7 +451,10 @@ pub fn preset_export(path: &str, preset_id: &str, app: &AppHandle) -> Result<(),
     let preset = crate::character::item_presets(&v)
         .and_then(|p| p.get(preset_id))
         .ok_or("查无该预设")?;
-    crate::atomic::write_atomic(path, serde_json::to_string_pretty(preset).map_err(|e| e.to_string())?)
+    // 图鉴固定用 en 名称；导出文件也保持页面上看到的同一名称。
+    let names = locales_table(app, "en");
+    let build = normalized_global_preset(preset_id, preset, names.as_ref()).ok_or("预设物品结构不完整")?;
+    crate::atomic::write_atomic(path, serde_json::to_string_pretty(&build).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
 }
 
@@ -439,4 +483,58 @@ pub fn weapon_export(
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exported_official_preset_uses_importable_build_schema_and_display_name() {
+        let raw = json!({
+            "_id": "5acf7db286f7743a9c7092e3",
+            "_name": "AK-74M Default",
+            "_parent": "root-item",
+            "_items": [
+                { "_id": "root-item", "_tpl": "root-tpl" },
+                { "_id": "child-item", "_tpl": "child-tpl", "parentId": "root-item", "slotId": "mod_stock" }
+            ]
+        });
+        let names = json!({
+            "root-tpl Name": "Kalashnikov AK-74M 5.45x39 assault rifle",
+            "5acf7db286f7743a9c7092e3": "Default"
+        });
+        let got = normalized_global_preset("5acf7db286f7743a9c7092e3", &raw, Some(&names)).unwrap();
+        assert_eq!(got["id"], "5acf7db286f7743a9c7092e3");
+        assert_eq!(got["name"], "Kalashnikov AK-74M 5.45x39 assault rifle Default");
+        assert_eq!(got["root"], "root-item");
+        assert_eq!(got["items"], raw["_items"]);
+        assert!(got.get("_items").is_none() && got.get("_parent").is_none() && got.get("_name").is_none());
+    }
+
+    #[test]
+    fn exported_official_preset_falls_back_to_database_name_when_locale_missing() {
+        let raw = json!({
+            "_name": "AK-74M Default",
+            "_parent": "root-item",
+            "_items": [{ "_id": "root-item", "_tpl": "root-tpl" }]
+        });
+        let got = normalized_global_preset("pid", &raw, None).unwrap();
+        assert_eq!(got["name"], "AK-74M Default");
+        assert_eq!(got["root"], "root-item");
+        assert_eq!(got["items"].as_array().unwrap().len(), 1);
+        assert!(normalized_global_preset("pid", &json!({" _name": "x" }), None).is_none());
+    }
+
+    #[test]
+    fn exported_official_preset_ignores_blank_locale_suffix() {
+        let raw = json!({
+            "_name": "AK-74M Default",
+            "_parent": "root-item",
+            "_items": [{ "_id": "root-item", "_tpl": "root-tpl" }]
+        });
+        let names = json!({ "root-tpl Name": "Kalashnikov AK-74M 5.45x39 assault rifle", "pid": "" });
+        let got = normalized_global_preset("pid", &raw, Some(&names)).unwrap();
+        assert_eq!(got["name"], "Kalashnikov AK-74M 5.45x39 assault rifle");
+    }
 }
