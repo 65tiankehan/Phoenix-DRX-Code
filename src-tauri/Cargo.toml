@@ -1,7 +1,7 @@
 [package]
 name = "phoenix-drx"
 version = "0.4.1"
-description = "Phoenix-DRX — SPT 4.1.x 免费存档编辑器"
+description = "Phoenix-DRX — 支持 SPT 4.1.x 与 SPT 5.0.0BE 的免费本地存档编辑器"
 authors = ["Phoenix-DRX"]
 edition = "2021"
 

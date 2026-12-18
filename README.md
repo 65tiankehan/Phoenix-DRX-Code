@@ -6,68 +6,72 @@
 [![永久免费](https://img.shields.io/badge/price-free%20forever-ffc860)](#永远免费)
 [![KOOK 社区](https://img.shields.io/badge/KOOK-社区-5865f2)](https://kook.vip/u8iES4)
 
-**SPT 存档编辑器** —— 一个 Windows 桌面程序，用来给《单机塔科夫（SPT）》的存档改数据：等级、钱、技能、商人好感、任务、藏身处、仓库物品。
+**SPT 存档编辑器** —— 一个 Windows 桌面程序，用来查看和修改《单机塔科夫（SPT）》的本地存档：角色、健康、技能、服装、商人、任务、藏身处、仓库物品、预设与检视。
 
-**Free SPT profile editor for Windows.** Edit level, money, skills, trader loyalty, quests, hideout and stash items — offline, with an automatic backup before every write, in **9 interface languages**.
+**Free desktop editor for SPT save files on Windows.** Native editing for **SPT 4.1.x** and **SPT 5.0.0BE**, with one complete interface, automatic backups before writes, and **9 interface languages**.
+
+> **支持版本：SPT 4.1.x 与 SPT 5.0.0BE。** 当前 **0.4.1** 保留原有 4.1.x 的原生编辑能力，并新增对 5.0.0BE 存档的原生适配；两代存档都使用 Phoenix-DRX 同一套完整界面，分别读写各自版本的结构。它不是完整的跨版本升降级工具。
 
 <img src="docs/images/stash-icons.png" alt="Phoenix DRX 仓库：真实物品图标" width="900">
 
 <img src="docs/images/home-zh.png" alt="Phoenix DRX 首页" width="900">
 
-- **不会弄坏档**：任何一次写入存档之前先落备份，自动保留最近 10 份，备份页可一键回滚。
-- **九种界面语言**：简体中文 / English / Русский / Deutsch / Français / Español / Polski / Português (BR) / Türkçe，词条按游戏内官方译法，不是机翻。
-- **看得见东西**：仓库、装备栏、口袋、Scav 页和图鉴显示真实物品图标，按需取图并本地缓存，离线也能看。
-- **改得动真东西**：从等级货币到藏身处配方、从任务状态到仓库物品，改动前都拿真实存档验证过。
-
-界面是暗色沉浸风，纯本机离线运行，不联网、不注入、不挂钩子。
+- **写入有保护**：每次写入存档前先自动备份，默认保留最近 10 份；整份替换原档，保存后重读核对，备份页可回滚。
+- **九种界面语言**：简体中文 / English / Русский / Deutsch / Français / Español / Polski / Português (BR) / Türkçe。
+- **一套完整界面**：首页、角色、健康、技能、商人、任务、藏身处、仓库、预设、图鉴、检视、备份和设置都在正常页面里，不是只读概况或简化替身。
+- **按本地模板校验**：物品、商人、任务、藏身处、技能等规则从已安装的 SPT 服务器数据读取；编辑器不认识的字段尽量原样保留，不冒充服务器来猜规则。
 
 **下载**：[官网](https://65tiankehan.github.io/Phoenix-DRX/) · [Releases](https://github.com/65tiankehan/Phoenix-DRX-releases/releases/latest) · [SPT Forge](https://forge.sp-tarkov.com/) 搜索 `Phoenix DRX`
 
-**问题与建议**：[KOOK 社区](https://kook.vip/u8iES4)（中文，最快）· [GitHub Issues](https://github.com/65tiankehan/Phoenix-DRX-Code/issues)（英文/俄语都行）
+**问题与建议**：[KOOK 社区](https://kook.vip/u8iES4)（中文，最快）· [GitHub Issues](https://github.com/65tiankehan/Phoenix-DRX-Code/issues) · [使用文档](https://github.com/65tiankehan/Phoenix-DRX-Code/wiki)
 
-> 如果这个工具帮你省了时间，点个 star 能让更多塔科夫玩家搜到它 —— 这是唯一有效的推广方式。
+> 如果这个工具帮你省了时间，点个 star 能让更多塔科夫玩家搜到它。
 
 ---
 
 ## 它能做什么
 
-| 页面 | 能改什么 |
+| 页面 | 能做什么 |
 |---|---|
-| 角色 | 昵称、阵营、等级与经验（双向联动，上限按服务器经验表）、语音、头型、口袋格数 |
-| 健康 | 九个部位的血量、水分、能量（当前值与上限） |
-| 技能 | 45 项通用技能等级、22 项武器熟练度，上限按服务器熟练表算 |
-| 商人 | 12 个商人的好感度、等级、销售额 |
-| 任务 | 567 条任务的状态（未接/进行中/已完成）、完成条件、计时 |
-| 藏身处 | 28 个区域的等级、生产配方（只改你点的那一项，其余原样保留） |
-| 仓库 | 网格视图、添加物品、按名称/短名/编号搜索、三种货币加减、装备加成（仓库行数） |
-| 检视 | 物品详情、改装指标（人机工效、后坐力）、配装预览 |
-| 预设 | 自己的武器/装备预设入库、12 套精选配装一键成套入库 |
-| 备份 | 每次写入前自动备份，可一键回滚 |
-| 账号 / 设置 / 关于 | 服务器路径、语言、更新检查、公告 |
+| 首页 | 当前档案概览：任务、藏身处、仓库、商人、技能、健康与角色入口 |
+| 角色 / 健康 / 技能 | 昵称、阵营、等级与经验、转生与武器预设；健康、水分、能量及上限；技能等级、武器熟练度与专精 |
+| 角色衣服 / Scav | 按本地模板选择外观、服装与语音；PMC 与 Scav 分开查看和编辑，包括 Scav 特殊槽 |
+| 仓库 / 口袋 / 特殊槽 | 真实图标网格、添加物品、搜索与筛选、货币调整、整叠移动、拆叠、合并、旋转/换位与特殊槽编辑；按模板和实际落位校验 |
+| 商人 / 任务 / 藏身处 | 商人忠诚与销售；任务状态、事件任务与计时；藏身处区域等级与配方，未知区域与新字段保留 |
+| 预设 / 图鉴 / 检视 | 武器与装备预设的导入、导出、入库与套装入库；物品图鉴、武器检视、配件与改装指标 |
+| 问题检测 | 只读体检：等级/经验表不一致、任务状态异常、重复 id、孤立物品、越界堆叠、重叠格与箱内枪支等；报告不写盘 |
+| 备份 / 账号 / 设置 | 写前备份、历史回档；多服务器与档案选择；语言、主题、更新检查、公告与联网选项 |
 
-## 数据安全
+## 数据与联网
 
-- **任何一次写入存档之前，都会先落一份备份**，保存在 `%APPDATA%\com.phoenix.drx\backups\<存档ID>_<服务器ID>\` 下，自动保留最近 10 份。
-- 改藏身处这类嵌套结构时采用「按 key 合并」而不是整块重建，只动你改的那一项，其余字段逐字保留。
-- 备份页可以随时回滚到任意一份历史备份。
+- **存档编辑在本机完成**，不需要账号、不注入游戏、不向服务器上传存档，也不是服务器 mod。
+- **每次写入存档前先自动备份**，保存在 `%APPDATA%\com.phoenix.drx\backups\`；按存档与路径归档，默认保留最近 10 份，备份页可回档。
+- 写入采用临时文件与原子替换，并重读校验；同一页面的连续保存会排队，避免旧结果覆盖新编辑。批量操作先校验，失败不写半批。
+- 编辑器只改玩家最终存档，不改服务器数据库或游戏可执行文件。**编辑前请关闭 SPT 与游戏**，否则服务器内存里的旧档可能覆盖磁盘修改；首次使用请另留原始存档副本。
+- **编辑无需联网**；但物品图标会从 `assets.tarkov.dev` 按需获取并缓存，可在设置中关闭。更新检查、公告、可选 AI 助手与 GitHub 偏好同步也会在启用时联网，可能发送提供该功能所需的数据。
+- **跨版本迁移边界**：原生编辑 4.1.x 或 5.0.0BE 各自的存档，不等于把 4.1.x 自动升级为 5.0.0BE，也不等于把 5.0.0BE 合法降级为 4.1.x。完整升级、降级及旧版继续游玩后的再合并尚未交付；迁移页只是有限入口。回到升级前的存档请用备份。
 
 ## 要求
 
-- Windows 10 / 11 x64
-- SPT 4.1.x（含 `SPT_Runtime` 目录结构；老版 `SPT` 目录同样支持）
-- 程序会自动在服务器根目录下寻找 `SPT_Runtime` 或 `SPT`
+- Windows 10 / 11 x64，Microsoft Edge WebView2 运行时（安装器会检测并补齐缺失运行时）。
+- **SPT 4.1.x 或 SPT 5.0.0BE**，并安装与实际存档版本匹配的服务器数据。
+- 程序会自动在游戏根目录下寻找 `SPT_Runtime` 或 `SPT` 目录；首次打开时选游戏根目录，例如 `E:\EFT`。
 
 ## 下载
 
 - 官网：https://65tiankehan.github.io/Phoenix-DRX/
 - 发版页：https://github.com/65tiankehan/Phoenix-DRX-releases/releases
-- SPT Forge：https://forge.sp-tarkov.com/ 搜索 `Phoenix DRX`（可订阅、留言、报问题）
+- SPT Forge：https://forge.sp-tarkov.com/ 搜索 `Phoenix DRX`
 
-推荐下载 `Phoenix-DRX_x.y.z_x64-installer.exe`（自研安装器，会探测并接管旧版）。它跟随系统语言显示中文或英文；也可用 `-setup.exe` 或 `.msi`（标准 Windows 安装器，界面随打包语言固定）。
+推荐下载 `Phoenix-DRX_x.y.z_x64-installer.exe`（自研安装器，可探测并接替旧版安装）。也提供 `-setup.exe`、`.msi` 与免安装 `.zip`；各版本的验证范围与已知边界见对应 Release 说明。需要旧版本时，可从发版页下载历史版本。
+
+## 界面语言
+
+简体中文 / English / Русский / Deutsch / Français / Español / Polski / Português (BR) / Türkçe。
 
 ## 永远免费
 
-没有激活码、没有会员、没有有效期、没有功能锁。仓库里不存在任何授权校验代码。
+没有激活码、没有会员、没有有效期、没有功能锁。仓库里不存在任何授权校验代码。MIT 开源。
 
 ## 自己构建
 
@@ -83,7 +87,7 @@ npm run tauri build # 产出安装包
 
 ## 免责
 
-本项目与 Battlestate Games、SPT 官方团队均无关联。它只读写你自己机器上的本地存档文件，请自行承担修改存档带来的风险；改坏了用备份页回滚。
+本项目与 Battlestate Games、SPT 官方团队均无关联。它只读写你自己机器上的本地存档文件，请自行承担修改存档带来的风险；改坏了可用备份回滚。
 
 ## 许可
 

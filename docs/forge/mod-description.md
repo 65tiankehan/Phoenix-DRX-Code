@@ -61,7 +61,7 @@ Profile editing is local by default and requires no account. Phoenix-DRX does no
 ## Notes
 
 - **Not a server mod.** Nothing is installed into `user\mods\`. Phoenix-DRX is a standalone desktop application.
-- **Native editing, not a version converter.** Each release edits profiles of the SPT version line it targets, in their own structure. Complete cross-version upgrading, compliant downgrading and merging edits made after switching versions are not yet delivered. The migration page is an early, limited entry. Keep independent backups before editing.
+- **Native editing, not a version converter.** Phoenix-DRX edits **SPT 4.1.x** and **SPT 5.0.0BE** profiles in their own structures. Complete cross-version upgrading, compliant downgrading and merging edits made after switching versions are not yet delivered. The migration page is an early, limited entry. Keep independent backups before editing.
 - **Close the server while editing.** If the game or server has the profile open, its in-memory state may overwrite your edits on the next save.
 - **SPT updates can change rules.** Phoenix-DRX validates edits against the installed server's templates and data and preserves fields it does not understand, but a new SPT version may still introduce behavior that requires an editor update. Check the release notes for the supported SPT version.
 - **Free and open source.** MIT licensed. No activation, no VIP tier, no expiry.
