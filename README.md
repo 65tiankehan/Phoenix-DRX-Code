@@ -6,7 +6,7 @@
 [![永久免费](https://img.shields.io/badge/price-free%20forever-ffc860)](#永远免费)
 [![KOOK 社区](https://img.shields.io/badge/KOOK-社区-5865f2)](https://kook.vip/u8iES4)
 
-**SPT 存档编辑器** —— 一个 Windows 桌面程序，用来查看和修改《单机塔科夫（SPT）》的本地存档：角色、健康、技能、服装、商人、任务、藏身处、仓库物品、预设与检视。
+**SPT 存档编辑器**  一个 Windows 桌面程序，用来查看和修改《单机塔科夫（SPT）》的本地存档：角色、健康、技能、服装、商人、任务、藏身处、仓库物品、预设与检视。
 
 **Free desktop editor for SPT save files on Windows.** Native editing for **SPT 4.1.x** and **SPT 5.0.0BE**, with one complete interface, automatic backups before writes, and **9 interface languages**.
 
