@@ -6,7 +6,7 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 # **_SPT's save files have been a wasteland: no standard, no safety net, no one to answer for what breaks. Phoenix-DRX is the fire that ends that — and the first thing it promises is that whatever it burns, it can bring back._**
 
-**Phoenix-DRX is a desktop editor for SPT 5.0.0BE.** It keeps Phoenix-DRX's complete interface and reads and writes the profile JSON directly on your own machine — no server mod, no game injection, and no account needed to edit.
+**Phoenix-DRX is a desktop editor for SPT save files.** The original SPT 4.1.x support remains available through **Phoenix-DRX 0.4.0**; the current **Phoenix-DRX 0.4.1** release targets **SPT 5.0.0BE**. Both keep Phoenix-DRX's complete interface and read and write the profile JSON directly on your own machine — no server mod, no game injection, and no account needed to edit.
 
 [Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Data safety](#data-safety) · [Notes](#notes) · [Disclaimer](#disclaimer)
 
@@ -42,7 +42,7 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 The release also includes `.msi` and `-setup.exe` packages if you prefer a standard Windows installer.
 
-**Requires Windows 10/11 x64 and SPT 5.0.0BE.** Microsoft Edge WebView2 is required; the installer handles a missing runtime. If you are still using SPT 4.1.x, keep using Phoenix-DRX 0.4.0.
+**Choose the release that matches your SPT version:** Phoenix-DRX **0.4.1** for **SPT 5.0.0BE**, or Phoenix-DRX **0.4.0** for **SPT 4.1.x**. Both require Windows 10/11 x64 and Microsoft Edge WebView2; the installer handles a missing runtime. Check that release's notes for its validation scope.
 
 ## Data safety
 
@@ -61,7 +61,7 @@ Profile editing is local by default and requires no account. Phoenix-DRX does no
 ## Notes
 
 - **Not a server mod.** Nothing is installed into `user\mods\`. Phoenix-DRX is a standalone desktop application.
-- **Native editing, not a version converter.** This release edits SPT 5.0.0BE profiles in their own structure. Complete cross-version upgrading, compliant downgrading and merging edits made after switching versions are not yet delivered. The migration page is an early, limited entry. Keep independent backups before editing.
+- **Native editing, not a version converter.** Each release edits profiles of the SPT version line it targets, in their own structure. Complete cross-version upgrading, compliant downgrading and merging edits made after switching versions are not yet delivered. The migration page is an early, limited entry. Keep independent backups before editing.
 - **Close the server while editing.** If the game or server has the profile open, its in-memory state may overwrite your edits on the next save.
 - **SPT updates can change rules.** Phoenix-DRX validates edits against the installed server's templates and data and preserves fields it does not understand, but a new SPT version may still introduce behavior that requires an editor update. Check the release notes for the supported SPT version.
 - **Free and open source.** MIT licensed. No activation, no VIP tier, no expiry.
@@ -79,7 +79,7 @@ Not affiliated with Battlestate Games or the SPT team. Back up your profile befo
 
 ---
 
-**中文简介：** Phoenix-DRX 是一款面向 **SPT 5.0.0BE** 的本地存档桌面编辑器。它保留一套完整的 Phoenix-DRX 界面，直接读写玩家电脑上的存档，不是服务器 mod，也不注入游戏进程。你可以编辑角色、技能、健康、服装、商人、任务、藏身处、仓库与特殊槽，管理预设、检视物品、运行问题扫描；每次写入前自动备份，支持整份替换、结果复核与备份回档。当前版本是 **SPT 5.0.0BE 原生编辑版**，不是完整的跨版本升降级工具，首次使用请先备份原始存档。永久免费、MIT 开源。
+**中文简介：** Phoenix-DRX 是一款 SPT 本地存档桌面编辑器，保留完整的一套 Phoenix-DRX 界面，直接读写玩家电脑上的存档，不是服务器 mod，也不注入游戏进程。**原有 SPT 4.1.x 支持继续由 Phoenix-DRX 0.4.0 提供；当前 Phoenix-DRX 0.4.1 面向 SPT 5.0.0BE。** 你可以编辑角色、技能、健康、服装、商人、任务、藏身处、仓库与特殊槽，管理预设、检视物品、运行问题扫描；每次写入前自动备份，支持整份替换、结果复核与备份回档。请选择与自己 SPT 版本对应的发行版；两者都不是完整的跨版本升降级工具，首次使用请先备份原始存档。永久免费、MIT 开源。
 
 ---
 
