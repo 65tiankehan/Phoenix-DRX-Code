@@ -95,7 +95,8 @@
       runAction(entry.action)
       return
     }
-    const target = resolve(entry.route!)
+    // RouteId 是联合类型，逐路由重载的 resolve() 无法直接接受联合参数；运行时按路由字符串解析。
+    const target = (resolve as unknown as (route: string) => string)(entry.route!)
     playSound(page.url.pathname === target ? 'ui' : 'nav')
     // target 已是 resolve() 结果，仅拼了查询串；规则无法静态识别，故局部豁免
     // eslint-disable-next-line svelte/no-navigation-without-resolve

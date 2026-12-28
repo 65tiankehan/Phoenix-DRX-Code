@@ -1,0 +1,14 @@
+{
+  "schema": "phx.quiet-fixture.v1",
+  "name": "isolated-expansion-center-spt5",
+  "description": "Disposable SPT 5.0.0 copy for expansion-center acceptance. The source has the real T55 profile and database; all reads and writes stay under quiet-accept/appdata.",
+  "sourceRoot": "src-tauri/target/quiet-accept/fixture-spt5-minimal/SPT_Runtime",
+  "copies": [
+    { "from": ".", "to": "SPT_Runtime" }
+  ],
+  "config": {
+    "splashSeen": true,
+    "onboarded": true,
+    "currentProfile": "6b238731e798324858b36026"
+  }
+}

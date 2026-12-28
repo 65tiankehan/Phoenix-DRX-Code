@@ -9,6 +9,64 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::time::Duration;
+
+/// Windows 上目标文件正被游戏或服务端读取时，改名替换会得到
+/// `ERROR_ACCESS_DENIED` / `ERROR_SHARING_VIOLATION`。短暂占用（例如
+/// 服务端正在读档或杀软正在扫描刚写完的临时文件）给几次退避重试；
+/// 仍然失败则交回上层，由调用方保留原档并明确告知用户。
+#[cfg(windows)]
+const REPLACE_RETRY_DELAYS_MS: [u64; 5] = [25, 50, 100, 180, 300];
+
+fn replace_retry_delays() -> &'static [u64] {
+    #[cfg(windows)]
+    {
+        &REPLACE_RETRY_DELAYS_MS
+    }
+    #[cfg(not(windows))]
+    {
+        &[]
+    }
+}
+
+/// 只重试「被占用 / 拒绝访问」这一类可能自行消失的改名失败。
+/// 真正的磁盘错误、路径错误不重试，更不能降级成原地截断写入。
+fn replace_may_be_transient(err: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        // ERROR_ACCESS_DENIED、ERROR_SHARING_VIOLATION、ERROR_LOCK_VIOLATION
+        matches!(err.raw_os_error(), Some(5 | 32 | 33))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = err;
+        false
+    }
+}
+
+/// 把改名失败翻译成用户能采取行动的提示。原档丝毫未动、临时文件也已清理；
+/// 不能把“没写进去”伪装成保存成功，更不能用截断覆盖去赌文件没被占用。
+fn explain_replace_failure(path: &Path, err: std::io::Error) -> std::io::Error {
+    if path.is_dir() || !replace_may_be_transient(&err) {
+        return err;
+    }
+    let friendly =
+        "文件正被其他程序占用，未能写入。请关闭游戏、SPT 服务端或其他正在使用该文件的程序，再重试。";
+    std::io::Error::new(err.kind(), friendly)
+}
+
+/// 记录写盘失败发生在哪一步以及系统返回的原始错误码。
+/// 只写本机标准错误流，不包含存档内容，也不改动原有错误返回。
+fn trace_write_failure(stage: &str, path: &Path, tmp: &Path, err: &std::io::Error) {
+    eprintln!(
+        "[phx-atomic] stage={stage} target={} tmp={} kind={:?} raw={:?} message={err}",
+        path.display(),
+        tmp.display(),
+        err.kind(),
+        err.raw_os_error(),
+    );
+}
 
 /// 把 `bytes` 原子地写到 `path`。
 ///
@@ -28,16 +86,43 @@ where
     let tmp = unique_tmp(dir, &name);
 
     let result = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(bytes.as_ref())?;
-        file.sync_all()?;
+        let mut file = fs::File::create(&tmp).map_err(|err| {
+            trace_write_failure("create", path, &tmp, &err);
+            err
+        })?;
+        file.write_all(bytes.as_ref()).map_err(|err| {
+            trace_write_failure("write", path, &tmp, &err);
+            err
+        })?;
+        file.sync_all().map_err(|err| {
+            trace_write_failure("sync", path, &tmp, &err);
+            err
+        })?;
         drop(file);
-        fs::rename(&tmp, path)?;
+        let delays = replace_retry_delays();
+        let mut attempt = 0;
+        let replace_error = loop {
+            match fs::rename(&tmp, path) {
+                Ok(()) => break None,
+                Err(err) if attempt < delays.len() && replace_may_be_transient(&err) => {
+                    trace_write_failure(&format!("rename-retry-{attempt}"), path, &tmp, &err);
+                    std::thread::sleep(Duration::from_millis(delays[attempt]));
+                    attempt += 1;
+                }
+                Err(err) => break Some(err),
+            }
+        };
+        if let Some(err) = replace_error {
+            trace_write_failure("rename", path, &tmp, &err);
+            return Err(explain_replace_failure(path, err));
+        }
         Ok(())
     })();
 
     if result.is_err() {
-        let _ = fs::remove_file(&tmp);
+        if let Err(err) = fs::remove_file(&tmp) {
+            trace_write_failure("cleanup", path, &tmp, &err);
+        }
     }
     result
 }
@@ -61,7 +146,8 @@ mod tests {
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("phx-atomic-{}-{}", tag, std::process::id()));
-        let _ = fs::create_dir_all(&dir);
+        fs::create_dir_all(&dir)
+            .unwrap_or_else(|e| panic!("无法创建测试临时目录 {}：{e}", dir.display()));
         dir
     }
 
@@ -101,6 +187,69 @@ mod tests {
         let err = write_atomic(&blocked, b"nope");
         assert!(err.is_err(), "写目录应当失败");
         assert_eq!(fs::read_to_string(&path).unwrap(), "keep-me");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn waits_for_a_short_read_lock_before_replacing() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::sync::mpsc;
+
+        let dir = temp_dir("short-lock");
+        let path = dir.join("a.json");
+        fs::write(&path, "old").unwrap();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let held = path.clone();
+        let holder = std::thread::spawn(move || {
+            // share_mode(0) 模拟服务端正在读档、拒绝删除的占用；短暂持有后释放。
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&held)
+                .unwrap();
+            ready_tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(160));
+            drop(file);
+        });
+        ready_rx.recv().unwrap();
+        write_atomic(&path, b"new").expect("释放占用后应重试成功");
+        holder.join().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn persistent_lock_keeps_old_file_and_gives_actionable_reason() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = temp_dir("kept-lock");
+        let path = dir.join("a.json");
+        fs::write(&path, "old").unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let err = write_atomic(&path, b"must-not-land").unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("占用"), "应说明文件被占用：{message}");
+        assert!(message.contains("SPT 服务端"), "应告诉用户关闭谁：{message}");
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .count();
+        assert_eq!(leftovers, 0);
+        drop(lock);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
         let _ = fs::remove_dir_all(&dir);
     }
 

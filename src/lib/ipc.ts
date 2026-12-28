@@ -1288,3 +1288,95 @@ export const phxMigrate = {
   exportReport: (kind: string, report: unknown): Promise<PhxMigrateExport> =>
     invoke('migrate_export_report', { kind, report })
 }
+
+/** 扩展中心：字段与 src-tauri/src/expansion.rs 的 serde camelCase 输出一一对应。 */
+export type PhxExpansionCategory = 'outfit' | 'hideout' | 'stash' | 'voice'
+export interface PhxExpansionPiece {
+  id: string
+  name: string
+  owned: boolean
+  editable: boolean
+}
+export interface PhxExpansionOffer {
+  id: string
+  category: PhxExpansionCategory
+  name: string
+  description: string
+  price: number
+  owned: boolean
+  editable: boolean
+  removable: boolean
+  ownedUnits: number
+  totalUnits: number
+  rowsCount: number | null
+  art: string | null
+  pieces: PhxExpansionPiece[]
+}
+export interface PhxExpansionOverview {
+  supported: boolean
+  version: string
+  locale: string
+  reason: string | null
+  balance: number | null
+  balanceMax: number
+  stashRows: number | null
+  stashMaxRows: number | null
+  offers: PhxExpansionOffer[]
+}
+export interface PhxExpansionWrite {
+  changed: boolean
+  backupPath: string | null
+}
+export const phxExpansions = {
+  load: (locale: string): Promise<PhxExpansionOverview> => invoke('expansions_load', { locale }),
+  setBalance: (amount: number): Promise<PhxExpansionWrite> => invoke('expansions_set_balance', { amount }),
+  setOwned: (offerId: string, own: boolean): Promise<PhxExpansionWrite> =>
+    invoke('expansions_set_owned', { offerId, own }),
+  setPieces: (offerId: string, ownedIds: string[]): Promise<PhxExpansionWrite> =>
+    invoke('expansions_set_pieces', { offerId, ownedIds }),
+  art: (key: string): Promise<string> => invoke('expansions_art', { key })
+}
+
+/** 只读档案：字段对应 src-tauri/src/archives.rs 的 serde camelCase 输出。 */
+export interface PhxPrestigeClaim {
+  stage: number
+  id: string
+  recordedAt: number | null
+}
+export interface PhxPrestigeLevels {
+  regular: number | null
+  pve: number | null
+}
+export interface PhxPrestigeOverview {
+  supported: boolean
+  version: string
+  claims: PhxPrestigeClaim[]
+  levels: PhxPrestigeLevels
+  selectedMode: string | null
+  unknownRecords: number
+}
+export const phxPrestige = {
+  /** 只读当前存档的转生记录；不发任何写入或转生命令。 */
+  load: (): Promise<PhxPrestigeOverview> => invoke('prestige_load')
+}
+
+export interface PhxFleaOffer {
+  id: string
+  /** 本地数据库查不到展示名时为 null，界面显示未识别物品而不暴露内部键。 */
+  name: string | null
+  price: number | null
+  quantity: number | null
+}
+export interface PhxFleaOverview {
+  supported: boolean
+  version: string
+  rating: number | null
+  isRatingGrowing: boolean | null
+  sellSum: number | null
+  notSellSum: number | null
+  offers: PhxFleaOffer[]
+}
+export const phxFlea = {
+  /** 只读当前存档的账本与在售报价，不修改报价、信誉或累计成交。 */
+  load: (locale: string): Promise<PhxFleaOverview> => invoke('flea_load', { locale })
+}

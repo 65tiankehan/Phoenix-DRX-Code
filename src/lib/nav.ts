@@ -10,14 +10,17 @@ export interface NavItem {
   icon: string[]
 }
 
-/** 导航路由字面量联合：保证 resolve() 的强类型路由校验（NavItem 只允许这 11 条） */
+/** 导航路由字面量联合：保证 resolve() 的强类型路由校验（NavItem 只允许这些正式入口） */
 export type NavPath =
   | '/home'
   | '/character'
+  | '/prestige'
+  | '/flea'
   | '/quests'
   | '/traders'
   | '/hideout'
   | '/stash'
+  | '/expansions'
   | '/presets'
   | '/backup'
   | '/account'
@@ -40,6 +43,22 @@ export const NAV: NavItem[] = [
     path: '/character',
     key: 'nav.character',
     icon: ['M12 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 1 0 0-7.2z', 'M5 20c1.4-3.6 4-5 7-5s5.6 1.4 7 5']
+  },
+  {
+    path: '/prestige',
+    key: 'nav.prestige',
+    icon: [
+      'M12 2.8 20 7.3v9.4L12 21.2l-8-4.5V7.3L12 2.8Z',
+      'm12 6.6 1.9 3.9 4.3.6-3.1 3 .8 4.2L12 16.3l-3.9 2 .8-4.2-3.1-3 4.3-.6L12 6.6Z'
+    ]
+  },
+  {
+    path: '/flea',
+    key: 'nav.flea',
+    icon: [
+      'M20.4 13.2l-7.2 7.2a2.3 2.3 0 0 1-3.2 0L3.5 13.9V3.5h10.4l6.5 6.5a2.3 2.3 0 0 1 0 3.2Z',
+      'M8.1 8.1h.01'
+    ]
   },
   {
     path: '/quests',
@@ -67,6 +86,11 @@ export const NAV: NavItem[] = [
     path: '/stash',
     key: 'nav.stash',
     icon: ['M3.5 7.5h17v12.5h-17z', 'M3.5 11.5h17', 'M9 7.5V4h6v3.5']
+  },
+  {
+    path: '/expansions',
+    key: 'nav.expansions',
+    icon: ['M12 3.2 3.5 7.7 12 12.2l8.5-4.5L12 3.2Z', 'M3.5 12 12 16.5 20.5 12', 'M3.5 16.2 12 20.7l8.5-4.5']
   },
   {
     path: '/presets',

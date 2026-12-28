@@ -305,14 +305,8 @@ pub fn load_char(app: &AppHandle, id: &str) -> Option<CharData> {
                 _ => String::new(),
             })
             .unwrap_or_default(),
-        // 版本：`spt.version` 才是 SPT 版本（如 "4.1.6 (40743)"）；
-        // 4.1 起 `Info.GameVersion` 存的是版本标识（如 edge_of_darkness），只作回退
-        game_version: raw
-            .pointer("/spt/version")
-            .and_then(|v| v.as_str())
-            .or_else(|| info.and_then(|i| i.get("GameVersion")).and_then(|v| v.as_str()))
-            .unwrap_or("")
-            .to_string(),
+        // 版本标签的字段优先级（含旧档回退）由适配层统一读取。
+        game_version: crate::adapter::identity::profile_version_label(&raw),
         prestige_max: prestige_max(app),
         // 已完成的转生记录：`pmc.Prestige` 是 `{ "<转生元素 id>": <时间戳> }` 字典，只读展示条数
         prestige_records: pmc
@@ -336,35 +330,6 @@ fn special_slots_header(names: Option<&Value>) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or("special slots")
         .to_string()
-}
-
-/// 槽数口径（TarkovItem.cs SlotsCount）：仅当每个 Grid 的 _props 都非空才累计
-/// CellsH×CellsV；任一缺失（或无 Grid）按 0 计。
-fn slots_count(item: &Value) -> i64 {
-    let grids = item
-        .pointer("/_props/Grids")
-        .and_then(|g| g.as_array())
-        .map(|g| g.as_slice())
-        .unwrap_or(&[]);
-    let mut sum = 0i64;
-    for g in grids {
-        match g.get("_props") {
-            Some(props) if !props.is_null() => {
-                // 4.1 起 Grid 的 _props 用小写 cellsH/cellsV（Alpha container 实测 2×2），
-                // 4.0 及更早是大写 CellsH/CellsV —— 只读大写会得到 0 格
-                let dim = |lower: &str, upper: &str| -> i64 {
-                    props
-                        .get(lower)
-                        .or_else(|| props.get(upper))
-                        .and_then(|v| v.as_i64())
-                        .unwrap_or(0)
-                };
-                sum += dim("cellsH", "CellsH") * dim("cellsV", "CellsV");
-            }
-            _ => return 0,
-        }
-    }
-    sum
 }
 
 /// 特殊槽数：_props.Slots 中 _name 以 "SpecialSlot" 开头的条目数
@@ -533,7 +498,7 @@ pub fn load_options(app: &AppHandle) -> CharOptions {
                     })
                     .filter_map(|it| {
                         let id = it.get("_id").and_then(|i| i.as_str())?;
-                        let slots = slots_count(it);
+                        let slots = crate::adapter::item_grid::pocket_slot_capacity(it);
                         let special = special_slots_count(it);
                         let local =
                             names

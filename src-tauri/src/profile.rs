@@ -223,19 +223,8 @@ pub fn load_hero(app: &AppHandle, id: &str) -> Option<ProfileHero> {
         .cloned()
         .unwrap_or_default();
     let meta = meta_of(id, Some(&raw));
-    // 版本：`spt.version` 是 SPT 版本；`Info.GameVersion` 在 4.1 起是版本标识，仅回退
-    let game_version = raw
-        .pointer("/spt/version")
-        .and_then(|v| v.as_str())
-        .or_else(|| {
-            raw.get("characters")
-                .and_then(|c| c.get("pmc"))
-                .and_then(|p| p.get("Info"))
-                .and_then(|i| i.get("GameVersion"))
-                .and_then(|v| v.as_str())
-        })
-        .unwrap_or("")
-        .to_string();
+    // 版本标签的字段优先级（含旧档回退）由适配层统一读取。
+    let game_version = crate::adapter::identity::profile_version_label(&raw);
     Some(ProfileHero {
         id: meta.id,
         nickname: meta.nickname,

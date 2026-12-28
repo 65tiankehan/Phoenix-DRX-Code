@@ -28,6 +28,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::AppHandle;
 
+use crate::adapter::quest_wire::{
+    cond_ids_of, embedded_quest_name, legal_statuses, readable_trader_name, resolve_status,
+    reward_summary, status_of, status_value, timer_key,
+};
 use crate::backup::backup_before_write;
 use crate::character::database_dir;
 use crate::profile::{is_safe_id, profiles_dir, SaveResult};
@@ -91,102 +95,6 @@ pub struct QuestsSaveData {
     pub rows: Vec<QuestSaveRow>,
 }
 
-// ———————— 状态语义（CharacterQuest.cs） ————————
-
-/// QuestStatus 数值（声明序，即 GetNewStatus 的比较基准）
-fn status_num(status: &str) -> i64 {
-    match status {
-        "Locked" => 0,
-        "AvailableForStart" => 1,
-        "Started" => 2,
-        "AvailableForFinish" => 3,
-        "Success" => 4,
-        "Fail" => 5,
-        "FailRestartable" => 6,
-        "MarkedAsFailed" => 7,
-        "Expired" => 8,
-        "AvailableAfter" => 9,
-        _ => -1,
-    }
-}
-
-/// QuestStatus 数值 → 枚举名（服务器序列化方向：档案里 status 存整数，见 4.1.6 真实档）
-fn status_name(n: i64) -> &'static str {
-    match n {
-        0 => "Locked",
-        1 => "AvailableForStart",
-        2 => "Started",
-        3 => "AvailableForFinish",
-        4 => "Success",
-        5 => "Fail",
-        6 => "FailRestartable",
-        7 => "MarkedAsFailed",
-        8 => "Expired",
-        9 => "AvailableAfter",
-        _ => "Locked",
-    }
-}
-
-/// 读档案里的 status：4.1 起为整数（`4`），旧档可能是枚举名字符串；统一归到枚举名供内部使用。
-/// 未知数值按 Locked 处理（服务器侧也只承认 0..9）
-fn status_of(entry: &Value) -> String {
-    match entry.get("status") {
-        Some(Value::Number(n)) => status_name(n.as_i64().unwrap_or(0)).to_string(),
-        Some(Value::String(s)) => s.clone(),
-        _ => "Locked".to_string(),
-    }
-}
-
-/// 写档案时 status 一律落整数（对齐服务器序列化）：`4` 而不是 `"Success"`
-fn status_value(status: &str) -> Value {
-    Value::from(status_num(status).max(0))
-}
-
-/// statusTimers 的键同样是状态整数（真实档 `{"1":…, "4":…}`）
-fn timer_key(status: &str) -> String {
-    status_num(status).max(0).to_string()
-}
-
-/// 合法状态清单（清单序 = GetNewStatus 取 First 的优先序；AppSettings.cs）：
-/// 常规 6 值；重复任务（Weekly/Daily/Daily_Savage）无 Locked 态
-fn legal_statuses(quest_type: &str) -> &'static [&'static str] {
-    if quest_type == "Standart" {
-        &[
-            "Locked",
-            "AvailableForStart",
-            "Started",
-            "Fail",
-            "AvailableForFinish",
-            "Success",
-        ]
-    } else {
-        &[
-            "AvailableForStart",
-            "Started",
-            "Fail",
-            "AvailableForFinish",
-            "Success",
-        ]
-    }
-}
-
-/// 对齐 CharacterQuest.Status setter：合法直写；非法按 GetNewStatus 就近修正
-/// （目标比当前小取比目标大的清单序 First，反之取比目标小的 First），
-/// 无匹配保持原状态
-fn resolve_status(quest_type: &str, current: &str, requested: &str) -> String {
-    let legal = legal_statuses(quest_type);
-    if legal.contains(&requested) {
-        return requested.to_string();
-    }
-    let req_num = status_num(requested);
-    let cur_num = status_num(current);
-    let picked = legal.iter().find(|s| {
-        let n = status_num(s);
-        if req_num < cur_num { n > req_num } else { n < req_num }
-    });
-    picked.map(|s| s.to_string()).unwrap_or_else(|| current.to_string())
-}
-
 // ———————— 任务上下文（服务器数据目录一次读齐） ————————
 
 #[derive(Default)]
@@ -213,74 +121,6 @@ struct QuestCtx {
     quest_conds: HashMap<String, Vec<String>>,
     /// qid → 奖励摘要（经验, 好感, 卢布）
     quest_rewards: HashMap<String, (i64, f64, i64)>,
-}
-
-/// 把一桶条件数组里的 id 收进 out（数组或对象形态都吃）
-fn push_cond_ids(arr: &Value, out: &mut Vec<String>) {
-    if let Some(a) = arr.as_array() {
-        for c in a {
-            if let Some(id) = c.get("id").and_then(|x| x.as_str()) {
-                out.push(id.to_string());
-            }
-        }
-    }
-}
-
-/// 任务完成条件 id 集：4.1 是 `{AvailableForStart,AvailableForFinish,Fail}` 三桶，旧版是数组
-fn cond_ids_of(quest: &Value) -> Vec<String> {
-    let mut out = Vec::new();
-    match quest.pointer("/conditions") {
-        Some(Value::Array(_)) => push_cond_ids(&quest.pointer("/conditions").unwrap(), &mut out),
-        Some(Value::Object(m)) => {
-            for key in ["AvailableForStart", "AvailableForFinish", "Fail"] {
-                if let Some(bucket) = m.get(key) {
-                    push_cond_ids(bucket, &mut out);
-                }
-            }
-        }
-        _ => {}
-    }
-    out
-}
-
-/// 奖励摘要：只取经验 / 商人好感 / 卢布三种可确定数值的，别的类型不臆测
-fn reward_summary(quest: &Value) -> (i64, f64, i64) {
-    let mut exp = 0i64;
-    let mut standing = 0.0f64;
-    let mut money = 0i64;
-    // 4.1 的 rewards 是三桶对象 { Fail, Started, Success }，只取 Success；
-    // 旧版是裸数组，两种都认。
-    let success = match quest.get("rewards") {
-        Some(Value::Array(_)) => quest.get("rewards"),
-        Some(Value::Object(m)) => m.get("Success"),
-        _ => None,
-    };
-    if let Some(arr) = success.and_then(|v| v.as_array()) {
-        for r in arr {
-            match r.get("type").and_then(|v| v.as_str()).unwrap_or("") {
-                "Experience" => exp += r.get("value").and_then(|v| v.as_i64()).unwrap_or(0),
-                "TraderStanding" => {
-                    standing += r.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0)
-                }
-                "Item" => {
-                    if let Some(items) = r.get("items").and_then(|v| v.as_array()) {
-                        for it in items {
-                            // 只统计卢布现金；其他物品奖励没有统一「数量」口径，不累加
-                            if it.get("_tpl").and_then(|v| v.as_str()) == Some("5449016a4bdc2d6f028b456f")
-                            {
-                                money += it
-                                    .pointer("/upd/StackObjectsCount")
-                                    .and_then(|v| v.as_i64())
-                                    .unwrap_or(1);
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    (exp, standing, money)
 }
 
 /// 条件进度：(总数, 已完成数, 逐条完成标记)。archive 为空表示缺失任务（没进档，按 0 完成）
@@ -315,44 +155,6 @@ fn cond_progress(qid: &str, archive: Option<&Value>, ctx: &QuestCtx) -> (i64, i6
         ids.iter().map(|id| finished.contains(&id.as_str())).collect()
     };
     (total, done, flags)
-}
-
-/// SPT 5 的模板自带 localization；优先玩家当前语言，缺空回退英文，方括号是语言回退顺序。
-fn embedded_quest_name(quest: &Value, qid: &str, languages: &[&str]) -> String {
-    let key = format!("{} name", qid);
-    languages
-        .iter()
-        .filter_map(|lang| {
-            quest
-                .get("localization")?
-                .get(*lang)?
-                .get(&key)?
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-        })
-        .next()
-        .unwrap_or_default()
-        .to_string()
-}
-
-/// 商人显示名：优先游戏语言包中的昵称；新包尚未收录时，采用 base.json
-/// 的公开昵称/位置（跳过 trader_* 这类内部标识）。只用于展示，不回写档案。
-fn readable_trader_name(
-    trader_id: &str,
-    base: &Value,
-    locale: &HashMap<String, String>,
-) -> String {
-    let key = format!("{} Nickname", trader_id);
-    if let Some(name) = locale.get(&key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        return name.to_string();
-    }
-    ["nickname", "name", "surname", "location"]
-        .iter()
-        .filter_map(|field| base.get(*field)?.as_str().map(str::trim))
-        .find(|s| !s.is_empty() && !s.starts_with("trader_") && !s.starts_with('<'))
-        .unwrap_or("")
-        .to_string()
 }
 
 /// 从服务器数据目录读齐任务页上下文；locale 按 language 回退 en.json

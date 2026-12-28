@@ -2053,13 +2053,7 @@ fn transfer_container_grid(
         .find(|g| g.get("_name").and_then(Value::as_str) == Some(wanted))
         .and_then(|g| g.get("_props"))
         .ok_or_else(|| format!("容器模板没有名为 {wanted} 的网格"))?;
-    let dim = |lower: &str, upper: &str| -> i64 {
-        g.get(lower)
-            .or_else(|| g.get(upper))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0) as i64
-    };
-    let (rows, cols) = (dim("cellsV", "CellsV"), dim("cellsH", "CellsH"));
+    let (rows, cols) = crate::adapter::item_grid::grid_rows_cols(g);
     if rows <= 0 || cols <= 0 {
         return Err("这个槽位的格子读不出来".into());
     }
@@ -3386,7 +3380,8 @@ pub(crate) fn add_build_to_stash(
 
 /// 仓库网格尺寸：stash 模板 Grids[0]._props 的 cellsV（行）/ cellsH（列），
 /// 从 items.json 原始条目回读（ItemsDb 只存了计数，不存格径）。
-/// 键名大小写随版本变动：4.1 起为小写 `cellsV/cellsH`，4.0 及更早为大写 `CellsV/CellsH`
+/// 键名大小写随版本变动：4.1 起为小写 `cellsV/cellsH`，4.0 及更早为大写 `CellsV/CellsH`；
+/// 双代键名读取由 `adapter::item_grid` 统一提供。
 pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64), String> {
     let txt = crate::db::raw_text(db_dir)
     .map_err(|e| e.to_string())?;
@@ -3398,13 +3393,7 @@ pub(crate) fn stash_grid_size(db_dir: &str, stash_tpl: &str) -> Result<(i64, i64
     let g = stash
         .pointer("/_props/Grids/0/_props")
         .ok_or("仓库模板无网格")?;
-    let dim = |lower: &str, upper: &str| -> i64 {
-        g.get(lower)
-            .or_else(|| g.get(upper))
-            .and_then(|x| x.as_f64())
-            .unwrap_or(0.0) as i64
-    };
-    Ok((dim("cellsV", "CellsV"), dim("cellsH", "CellsH")))
+    Ok(crate::adapter::item_grid::grid_rows_cols(g))
 }
 
 /// 读某个容器模板第 `idx` 块网格的 (行, 列)。
@@ -3422,13 +3411,7 @@ fn grid_at(db_dir: &str, tpl: &str, idx: usize) -> Result<(i64, i64), String> {
         .get(idx)
         .and_then(|g| g.get("_props"))
         .ok_or("这个槽位没有格子")?;
-    let dim = |lower: &str, upper: &str| -> i64 {
-        g.get(lower)
-            .or_else(|| g.get(upper))
-            .and_then(|x| x.as_f64())
-            .unwrap_or(0.0) as i64
-    };
-    let (rows, cols) = (dim("cellsV", "CellsV"), dim("cellsH", "CellsH"));
+    let (rows, cols) = crate::adapter::item_grid::grid_rows_cols(g);
     if rows <= 0 || cols <= 0 {
         return Err("这个槽位的格子读不出来".into());
     }

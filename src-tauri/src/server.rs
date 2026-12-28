@@ -117,45 +117,13 @@ fn count_profiles(dir: &Path) -> i32 {
         .count() as i32
 }
 
-/// SPT 服务器目录候选名（按代际优先）：4.1 起 = `SPT_Runtime`，4.0 及更早 = `SPT`。
-/// 参考 4.1.1 `DefaultValues.cs` 的 `DefaultServerDirectory = "SPT_Runtime"` 与
-/// `AppSettings.cs` 的 `foreach (var known in new[] { "SPT_Runtime", "SPT" })`。
-const SPT_DIR_CANDIDATES: [&str; 2] = ["SPT_Runtime", "SPT"];
-
-/// 单个候选目录的命中特征：可执行、存档目录、数据库目录
-fn layout_hits(dir: &Path) -> (bool, bool, bool) {
-    (
-        dir.join("SPT.Server.exe").exists(),
-        dir.join("user").join("profiles").exists(),
-        dir.join("SPT_Data").join("database").exists(),
-    )
-}
-
 /// 解析真实 SPT 服务器目录（全仓单一来源：profile / character / clothing 等一律走这里）。
 /// 候选含 root 自身（用户可能直接选进服务器目录）与 `SPT_Runtime` / `SPT` 两个子目录；
 /// 取命中特征最多者，同分保留先命中者（候选顺序即优先级）。全不命中时回落到
 /// `root/SPT_Runtime`（用于把缺失项如实报给界面）。
+/// 目录名与探测规则属于版本布局知识，实现在 `adapter::layout`。
 pub(crate) fn spt_dir(root: &str) -> PathBuf {
-    let root_path = Path::new(root.trim_end_matches(['\\', '/']));
-    let mut candidates: Vec<PathBuf> = Vec::with_capacity(3);
-    candidates.push(root_path.to_path_buf());
-    for name in SPT_DIR_CANDIDATES {
-        candidates.push(root_path.join(name));
-    }
-
-    let mut best: Option<(PathBuf, u8)> = None;
-    for dir in candidates {
-        let (exe, profiles, db) = layout_hits(&dir);
-        let score = u8::from(exe) + u8::from(profiles) + u8::from(db);
-        if score > 0 && best.as_ref().map_or(true, |(_, s)| score > *s) {
-            best = Some((dir, score));
-        }
-    }
-
-    match best {
-        Some((dir, _)) => dir,
-        None => root_path.join(SPT_DIR_CANDIDATES[0]),
-    }
+    crate::adapter::layout::resolve_spt_dir(root)
 }
 
 /// 游戏数据语言：决定读 `SPT_Data/database/locales/global/<lang>.json` 的哪一份。
@@ -521,4 +489,3 @@ mod tests {
         assert!(m4.contains("柯尔特"), "中文名不是中文：{}", m4);
     }
 }
-

@@ -25,6 +25,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
+use crate::adapter::preset_wire::{build_id, build_name, pick};
 use crate::backup::backup_before_write;
 use crate::character::database_dir;
 use crate::inspect::{build_view, InspectDb};
@@ -71,23 +72,6 @@ pub struct ImportResult {
 }
 
 // ———————— 读侧 helpers ————————
-
-/// 4.1 起客户端写入的预设用 PascalCase（Id/Name/Root/Items），旧档与本项目写入用 camelCase；
-/// 读侧两种都认，写侧沿用本项目既有 camelCase。
-fn pick<'a>(v: &'a Value, lower: &str, upper: &str) -> Option<&'a Value> {
-    v.get(lower).or_else(|| v.get(upper))
-}
-
-/// build id：本项目写侧用 "id" 键（preset_add 先例），读侧兼容 "Id" 与 "_id" 回退
-fn build_id(b: &Value) -> Option<&str> {
-    pick(b, "id", "Id")
-        .and_then(|v| v.as_str())
-        .or_else(|| b.get("_id").and_then(|v| v.as_str()))
-}
-
-fn build_name(b: &Value) -> Option<&str> {
-    pick(b, "name", "Name").and_then(|v| v.as_str())
-}
 
 fn find_build<'a>(builds: &'a [Value], id: &str) -> Option<&'a Value> {
     builds.iter().find(|b| build_id(b) == Some(id))

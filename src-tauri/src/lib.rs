@@ -5,6 +5,7 @@
 //! （IPC 通道冒号改为命令名下划线，前端由 src/lib/ipc.ts 屏蔽差异）。
 //! 任何写档案命令执行前必须先落备份（领域铁律：备份先行）。
 
+mod adapter;
 mod announcement;
 mod ai;
 mod atomic;
@@ -13,6 +14,8 @@ mod db;
 mod indexer;
 mod download;
 mod examine;
+mod expansion;
+mod archives;
 mod icons;
 mod modclean;
 mod migrate;
@@ -772,7 +775,11 @@ pub fn run() {
             ai::ai_get_config, ai::ai_set_config, ai::ai_set_key, ai::ai_clear_key, ai::ai_detect_ollama,
             ai::ai_test_connection, ai::ai_chat,
             clothing::clothing_load, clothing::clothing_save,
-    examine::examine_status, examine::examine_all,
+            examine::examine_status, examine::examine_all,
+        expansion::expansions_load, expansion::expansions_set_balance,
+        expansion::expansions_set_owned, expansion::expansions_set_pieces,
+        expansion::expansions_art,
+        archives::prestige_load, archives::flea_load,
     modclean::mods_scan, modclean::mods_clean,
     icons::icons_cached, icons::icons_ensure, icons::icons_stat,
             arsenal::arsenal_load, arsenal::arsenal_apply,

@@ -8,6 +8,7 @@ export default tseslint.config(
     ignores: [
       '.svelte-kit/**',
       'node_modules/**',
+      'target/**',
       'src-tauri/target/**',
       'installer/src-tauri/target/**',
       '.legacy/**',
