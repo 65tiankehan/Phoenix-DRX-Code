@@ -151,14 +151,25 @@ pub(crate) fn database_dir(app: &AppHandle) -> Option<String> {
 /// `Math.Clamp(prestigeLevel - 1, 0, elements.Count - 1)` 取档位，所以上限就是 elements 数。
 /// 纯函数便于单测；结构缺失或非法返回 0（前端据此禁用编辑，不猜一个上限出来）。
 pub(crate) fn parse_prestige_max(txt: &str) -> i64 {
-    serde_json::from_str::<Value>(txt)
-        .ok()
-        .and_then(|v| {
-            v.get("elements")
-                .and_then(|e| e.as_array())
-                .map(|a| a.len())
-        })
-        .unwrap_or(0) as i64
+    prestige_max_from_text(txt).unwrap_or(0)
+}
+
+/// 与 `parse_prestige_max` 同源，但把「模板读不到 / 无有效档位」保留为未知，供写前拒绝使用。
+pub(crate) fn prestige_max_from_text(txt: &str) -> Option<i64> {
+    let n = serde_json::from_str::<Value>(txt)
+        .ok()?
+        .get("elements")
+        .and_then(Value::as_array)
+        .map(|a| a.len() as i64)?;
+    (n > 0).then_some(n)
+}
+
+/// 写路径专用的上限读取：不再把读失败悄悄折算成 0，调用方必须明确拒绝。
+pub(crate) fn prestige_max_checked(app: &AppHandle) -> Result<i64, String> {
+    let dir = database_dir(app).ok_or_else(|| "没有读到 SPT 服务器的数据目录".to_string())?;
+    let txt = fs::read_to_string(Path::new(&dir).join("templates").join("prestige.json"))
+        .map_err(|_| "没有读到当前服务器的转生等级上限模板".to_string())?;
+    prestige_max_from_text(&txt).ok_or_else(|| "当前服务器的转生等级上限模板没有有效档位".to_string())
 }
 
 /// 读当前服务器 `templates/prestige.json` 求转生上限；读不到返回 0

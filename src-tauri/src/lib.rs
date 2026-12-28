@@ -779,7 +779,7 @@ pub fn run() {
         expansion::expansions_load, expansion::expansions_set_balance,
         expansion::expansions_set_owned, expansion::expansions_set_pieces,
         expansion::expansions_art,
-        archives::prestige_load, archives::flea_load,
+        archives::prestige_load, archives::prestige_set_level, archives::flea_load,
     modclean::mods_scan, modclean::mods_clean,
     icons::icons_cached, icons::icons_ensure, icons::icons_stat,
             arsenal::arsenal_load, arsenal::arsenal_apply,

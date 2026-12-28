@@ -628,9 +628,9 @@
     },
     {
       "id": "handoff-nav-arrows-resident",
-      "say": "底部导航左右箭头已改为常驻控件，无溢出时禁用，尚待整页复验",
+      "say": "底部导航左右箭头已改为常驻控件，无溢出时禁用，修复已随正式页稿图提交",
       "doc": "docs/guides/交接-下一批-转生等级与导航箭头.md",
-      "anchor": "去掉左右 `.nav-step` 外层的溢出条件",
+      "anchor": "左右箭头常驻，无溢出时 `disabled`",
       "probe": {
         "kind": "grep",
         "path": "src/lib/components/PhxDock.svelte",
@@ -639,15 +639,15 @@
       }
     },
     {
-      "id": "handoff-prestige-level-edit-not-wired",
-      "say": "专职转生档案页仍是只读，档内转生等级编辑尚未接入",
+      "id": "prestige-level-edit-wired",
+      "say": "专职转生档案页已接入档内转生等级编辑，经真实窄写命令保存",
       "doc": "docs/guides/交接-下一批-转生等级与导航箭头.md",
-      "anchor": "只交付了设计方案，未写生产代码、未改后端",
+      "anchor": "专职转生档案页已接入档内转生等级编辑（2026-12-28，工作树增量，尚未发版）",
       "probe": {
         "kind": "grep",
         "path": "src/routes/prestige/+page.svelte",
-        "pattern": "phxChar\\.(save|prestigePrepare)|phxPrestige\\.(set|save|update|write)|档内转生等级",
-        "expect": "absent"
+        "pattern": "phxPrestige\\.setLevel\\(",
+        "expect": "present"
       }
     }
   ]

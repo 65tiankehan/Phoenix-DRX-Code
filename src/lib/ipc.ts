@@ -1337,7 +1337,7 @@ export const phxExpansions = {
   art: (key: string): Promise<string> => invoke('expansions_art', { key })
 }
 
-/** 只读档案：字段对应 src-tauri/src/archives.rs 的 serde camelCase 输出。 */
+/** 档案转生：字段对应 src-tauri/src/archives.rs 的 serde camelCase 输出。 */
 export interface PhxPrestigeClaim {
   stage: number
   id: string
@@ -1354,10 +1354,22 @@ export interface PhxPrestigeOverview {
   levels: PhxPrestigeLevels
   selectedMode: string | null
   unknownRecords: number
+  /** 当前 PMC 存下的「档内转生等级」；不读服务器或战局里的临时画面。 */
+  prestigeLevel: number | null
+  /** SPT 5 服务器模板的有效档位上限；读不到为 null，不代表上限为 0。 */
+  prestigeMax: number | null
+}
+export interface PhxPrestigeLevelSaved {
+  level: number
+  backupPath: string
+  overview: PhxPrestigeOverview
 }
 export const phxPrestige = {
-  /** 只读当前存档的转生记录；不发任何写入或转生命令。 */
-  load: (): Promise<PhxPrestigeOverview> => invoke('prestige_load')
+  /** 读取当前存档的转生记录与 PMC 档内等级。 */
+  load: (): Promise<PhxPrestigeOverview> => invoke('prestige_load'),
+  /** 只改 PMC 档内等级；expectedLevel 是用户看到的已存值，落盘前会先备份并核对是否被别处改动。 */
+  setLevel: (expectedLevel: number, targetLevel: number): Promise<PhxPrestigeLevelSaved> =>
+    invoke('prestige_set_level', { expectedLevel, targetLevel })
 }
 
 export interface PhxFleaOffer {
