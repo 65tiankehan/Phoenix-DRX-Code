@@ -52,6 +52,49 @@
   --phx-on-accent: #ffffff;
   /* 标题栏关闭按钮 hover 底：Windows 红，浅色系换深一档 */
   --phx-win-close: #c42b1c;
+  /* Ember 档案主题：暖黑底、分层炭色、熔橙主强调与暖金状态（参考 SENTINEL / VODKA ember 皮肤）。 */
+  --phx-ember-bg: #0c0b0a;
+  --phx-ember-elevated: #141210;
+  --phx-ember-surface: #1c1917;
+  --phx-ember-hover: #26221f;
+  --phx-ember-border: #2a2522;
+  --phx-ember-border-strong: #433b35;
+  --phx-ember-fg: #f5f2ee;
+  --phx-ember-muted: #a89f96;
+  --phx-ember-subtle: #736a62;
+  --phx-ember-accent: #f97316;
+  --phx-ember-accent-fg: #140900;
+  --phx-ember-warn: #fbbf24;
+  --phx-ember-ok: #4ade80;
+  --phx-ember-danger: #f87171;
+  /* 九套可选档案配色（参考 VODKA 主题表）：这里只登记色板常量，活动主题由 data-skin 选择。 */
+  --phx-pal-ember-bg: #0c0b0a; --phx-pal-ember-raised: #141210; --phx-pal-ember-surface: #1c1917; --phx-pal-ember-hover: #26221f;
+  --phx-pal-ember-border: #2a2522; --phx-pal-ember-strong: #433b35; --phx-pal-ember-fg: #f5f2ee; --phx-pal-ember-muted: #a89f96; --phx-pal-ember-subtle: #736a62;
+  --phx-pal-ember-accent: #f97316; --phx-pal-ember-accent-fg: #140900; --phx-pal-ember-ok: #4ade80; --phx-pal-ember-warn: #fbbf24; --phx-pal-ember-danger: #f87171;
+  --phx-pal-obsidian-bg: #0c0c0c; --phx-pal-obsidian-raised: #121212; --phx-pal-obsidian-surface: #181818; --phx-pal-obsidian-hover: #222222;
+  --phx-pal-obsidian-border: #262626; --phx-pal-obsidian-strong: #3e3e3e; --phx-pal-obsidian-fg: #f2f2f2; --phx-pal-obsidian-muted: #a3a3a3; --phx-pal-obsidian-subtle: #6e6e6e;
+  --phx-pal-obsidian-accent: #f5f5f5; --phx-pal-obsidian-accent-fg: #0c0c0c; --phx-pal-obsidian-ok: #7fa68a; --phx-pal-obsidian-warn: #bfa06c; --phx-pal-obsidian-danger: #bf7575;
+  --phx-pal-paper-bg: #f7f6f3; --phx-pal-paper-raised: #fdfdfc; --phx-pal-paper-surface: #efede8; --phx-pal-paper-hover: #e5e2db;
+  --phx-pal-paper-border: #dedbd4; --phx-pal-paper-strong: #b5b0a6; --phx-pal-paper-fg: #141413; --phx-pal-paper-muted: #52504c; --phx-pal-paper-subtle: #827f78;
+  --phx-pal-paper-accent: #141413; --phx-pal-paper-accent-fg: #fdfdfc; --phx-pal-paper-ok: #3f6b4b; --phx-pal-paper-warn: #7e5b20; --phx-pal-paper-danger: #943d3d;
+  --phx-pal-vice-bg: #0b0714; --phx-pal-vice-raised: #140d21; --phx-pal-vice-surface: #1d132e; --phx-pal-vice-hover: #291c40;
+  --phx-pal-vice-border: #32224c; --phx-pal-vice-strong: #5a3880; --phx-pal-vice-fg: #fff6fb; --phx-pal-vice-muted: #c4b1d8; --phx-pal-vice-subtle: #8771a1;
+  --phx-pal-vice-accent: #ff4d8d; --phx-pal-vice-accent-fg: #160510; --phx-pal-vice-ok: #2ee6c5; --phx-pal-vice-warn: #ffb454; --phx-pal-vice-danger: #ff5c6c;
+  --phx-pal-ocean-bg: #06111a; --phx-pal-ocean-raised: #0b1b29; --phx-pal-ocean-surface: #112638; --phx-pal-ocean-hover: #19354d;
+  --phx-pal-ocean-border: #1f3f59; --phx-pal-ocean-strong: #32688f; --phx-pal-ocean-fg: #eef9ff; --phx-pal-ocean-muted: #9dc3d8; --phx-pal-ocean-subtle: #6289a1;
+  --phx-pal-ocean-accent: #18e0d0; --phx-pal-ocean-accent-fg: #04151a; --phx-pal-ocean-ok: #3ef0a8; --phx-pal-ocean-warn: #ffc266; --phx-pal-ocean-danger: #ff667a;
+  --phx-pal-leonida-bg: #120a0d; --phx-pal-leonida-raised: #1c1015; --phx-pal-leonida-surface: #28171e; --phx-pal-leonida-hover: #362029;
+  --phx-pal-leonida-border: #472a36; --phx-pal-leonida-strong: #754356; --phx-pal-leonida-fg: #fff5ee; --phx-pal-leonida-muted: #d1aeb9; --phx-pal-leonida-subtle: #966e7b;
+  --phx-pal-leonida-accent: #ff9442; --phx-pal-leonida-accent-fg: #1a0a04; --phx-pal-leonida-ok: #34e0b8; --phx-pal-leonida-warn: #ffd166; --phx-pal-leonida-danger: #ff4f79;
+  --phx-pal-zinc-bg: #18181b; --phx-pal-zinc-raised: #1f1f23; --phx-pal-zinc-surface: #27272c; --phx-pal-zinc-hover: #313138;
+  --phx-pal-zinc-border: #32323a; --phx-pal-zinc-strong: #4d4d59; --phx-pal-zinc-fg: #f4f4f6; --phx-pal-zinc-muted: #a1a1aa; --phx-pal-zinc-subtle: #71717a;
+  --phx-pal-zinc-accent: #f4f4f6; --phx-pal-zinc-accent-fg: #18181b; --phx-pal-zinc-ok: #7ea68d; --phx-pal-zinc-warn: #c2a46e; --phx-pal-zinc-danger: #c67d81;
+  --phx-pal-chalk-bg: #e6e6e4; --phx-pal-chalk-raised: #f0f0ee; --phx-pal-chalk-surface: #dcdcd9; --phx-pal-chalk-hover: #d0d0cc;
+  --phx-pal-chalk-border: #c4c4c0; --phx-pal-chalk-strong: #92928d; --phx-pal-chalk-fg: #171717; --phx-pal-chalk-muted: #4a4a48; --phx-pal-chalk-subtle: #72726f;
+  --phx-pal-chalk-accent: #1a1a1a; --phx-pal-chalk-accent-fg: #f5f5f3; --phx-pal-chalk-ok: #386144; --phx-pal-chalk-warn: #755318; --phx-pal-chalk-danger: #8c3838;
+  --phx-pal-ink-bg: #000000; --phx-pal-ink-raised: #080808; --phx-pal-ink-surface: #111111; --phx-pal-ink-hover: #1d1d1d;
+  --phx-pal-ink-border: #2c2c2c; --phx-pal-ink-strong: #686868; --phx-pal-ink-fg: #ffffff; --phx-pal-ink-muted: #c2c2c2; --phx-pal-ink-subtle: #808080;
+  --phx-pal-ink-accent: #ffffff; --phx-pal-ink-accent-fg: #000000; --phx-pal-ink-ok: #ffffff; --phx-pal-ink-warn: #b8b8b8; --phx-pal-ink-danger: #ffffff;
 
   /* ---- 形状 / 阴影 / 布局（5） ---- */
   --phx-r-win: 12px;
@@ -541,7 +584,7 @@ button:active {
   position: fixed;
   inset: 0;
   z-index: var(--phx-z-modal);
-  background: #070708;
+  background: var(--skin-bg, #070708);
   /* 同 .sp：fixed 层自备同款圆角，逃出 .shell 裁剪 */
   border-radius: var(--phx-r-win);
   overflow: hidden;
@@ -640,7 +683,7 @@ button:active {
   justify-content: center;
   border-radius: 36px;
   background: linear-gradient(135deg, var(--phx-orange), var(--phx-yellow));
-  color: #2e1065;
+  color: var(--skin-accent-ink, #2e1065);
 }
 
 .ob-tile svg {
@@ -654,7 +697,7 @@ button:active {
   inset: -18px;
   z-index: -1;
   border-radius: 48px;
-  background: linear-gradient(135deg, rgba(167, 139, 250, 0.35), rgba(196, 181, 253, 0.2));
+  background: color-mix(in srgb, var(--skin-accent, #a78bfa) 30%, transparent);
   filter: blur(40px);
 }
 

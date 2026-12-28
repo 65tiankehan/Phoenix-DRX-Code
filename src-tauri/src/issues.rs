@@ -513,8 +513,10 @@ fn scan_issues(raw: &Value, ctx: &IssuesCtx) -> Vec<IssueRow> {
                         continue;
                     }
                     if status_num(&tstatus) < status_num(req) {
-                        let mut r =
-                            issue(&format!("quest-status:{}:{}", qid, target_qid), "quest-status");
+                        let mut r = issue(
+                            &format!("quest-status:{}:{}:{}", qid, idx, target_qid),
+                            "quest-status",
+                        );
                         r.quest_name = Some(quest_name.clone());
                         r.quest_trader_name = Some(quest_trader.clone());
                         r.target_quest_name = Some(quest_display_name(ctx, target_qid));
@@ -543,8 +545,10 @@ fn scan_issues(raw: &Value, ctx: &IssuesCtx) -> Vec<IssueRow> {
                         if req < 1 {
                             continue;
                         }
-                        let mut r =
-                            issue(&format!("quest-loyalty:{}:{}", qid, tid), "quest-loyalty");
+                        let mut r = issue(
+                            &format!("quest-loyalty:{}:{}:{}", qid, idx, tid),
+                            "quest-loyalty",
+                        );
                         r.quest_name = Some(quest_name.clone());
                         r.quest_trader_name = Some(quest_trader.clone());
                         r.target_trader_name = Some(trader_display_name(ctx, tid));
@@ -566,8 +570,10 @@ fn scan_issues(raw: &Value, ctx: &IssuesCtx) -> Vec<IssueRow> {
                         if req < 0.01 {
                             continue;
                         }
-                        let mut r =
-                            issue(&format!("quest-standing:{}:{}", qid, tid), "quest-standing");
+                        let mut r = issue(
+                            &format!("quest-standing:{}:{}:{}", qid, idx, tid),
+                            "quest-standing",
+                        );
                         r.quest_name = Some(quest_name.clone());
                         r.quest_trader_name = Some(quest_trader.clone());
                         r.target_trader_name = Some(trader_display_name(ctx, tid));
@@ -579,6 +585,10 @@ fn scan_issues(raw: &Value, ctx: &IssuesCtx) -> Vec<IssueRow> {
             }
         }
     }
+    // 任务模板可为同一任务、同一商人配置多条独立条件；条件序号已进入 id。
+    // 对 mod 追加的重复 qid 条目，同一问题仍只返回一次，保证列表 key 唯一。
+    let mut seen = HashSet::new();
+    rows.retain(|r| seen.insert(r.id.clone()));
     rows
 }
 

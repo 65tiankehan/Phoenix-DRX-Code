@@ -4394,14 +4394,15 @@ const boxCells = $derived(boxView ? [...Array(boxView.rows * boxView.cols).keys(
   /* 入口用紫色：批量操作与「添加物品 / 切换列表 / 清空仓库」的单件动作分档 */
   .btn.org {
     color: var(--phx-orange);
-    border-color: rgba(167, 139, 250, 0.36);
+    border-color: color-mix(in srgb, var(--phx-orange) 40%, transparent);
     background: var(--phx-orange-dim);
   }
-  .btn.org:not(:disabled):hover { background: rgba(167, 139, 250, 0.24); }
+  .btn.org:not(:disabled):hover { background: color-mix(in srgb, var(--phx-orange) 24%, transparent); }
   .btn.org-go {
     background: var(--phx-accent);
     border-color: transparent;
-    color: #001426;
+    color: var(--skin-accent-ink);
+    -webkit-text-fill-color: var(--skin-accent-ink);
     font-weight: 600;
   }
   .btn.org-go:disabled { opacity: 0.45; }

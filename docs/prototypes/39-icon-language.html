@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Phoenix 图标语言 · 九色响应提案</title>
+<style>
+  :root {
+    --phx-win-bg:#0c0b0a; --phx-surface:#141210; --phx-panel:#1c1917; --phx-hover:#26221f;
+    --phx-border:#2a2522; --phx-border-strong:#433b35; --phx-text:#f5f2ee; --phx-text-2:#a89f96; --phx-text-3:#736a62;
+    --phx-accent:#f97316; --phx-on-accent:#140900; --phx-warn:#fbbf24; --phx-ok:#4ade80; --phx-danger:#f87171;
+    --font:-apple-system,'Segoe UI Variable','Segoe UI','Microsoft YaHei UI',sans-serif;
+    --mono:ui-monospace,Consolas,monospace;
+    --i-ember-bg:#0c0b0a; --i-ember-raised:#141210; --i-ember-border:#2a2522; --i-ember-fg:#f5f2ee; --i-ember-muted:#a89f96; --i-ember-accent:#f97316; --i-ember-on:#140900;
+    --i-obsidian-bg:#0c0c0c; --i-obsidian-raised:#121212; --i-obsidian-border:#262626; --i-obsidian-fg:#f2f2f2; --i-obsidian-muted:#a3a3a3; --i-obsidian-accent:#f5f5f5; --i-obsidian-on:#0c0c0c;
+    --i-paper-bg:#f7f6f3; --i-paper-raised:#fdfdfc; --i-paper-border:#dedbd4; --i-paper-fg:#141413; --i-paper-muted:#52504c; --i-paper-accent:#141413; --i-paper-on:#fdfdfc;
+    --i-vice-bg:#0b0714; --i-vice-raised:#140d21; --i-vice-border:#32224c; --i-vice-fg:#fff6fb; --i-vice-muted:#c4b1d8; --i-vice-accent:#ff4d8d; --i-vice-on:#160510;
+    --i-ocean-bg:#06111a; --i-ocean-raised:#0b1b29; --i-ocean-border:#1f3f59; --i-ocean-fg:#eef9ff; --i-ocean-muted:#9dc3d8; --i-ocean-accent:#18e0d0; --i-ocean-on:#04151a;
+    --i-leonida-bg:#120a0d; --i-leonida-raised:#1c1015; --i-leonida-border:#472a36; --i-leonida-fg:#fff5ee; --i-leonida-muted:#d1aeb9; --i-leonida-accent:#ff9442; --i-leonida-on:#1a0a04;
+    --i-zinc-bg:#18181b; --i-zinc-raised:#1f1f23; --i-zinc-border:#32323a; --i-zinc-fg:#f4f4f6; --i-zinc-muted:#a1a1aa; --i-zinc-accent:#f4f4f6; --i-zinc-on:#18181b;
+    --i-chalk-bg:#e6e6e4; --i-chalk-raised:#f0f0ee; --i-chalk-border:#c4c4c0; --i-chalk-fg:#171717; --i-chalk-muted:#4a4a48; --i-chalk-accent:#1a1a1a; --i-chalk-on:#f5f5f3;
+    --i-ink-bg:#000000; --i-ink-raised:#080808; --i-ink-border:#2c2c2c; --i-ink-fg:#ffffff; --i-ink-muted:#c2c2c2; --i-ink-accent:#ffffff; --i-ink-on:#000000;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#050505;font-family:var(--font);color:var(--phx-text);-webkit-font-smoothing:antialiased}
+  body{display:grid;place-items:center;min-height:100vh;padding:24px}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+  .app{width:1440px;height:1000px;position:relative;overflow:hidden;border-radius:12px;border:1px solid #211d1a;background:
+    radial-gradient(780px 430px at 100% -4%,color-mix(in srgb,var(--phx-accent) 14%,transparent),transparent 67%),
+    radial-gradient(700px 360px at -5% 106%,color-mix(in srgb,var(--phx-warn) 5%,transparent),transparent 72%),var(--phx-win-bg);padding:28px 36px}
+  .app::before{content:'PHOENIX';position:absolute;right:-14px;bottom:-96px;font:italic 900 300px/0.8 var(--font);letter-spacing:-.085em;color:var(--phx-text);opacity:.026;pointer-events:none}
+  svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .sprite{position:absolute;width:0;height:0;overflow:hidden}
+  .topline{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+  .brand{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:800;letter-spacing:.2em;color:var(--phx-text-2)}
+  .brand-mark{display:grid;place-items:center;width:27px;height:27px;border-radius:6px;background:var(--phx-accent);color:var(--phx-on-accent);font:italic 900 21px/1 var(--font);letter-spacing:-.08em;padding-right:2px}
+  .brand small{font-size:9px;color:var(--phx-accent);letter-spacing:.16em;margin-left:2px}
+  .osmeta{display:flex;gap:8px;align-items:center;color:var(--phx-text-3);font:700 9px/1 var(--mono);letter-spacing:.1em}
+  .osmeta b{color:var(--phx-warn);font-weight:700}
+  header{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+  .kicker{color:var(--phx-accent);font:800 10px/1 var(--font);letter-spacing:.19em;margin-bottom:9px}
+  h1{margin:0;font-size:43px;line-height:1.05;letter-spacing:-1.3px;font-weight:850;color:var(--phx-text)}
+  h1 em{font-style:italic;color:var(--phx-accent);font-weight:800}
+  .lead{margin:9px 0 0;font-size:12.5px;color:var(--phx-text-2);letter-spacing:.1px}
+  .specs{display:flex;gap:7px;padding-bottom:3px}
+  .spec{display:flex;flex-direction:column;gap:4px;padding:7px 11px;border:1px solid var(--phx-border);border-radius:6px;background:color-mix(in srgb,var(--phx-surface) 82%,transparent)}
+  .spec b{font:750 11px/1 var(--mono);color:var(--phx-text);letter-spacing:.02em}
+  .spec span{font-size:8px;font-weight:700;color:var(--phx-text-3);letter-spacing:.08em;text-transform:uppercase}
+  .showcase{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;margin-bottom:15px}
+  .panel{position:relative;overflow:hidden;border:1px solid var(--phx-border);border-radius:12px;background:var(--phx-surface)}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px 0}
+  .panel-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:var(--phx-text);letter-spacing:.05px}
+  .panel-title i{display:block;width:3px;height:12px;border-radius:1px;background:var(--phx-accent)}
+  .panel-note{font-size:10px;color:var(--phx-text-3);font-weight:600}
+  .dock-wrap{padding:13px 14px 15px}
+  .dock{display:flex;align-items:center;justify-content:space-between;height:76px;padding:8px 10px;border:1px solid var(--phx-border-strong);border-radius:13px;background:var(--phx-panel)}
+  .dock-brand{display:grid;place-items:center;width:32px;height:32px;margin:0 4px 0 2px;border-radius:7px;background:var(--phx-accent);color:var(--phx-on-accent);font:italic 900 25px/1 var(--font);padding-right:2px}
+  .dock-sep{width:1px;height:26px;background:var(--phx-border-strong);margin:0 4px 0 0}
+  .dock-arrow{color:var(--phx-text-3);width:17px;height:17px;margin:0 4px}
+  .navitem{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:61px;height:56px;border-radius:8px;color:var(--phx-text-2);font-size:10.5px;font-weight:650;transition:color .15s,background .15s}
+  .navitem svg{width:21px;height:21px}
+  .navitem:hover{color:var(--phx-text);background:var(--phx-hover)}
+  .navitem.on{background:var(--phx-accent);color:var(--phx-on-accent);font-weight:800}
+  .actions-body{padding:13px 16px 15px}
+  .action-row{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border:1px solid var(--phx-border-strong);border-radius:6px;background:var(--phx-panel);color:var(--phx-text);font-size:11.5px;font-weight:750}
+  .btn svg{width:16px;height:16px;stroke-width:2}
+  .btn.primary{background:var(--phx-accent);border-color:var(--phx-accent);color:var(--phx-on-accent);font-weight:800}
+  .btn.danger{color:var(--phx-danger);border-color:color-mix(in srgb,var(--phx-danger) 38%,var(--phx-border));background:transparent}
+  .state-row{display:flex;gap:7px;margin-top:11px}
+  .status{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 9px;border-radius:5px;border:1px solid var(--phx-border);background:var(--phx-panel);font-size:10px;font-weight:650;color:var(--phx-text-2)}
+  .status i{display:block;width:6px;height:6px;border-radius:50%;background:currentColor}
+  .status.ok{color:var(--phx-ok)} .status.warn{color:var(--phx-warn)} .status.bad{color:var(--phx-danger)}
+  .status small{color:var(--phx-text-2);font-size:10px;font-weight:600}
+  .glyph-row{display:flex;align-items:center;gap:8px;margin-top:11px;padding-top:11px;border-top:1px solid var(--phx-border)}
+  .glyph{display:grid;place-items:center;width:29px;height:29px;border-radius:7px;border:1px solid color-mix(in srgb,var(--phx-accent) 38%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 14%,transparent);color:var(--phx-accent)}
+  .glyph svg{width:16px;height:16px}
+  .glyph.neutral{border-color:var(--phx-border);background:var(--phx-panel);color:var(--phx-text-2)}
+  .glyph.red{border-color:color-mix(in srgb,var(--phx-danger) 35%,var(--phx-border));background:color-mix(in srgb,var(--phx-danger) 10%,transparent);color:var(--phx-danger)}
+  .glyph.plain{border-color:transparent;background:transparent;color:var(--phx-text-2)}
+  .glyph-note{margin-left:auto;font-size:9.5px;color:var(--phx-text-3);font-weight:600}
+  .section-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 9px}
+  .section-head h2{margin:0;font-size:12px;font-weight:800;color:var(--phx-text);letter-spacing:.06em}
+  .section-head span{font-size:10px;color:var(--phx-text-3);font-weight:600}
+  .themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .theme{position:relative;height:147px;padding:14px 15px;border:1px solid var(--t-border);border-radius:11px;background:var(--t-bg);color:var(--t-fg);overflow:hidden}
+  .theme::after{content:'';position:absolute;right:-30px;top:-38px;width:130px;height:130px;border-radius:50%;border:1px solid color-mix(in srgb,var(--t-accent) 18%,transparent);pointer-events:none}
+  .theme-top{display:flex;align-items:flex-start;justify-content:space-between;position:relative;z-index:1}
+  .theme-name{font-size:18px;font-weight:820;letter-spacing:-.3px;line-height:1}
+  .theme-desc{font-size:10px;color:var(--t-muted);margin-top:5px;letter-spacing:.2px}
+  .scheme{font:700 8px/1 var(--mono);color:var(--t-accent);border:1px solid color-mix(in srgb,var(--t-accent) 45%,var(--t-border));border-radius:4px;padding:4px 6px;letter-spacing:.08em}
+  .theme-mid{display:flex;align-items:center;gap:8px;margin-top:14px;position:relative;z-index:1}
+  .tile-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:8px;background:var(--t-accent);color:var(--t-on)}
+  .tile-icon svg{width:19px;height:19px;stroke-width:2}
+  .tile-soft{display:grid;place-items:center;width:35px;height:35px;border-radius:8px;border:1px solid var(--t-border);background:var(--t-raised);color:var(--t-muted)}
+  .tile-soft.active{border-color:color-mix(in srgb,var(--t-accent) 44%,var(--t-border));background:color-mix(in srgb,var(--t-accent) 12%,var(--t-raised));color:var(--t-accent)}
+  .tile-soft svg{width:18px;height:18px}
+  .tbar{margin-left:4px;height:4px;flex:1;border-radius:2px;background:var(--t-raised);overflow:hidden}
+  .tbar i{display:block;width:58%;height:100%;border-radius:2px;background:var(--t-accent)}
+  .swatches{display:flex;gap:4px;margin-left:7px}
+  .swatches i{width:10px;height:10px;border-radius:50%;border:1px solid var(--t-border)}
+  .theme-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:13px;padding-top:10px;border-top:1px solid var(--t-border);position:relative;z-index:1}
+  .mini-actions{display:flex;align-items:center;gap:10px;color:var(--t-accent)}
+  .mini-actions svg{width:15px;height:15px}
+  .mini-actions .dim{color:var(--t-muted)}
+  .theme.explain{display:flex;flex-direction:column;justify-content:center;background:var(--phx-surface);border-color:var(--phx-border)}
+  .theme.explain::after{display:none}
+  .explain h3{margin:0 0 7px;font-size:15px;color:var(--phx-text);font-weight:800}
+  .explain p{margin:0;color:var(--phx-text-2);font-size:10.5px;line-height:1.7}
+  .explain p b{color:var(--phx-accent);font-weight:750}
+  @each{s}
+  .t-ember{--t-bg:var(--i-ember-bg);--t-raised:var(--i-ember-raised);--t-border:var(--i-ember-border);--t-fg:var(--i-ember-fg);--t-muted:var(--i-ember-muted);--t-accent:var(--i-ember-accent);--t-on:var(--i-ember-on)}
+  .t-obsidian{--t-bg:var(--i-obsidian-bg);--t-raised:var(--i-obsidian-raised);--t-border:var(--i-obsidian-border);--t-fg:var(--i-obsidian-fg);--t-muted:var(--i-obsidian-muted);--t-accent:var(--i-obsidian-accent);--t-on:var(--i-obsidian-on)}
+  .t-paper{--t-bg:var(--i-paper-bg);--t-raised:var(--i-paper-raised);--t-border:var(--i-paper-border);--t-fg:var(--i-paper-fg);--t-muted:var(--i-paper-muted);--t-accent:var(--i-paper-accent);--t-on:var(--i-paper-on)}
+  .t-vice{--t-bg:var(--i-vice-bg);--t-raised:var(--i-vice-raised);--t-border:var(--i-vice-border);--t-fg:var(--i-vice-fg);--t-muted:var(--i-vice-muted);--t-accent:var(--i-vice-accent);--t-on:var(--i-vice-on)}
+  .t-ocean{--t-bg:var(--i-ocean-bg);--t-raised:var(--i-ocean-raised);--t-border:var(--i-ocean-border);--t-fg:var(--i-ocean-fg);--t-muted:var(--i-ocean-muted);--t-accent:var(--i-ocean-accent);--t-on:var(--i-ocean-on)}
+  .t-leonida{--t-bg:var(--i-leonida-bg);--t-raised:var(--i-leonida-raised);--t-border:var(--i-leonida-border);--t-fg:var(--i-leonida-fg);--t-muted:var(--i-leonida-muted);--t-accent:var(--i-leonida-accent);--t-on:var(--i-leonida-on)}
+  .t-zinc{--t-bg:var(--i-zinc-bg);--t-raised:var(--i-zinc-raised);--t-border:var(--i-zinc-border);--t-fg:var(--i-zinc-fg);--t-muted:var(--i-zinc-muted);--t-accent:var(--i-zinc-accent);--t-on:var(--i-zinc-on)}
+  .t-chalk{--t-bg:var(--i-chalk-bg);--t-raised:var(--i-chalk-raised);--t-border:var(--i-chalk-border);--t-fg:var(--i-chalk-fg);--t-muted:var(--i-chalk-muted);--t-accent:var(--i-chalk-accent);--t-on:var(--i-chalk-on)}
+  .t-ink{--t-bg:var(--i-ink-bg);--t-raised:var(--i-ink-raised);--t-border:var(--i-ink-border);--t-fg:var(--i-ink-fg);--t-muted:var(--i-ink-muted);--t-accent:var(--i-ink-accent);--t-on:var(--i-ink-on)}
+  .foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--phx-text-3);font-size:9px;font-weight:600;letter-spacing:.05em}
+  .foot b{color:var(--phx-text-2);font-weight:700}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true"><defs>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M9 20.5v-7h6v7"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c.4-4.2 3.3-6.5 7.5-6.5s7.1 2.3 7.5 6.5"/></symbol>
+  <symbol id="i-prestige" viewBox="0 0 24 24"><path d="M20 8a8.5 8.5 0 0 0-15.8-1M4 3v4h4M4 16a8.5 8.5 0 0 0 15.8 1M20 21v-4h-4"/><path d="m12 8 1.5 2.9 3.1.4-2.3 2.2.6 3.1-2.9-1.6-2.9 1.6.6-3.1-2.3-2.2 3.1-.4z"/></symbol>
+  <symbol id="i-flea" viewBox="0 0 24 24"><path d="M20.5 13.2 13.2 20.5a1.7 1.7 0 0 1-2.4 0L3.5 13.2V3.5h9.7l7.3 7.3a1.7 1.7 0 0 1 0 2.4Z"/><circle cx="8" cy="8" r="1.25"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M3.5 6l1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8M3.5 18l1.2 1.2L7 16.8"/></symbol>
+  <symbol id="i-traders" viewBox="0 0 24 24"><path d="M5.5 8h13l1.3 12H4.2zM9 8V6.2a3 3 0 0 1 6 0V8"/></symbol>
+  <symbol id="i-hideout" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M8 20.5v-8h8v8M12 15.5v2"/></symbol>
+  <symbol id="i-stash" viewBox="0 0 24 24"><path d="M3.5 8 12 3l8.5 5v10L12 21l-8.5-3zM3.5 8l8.5 3 8.5-3M12 11v10M7.8 5.5l8.4 3"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-backup" viewBox="0 0 24 24"><path d="M4 10a8.2 8.2 0 1 1 2.3 8.4M4 4v6h6M12 7.5v5l3.2 2"/></symbol>
+  <symbol id="i-account" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.4-1.8 1.4-2.5 3-2.5s2.6.7 3 2.5M14 10h4M14 14h3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h7M16 7h4M4 17h3M12 17h8"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.3v.3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.7-3.7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 6-2.5 7.5h17C20.5 15 18 15 18 9ZM9.5 20h5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h12l2 2v14H5zM8 4v6h8V4M8 20v-6h8v6"/><path d="m7.5 10.5 2 2 3.5-4"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 13v7h14v-7"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-4.7-8-10.4A4.6 4.6 0 0 1 12 6.5a4.6 4.6 0 0 1 8 3.1C20 15.3 12 20 12 20Z"/><path d="M3.5 12h4l1.5-3 3 6 2-5 1.5 2h5"/></symbol>
+  <symbol id="i-skill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+</defs></svg>
+<div class="app">
+  <div class="topline">
+    <div class="brand"><span class="brand-mark">P</span>PHOENIX <small>ICON LANGUAGE</small></div>
+    <div class="osmeta"><span>24 GRID</span><span>·</span><span>THEME REACTIVE</span><span>·</span><b>PROPOSAL 01</b></div>
+  </div>
+  <header>
+    <div><div class="kicker">ICON SYSTEM · 一套线条，九种性格</div><h1>让图标也跟着<em>主题呼吸。</em></h1><p class="lead">去掉各唱各调的彩色分类底，回到同一套克制的线性符号。颜色只表达层级、动作和状态。</p></div>
+    <div class="specs"><div class="spec"><b>24 × 24</b><span>Viewbox</span></div><div class="spec"><b>1.9 px</b><span>Stroke</span></div><div class="spec"><b>Round</b><span>Cap · Join</span></div><div class="spec"><b>Current</b><span>Inherit color</span></div></div>
+  </header>
+  <div class="showcase">
+    <section class="panel">
+      <div class="panel-head"><div class="panel-title"><i></i>主导航 · 新图标</div><div class="panel-note">当前主题 EMBER · 激活项用主强调色，其余全部退为暖灰</div></div>
+      <div class="dock-wrap">
+        <div class="dock">
+          <span class="dock-brand">P</span><i class="dock-sep"></i>
+          <button class="navitem"><svg><use href="#i-home"/></svg><span>首页</span></button>
+          <button class="navitem"><svg><use href="#i-user"/></svg><span>角色</span></button>
+          <button class="navitem"><svg><use href="#i-prestige"/></svg><span>转生</span></button>
+          <button class="navitem"><svg><use href="#i-flea"/></svg><span>跳蚤</span></button>
+          <button class="navitem"><svg><use href="#i-tasks"/></svg><span>任务</span></button>
+          <button class="navitem on"><svg><use href="#i-traders"/></svg><span>商人</span></button>
+          <button class="navitem"><svg><use href="#i-hideout"/></svg><span>藏身处</span></button>
+          <button class="navitem"><svg><use href="#i-stash"/></svg><span>仓库</span></button>
+          <button class="navitem"><svg><use href="#i-expand"/></svg><span>扩展</span></button>
+          <button class="navitem"><svg><use href="#i-star"/></svg><span>预设</span></button>
+          <button class="navitem"><svg><use href="#i-backup"/></svg><span>备份</span></button>
+          <button class="navitem"><svg><use href="#i-account"/></svg><span>账号</span></button>
+          <button class="navitem"><svg><use href="#i-settings"/></svg><span>设置</span></button>
+          <svg class="dock-arrow"><use href="#i-chevron"/></svg>
+        </div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div class="panel-title"><i></i>颜色职责</div><div class="panel-note">语义色不跟风</div></div>
+      <div class="actions-body">
+        <div class="action-row"><button class="btn primary"><svg><use href="#i-save"/></svg>保存修改</button><button class="btn"><svg><use href="#i-export"/></svg>导出</button><button class="btn danger"><svg><use href="#i-trash"/></svg>移除</button></div>
+        <div class="state-row"><span class="status ok"><i></i>已同步</span><span class="status warn"><i></i>待确认 <small>2</small></span><span class="status bad"><i></i>需处理</span></div>
+        <div class="glyph-row"><span class="glyph"><svg><use href="#i-tasks"/></svg></span><span class="glyph"><svg><use href="#i-heart"/></svg></span><span class="glyph"><svg><use href="#i-skill"/></svg></span><span class="glyph neutral"><svg><use href="#i-search"/></svg></span><span class="glyph neutral"><svg><use href="#i-bell"/></svg></span><span class="glyph red"><svg><use href="#i-trash"/></svg></span><span class="glyph plain"><svg><use href="#i-info"/></svg></span><span class="glyph-note">主题色 → 卡片 / 空白 → 中性 / 红 → 危险</span></div>
+      </div>
+    </section>
+  </div>
+  <div class="section-head"><h2>九套主题下的同一组图标</h2><span>不加滤镜、不重画；只继承当前主题的 accent · fg · muted 语义色</span></div>
+  <div class="themes">
+    <div class="theme t-ember"><div class="theme-top"><div><div class="theme-name">Ember</div><div class="theme-desc">暖黑 · 熔橙 · 默认</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-obsidian"><div class="theme-top"><div><div class="theme-name">Obsidian</div><div class="theme-desc">纯中性黑 · 银白</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-paper"><div class="theme-top"><div><div class="theme-name">Paper</div><div class="theme-desc">暖纸白 · 墨黑</div></div><span class="scheme">LIGHT</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-vice"><div class="theme-top"><div><div class="theme-name">Vice</div><div class="theme-desc">午夜紫 · 霓虹粉</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-ocean"><div class="theme-top"><div><div class="theme-name">Ocean</div><div class="theme-desc">深海蓝 · 青绿</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-leonida"><div class="theme-top"><div><div class="theme-name">Leonida</div><div class="theme-desc">迈阿密暮色 · 橘橙</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-zinc"><div class="theme-top"><div><div class="theme-name">Zinc</div><div class="theme-desc">冷调石墨灰 · 锌白</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-chalk"><div class="theme-top"><div><div class="theme-name">Chalk</div><div class="theme-desc">粉笔灰 · 石墨黑</div></div><span class="scheme">LIGHT</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+    <div class="theme t-ink"><div class="theme-top"><div><div class="theme-name">Ink</div><div class="theme-desc">纯黑 · 纯白高对比</div></div><span class="scheme">DARK</span></div><div class="theme-mid"><span class="tile-icon"><svg><use href="#i-home"/></svg></span><span class="tile-soft active"><svg><use href="#i-traders"/></svg></span><span class="tile-soft"><svg><use href="#i-hideout"/></svg></span><span class="tbar"><i></i></span></div><div class="theme-bottom"><div class="mini-actions"><svg><use href="#i-save"/></svg><svg><use href="#i-settings"/></svg><svg class="dim"><use href="#i-search"/></svg><svg class="dim"><use href="#i-info"/></svg></div><div class="swatches"><i style="background:var(--t-accent)"></i><i style="background:var(--t-fg)"></i><i style="background:var(--t-muted)"></i></div></div></div>
+  </div>
+  <div class="foot"><span><b>设计语言：</b>Lucide 式开放线框 · 统一 24 网格 · 不靠多色分类 · 不描拟物细节</span><span>PHOENIX-DRX / ICON PREVIEW · 2026-12-29</span></div>
+</div>
+</body>
+</html>

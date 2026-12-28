@@ -1,0 +1,90 @@
+/* 全局九套主题 · 单一皮肤入口。
+   选择结果写在 :root[data-skin]；这里把旧 --phx-* 语义色统一映射到同一套调色板，
+   所以首页、角色、转生、跳蚤、任务、仓库、标题栏、dock 与浮层共享同一主题。
+   色值只在 src/app.css 的 --phx-pal-* 声明；不在本文件另立色板。 */
+
+:root {
+  --skin-bg: var(--phx-pal-ember-bg);
+  --skin-raised: var(--phx-pal-ember-raised);
+  --skin-surface: var(--phx-pal-ember-surface);
+  --skin-hover: var(--phx-pal-ember-hover);
+  --skin-border: var(--phx-pal-ember-border);
+  --skin-strong: var(--phx-pal-ember-strong);
+  --skin-fg: var(--phx-pal-ember-fg);
+  --skin-muted: var(--phx-pal-ember-muted);
+  --skin-subtle: var(--phx-pal-ember-subtle);
+  --skin-accent: var(--phx-pal-ember-accent);
+  --skin-accent-ink: var(--phx-pal-ember-accent-fg);
+  --skin-ok: var(--phx-pal-ember-ok);
+  --skin-warn: var(--phx-pal-ember-warn);
+  --skin-danger: var(--phx-pal-ember-danger);
+}
+:root[data-skin='obsidian'] { --skin-bg:var(--phx-pal-obsidian-bg);--skin-raised:var(--phx-pal-obsidian-raised);--skin-surface:var(--phx-pal-obsidian-surface);--skin-hover:var(--phx-pal-obsidian-hover);--skin-border:var(--phx-pal-obsidian-border);--skin-strong:var(--phx-pal-obsidian-strong);--skin-fg:var(--phx-pal-obsidian-fg);--skin-muted:var(--phx-pal-obsidian-muted);--skin-subtle:var(--phx-pal-obsidian-subtle);--skin-accent:var(--phx-pal-obsidian-accent);--skin-accent-ink:var(--phx-pal-obsidian-accent-fg);--skin-ok:var(--phx-pal-obsidian-ok);--skin-warn:var(--phx-pal-obsidian-warn);--skin-danger:var(--phx-pal-obsidian-danger); }
+:root[data-skin='paper'] { --skin-bg:var(--phx-pal-paper-bg);--skin-raised:var(--phx-pal-paper-raised);--skin-surface:var(--phx-pal-paper-surface);--skin-hover:var(--phx-pal-paper-hover);--skin-border:var(--phx-pal-paper-border);--skin-strong:var(--phx-pal-paper-strong);--skin-fg:var(--phx-pal-paper-fg);--skin-muted:var(--phx-pal-paper-muted);--skin-subtle:var(--phx-pal-paper-subtle);--skin-accent:var(--phx-pal-paper-accent);--skin-accent-ink:var(--phx-pal-paper-accent-fg);--skin-ok:var(--phx-pal-paper-ok);--skin-warn:var(--phx-pal-paper-warn);--skin-danger:var(--phx-pal-paper-danger); }
+:root[data-skin='vice'] { --skin-bg:var(--phx-pal-vice-bg);--skin-raised:var(--phx-pal-vice-raised);--skin-surface:var(--phx-pal-vice-surface);--skin-hover:var(--phx-pal-vice-hover);--skin-border:var(--phx-pal-vice-border);--skin-strong:var(--phx-pal-vice-strong);--skin-fg:var(--phx-pal-vice-fg);--skin-muted:var(--phx-pal-vice-muted);--skin-subtle:var(--phx-pal-vice-subtle);--skin-accent:var(--phx-pal-vice-accent);--skin-accent-ink:var(--phx-pal-vice-accent-fg);--skin-ok:var(--phx-pal-vice-ok);--skin-warn:var(--phx-pal-vice-warn);--skin-danger:var(--phx-pal-vice-danger); }
+:root[data-skin='ocean'] { --skin-bg:var(--phx-pal-ocean-bg);--skin-raised:var(--phx-pal-ocean-raised);--skin-surface:var(--phx-pal-ocean-surface);--skin-hover:var(--phx-pal-ocean-hover);--skin-border:var(--phx-pal-ocean-border);--skin-strong:var(--phx-pal-ocean-strong);--skin-fg:var(--phx-pal-ocean-fg);--skin-muted:var(--phx-pal-ocean-muted);--skin-subtle:var(--phx-pal-ocean-subtle);--skin-accent:var(--phx-pal-ocean-accent);--skin-accent-ink:var(--phx-pal-ocean-accent-fg);--skin-ok:var(--phx-pal-ocean-ok);--skin-warn:var(--phx-pal-ocean-warn);--skin-danger:var(--phx-pal-ocean-danger); }
+:root[data-skin='leonida'] { --skin-bg:var(--phx-pal-leonida-bg);--skin-raised:var(--phx-pal-leonida-raised);--skin-surface:var(--phx-pal-leonida-surface);--skin-hover:var(--phx-pal-leonida-hover);--skin-border:var(--phx-pal-leonida-border);--skin-strong:var(--phx-pal-leonida-strong);--skin-fg:var(--phx-pal-leonida-fg);--skin-muted:var(--phx-pal-leonida-muted);--skin-subtle:var(--phx-pal-leonida-subtle);--skin-accent:var(--phx-pal-leonida-accent);--skin-accent-ink:var(--phx-pal-leonida-accent-fg);--skin-ok:var(--phx-pal-leonida-ok);--skin-warn:var(--phx-pal-leonida-warn);--skin-danger:var(--phx-pal-leonida-danger); }
+:root[data-skin='zinc'] { --skin-bg:var(--phx-pal-zinc-bg);--skin-raised:var(--phx-pal-zinc-raised);--skin-surface:var(--phx-pal-zinc-surface);--skin-hover:var(--phx-pal-zinc-hover);--skin-border:var(--phx-pal-zinc-border);--skin-strong:var(--phx-pal-zinc-strong);--skin-fg:var(--phx-pal-zinc-fg);--skin-muted:var(--phx-pal-zinc-muted);--skin-subtle:var(--phx-pal-zinc-subtle);--skin-accent:var(--phx-pal-zinc-accent);--skin-accent-ink:var(--phx-pal-zinc-accent-fg);--skin-ok:var(--phx-pal-zinc-ok);--skin-warn:var(--phx-pal-zinc-warn);--skin-danger:var(--phx-pal-zinc-danger); }
+:root[data-skin='chalk'] { --skin-bg:var(--phx-pal-chalk-bg);--skin-raised:var(--phx-pal-chalk-raised);--skin-surface:var(--phx-pal-chalk-surface);--skin-hover:var(--phx-pal-chalk-hover);--skin-border:var(--phx-pal-chalk-border);--skin-strong:var(--phx-pal-chalk-strong);--skin-fg:var(--phx-pal-chalk-fg);--skin-muted:var(--phx-pal-chalk-muted);--skin-subtle:var(--phx-pal-chalk-subtle);--skin-accent:var(--phx-pal-chalk-accent);--skin-accent-ink:var(--phx-pal-chalk-accent-fg);--skin-ok:var(--phx-pal-chalk-ok);--skin-warn:var(--phx-pal-chalk-warn);--skin-danger:var(--phx-pal-chalk-danger); }
+:root[data-skin='ink'] { --skin-bg:var(--phx-pal-ink-bg);--skin-raised:var(--phx-pal-ink-raised);--skin-surface:var(--phx-pal-ink-surface);--skin-hover:var(--phx-pal-ink-hover);--skin-border:var(--phx-pal-ink-border);--skin-strong:var(--phx-pal-ink-strong);--skin-fg:var(--phx-pal-ink-fg);--skin-muted:var(--phx-pal-ink-muted);--skin-subtle:var(--phx-pal-ink-subtle);--skin-accent:var(--phx-pal-ink-accent);--skin-accent-ink:var(--phx-pal-ink-accent-fg);--skin-ok:var(--phx-pal-ink-ok);--skin-warn:var(--phx-pal-ink-warn);--skin-danger:var(--phx-pal-ink-danger); }
+
+/* 单一活动皮肤 → 全应用旧语义 token。放在 app.css 之后，覆盖旧的蓝灰暗色与 light 块。 */
+:root[data-skin] {
+  --phx-win-bg: var(--skin-bg);
+  --phx-surface: var(--skin-raised);
+  --phx-surface-2: var(--skin-surface);
+  --phx-sep: var(--skin-border);
+  --phx-sep-strong: var(--skin-strong);
+  --phx-text: var(--skin-fg);
+  --phx-text-2: var(--skin-muted);
+  --phx-text-3: var(--skin-subtle);
+  /* 旧页曾引用但从未登记的别名：统一落到当前皮肤，避免浅色/中性主题回退成继承色。 */
+  --phx-bg: var(--skin-bg);
+  --phx-surface-3: var(--skin-hover);
+  --phx-text-1: var(--skin-fg);
+  --phx-text-primary: var(--skin-fg);
+  --phx-accent-soft: color-mix(in srgb, var(--skin-accent) 12%, transparent);
+  --phx-mono: var(--phx-font-mono);
+  --phx-r-sm: var(--phx-r-btn);
+  --phx-r-chip: var(--phx-r-btn);
+  --phx-r-pill: 999px;
+  --phx-fill-tertiary: color-mix(in srgb, var(--skin-fg) 4%, transparent);
+  --phx-fill-quaternary: color-mix(in srgb, var(--skin-fg) 7%, transparent);
+  --phx-fill-secondary: color-mix(in srgb, var(--skin-fg) 12%, transparent);
+  --phx-glass: color-mix(in srgb, var(--skin-surface) 90%, transparent);
+  --phx-glass-float: var(--skin-raised);
+  --phx-switch-off: color-mix(in srgb, var(--skin-fg) 16%, var(--skin-surface));
+  --phx-accent: var(--skin-accent);
+  /* 旧组件把 on-accent 当作“强调底上的墨字”。中性主题的强调色会变成亮白，
+     必须跟随该主题的深色墨字，不能沿用旧蓝主题的白色。 */
+  --phx-on-accent: var(--skin-accent-ink);
+  --phx-accent-dim: color-mix(in srgb, var(--skin-accent) 16%, transparent);
+  --phx-accent-mid: color-mix(in srgb, var(--skin-accent) 48%, transparent);
+  /* 旧变量名橙色/紫色都指同一个主题强调色：不再保留第二套紫色品牌色。 */
+  --phx-orange: var(--skin-accent);
+  --phx-orange-dim: color-mix(in srgb, var(--skin-accent) 16%, transparent);
+  --phx-yellow: var(--skin-accent);
+  --phx-warn: var(--skin-warn);
+  --phx-warn-bg: color-mix(in srgb, var(--skin-warn) 11%, transparent);
+  --phx-warn-bd: color-mix(in srgb, var(--skin-warn) 32%, transparent);
+  --phx-green: var(--skin-ok);
+  --phx-green-dim: color-mix(in srgb, var(--skin-ok) 15%, transparent);
+  --phx-danger: var(--skin-danger);
+  --phx-danger-bg: color-mix(in srgb, var(--skin-danger) 14%, transparent);
+  --phx-red: var(--skin-danger);
+  --phx-red-dim: color-mix(in srgb, var(--skin-danger) 15%, transparent);
+  --phx-ember-bg: var(--skin-bg);
+  --phx-ember-elevated: var(--skin-raised);
+  --phx-ember-surface: var(--skin-surface);
+  --phx-ember-hover: var(--skin-hover);
+  --phx-ember-border: var(--skin-border);
+  --phx-ember-border-strong: var(--skin-strong);
+  --phx-ember-fg: var(--skin-fg);
+  --phx-ember-muted: var(--skin-muted);
+  --phx-ember-subtle: var(--skin-subtle);
+  --phx-ember-accent: var(--skin-accent);
+  --phx-ember-accent-fg: var(--skin-accent-ink);
+  --phx-ember-warn: var(--skin-warn);
+  --phx-ember-ok: var(--skin-ok);
+  --phx-ember-danger: var(--skin-danger);
+}

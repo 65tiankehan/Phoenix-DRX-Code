@@ -8,7 +8,7 @@
   import { t, i18n, setLocale, type Locale } from '$lib/i18n/i18n.svelte'
   import { LOCALES, LOCALE_LABELS } from '$lib/i18n/locale'
   import { navIntent } from '$lib/nav'
-  import { theme, setThemeMode, type ThemeMode } from '$lib/theme.svelte'
+  import { theme, setArchiveTheme, ARCHIVE_THEMES, type ArchiveTheme } from '$lib/theme.svelte'
   import { isSoundEnabled, setSoundEnabled } from '$lib/sound'
   import { isReducedMotion, setReducedMotion } from '$lib/motion'
   import {
@@ -129,14 +129,8 @@
     toast.success(t('settings.toast.saved'))
   }
 
-  const themeOptions = $derived([
-    { value: 'dark', label: t('settings.theme.dark') },
-    { value: 'light', label: t('settings.theme.light') },
-    { value: 'system', label: t('settings.theme.system') }
-  ])
-
-  function onThemeChange(v: string): void {
-    setThemeMode(v as ThemeMode)
+  function onArchiveTheme(id: ArchiveTheme): void {
+    setArchiveTheme(id)
     toast.success(t('settings.toast.saved'))
   }
 
@@ -510,12 +504,27 @@
           <section class="sgroup" data-group="general">
             <div class="sgroup-h">{t('settings.group.general')}</div>
             <div class="sgroup-sub">{t('settings.group.general.sub')}</div>
-            <div class="srow">
+            <div class="srow skin-row">
               <div class="stext">
-                <div class="slabel">{t('settings.theme')}</div>
-                <div class="sdesc">{t('settings.theme.desc')}</div>
+                <div class="slabel">{t('settings.archTheme')}</div>
+                <div class="sdesc">{t('settings.archTheme.desc')}</div>
               </div>
-              <PhxDropdown value={theme.mode} options={themeOptions} onchange={onThemeChange} />
+              <div class="skin-picker" role="radiogroup" aria-label={t('settings.archTheme')}>
+                {#each ARCHIVE_THEMES as item (item.id)}
+                  <button
+                    type="button"
+                    class="skin-choice"
+                    class:on={theme.archive === item.id}
+                    role="radio"
+                    aria-checked={theme.archive === item.id}
+                    data-skin-option={item.id}
+                    onclick={() => onArchiveTheme(item.id)}
+                  >
+                    <span class="skin-preview" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span>{item.label}</span>
+                  </button>
+                {/each}
+              </div>
             </div>
             <div class="srow">
               <div class="stext">

@@ -1,5 +1,7 @@
 <script lang="ts">
   import '../app.css'
+  import '$lib/archive-theme.css'
+  import '$lib/global-skin.css'
   import { onMount, untrack } from 'svelte'
   import type { Snippet } from 'svelte'
   import { page } from '$app/state'
@@ -34,6 +36,21 @@
 
   /** bare 屏（01 服务器选择）全窗独立：无 dock、留白收窄 */
   const bare = $derived(page.route.id === '/server-select')
+
+  /** 首页 / 角色：暖色氛围底从页面延伸到标题栏后方，壳层与页面不再分成上下两块。 */
+  const home = $derived(page.route.id === '/home' || page.route.id === '/character')
+  /** 转生 / 跳蚤：同样的全窗氛围底，各页沿用自身专属色调。 */
+  const prestige = $derived(page.route.id === '/prestige')
+  const flea = $derived(page.route.id === '/flea')
+  /** 档案主题：关系、基地、装备、回溯、身份、设定与说明共用同一套沉浸表面。 */
+  const archive = $derived(['/traders', '/hideout', '/presets', '/backup', '/account', '/settings', '/about'].includes(page.route.id ?? ''))
+  const archTraders = $derived(page.route.id === '/traders')
+  const archHideout = $derived(page.route.id === '/hideout')
+  const archPresets = $derived(page.route.id === '/presets')
+  const archBackup = $derived(page.route.id === '/backup')
+  const archAccount = $derived(page.route.id === '/account')
+  const archSettings = $derived(page.route.id === '/settings')
+  const archAbout = $derived(page.route.id === '/about')
 
   /** 托盘面板窗（/tray）：无窗口框架（无标题栏/dock/首启编排），仅渲染页面本体 */
   const isTray = $derived(page.route.id === '/tray')
@@ -211,7 +228,7 @@
   <!-- 薄窗（托盘面板/更新窗）：无窗口框架，仅渲染页面本体 -->
   {@render children()}
 {:else}
-  <div class="shell" class:maximized>
+  <div class="shell" class:maximized class:home class:prestige class:flea class:archive class:archTraders class:archHideout class:archPresets class:archBackup class:archAccount class:archSettings class:archAbout>
     <PhxTitlebar />
     {#key page.url.pathname}
       <main class="main" class:bare>
@@ -259,6 +276,38 @@
   /* 最大化时窗口铺满屏幕，圆角归零（.sp/.ob 的联动在 app.css） */
   .shell.maximized {
     border-radius: 0;
+  }
+
+  /* 首页沉浸壳：渐变与点阵铺满整窗，透明标题栏和主内容共用同一张底。 */
+  .shell.home {
+    background:
+      radial-gradient(820px 460px at 92% -12%, color-mix(in srgb, var(--phx-orange) 17%, transparent), transparent 70%),
+      radial-gradient(680px 420px at -6% 112%, color-mix(in srgb, var(--phx-warn) 10%, transparent), transparent 72%),
+      linear-gradient(138deg, color-mix(in srgb, var(--phx-surface) 92%, var(--phx-orange) 8%) 0%, var(--phx-win-bg) 50%, color-mix(in srgb, var(--phx-win-bg) 94%, var(--phx-orange) 6%) 100%);
+  }
+
+  .shell.home::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.36;
+    background-image: radial-gradient(color-mix(in srgb, var(--phx-text) 20%, transparent) 0.7px, transparent 0.8px);
+    background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(128deg, var(--phx-win-bg) 0, transparent 32%, transparent 68%, var(--phx-win-bg));
+    mask-image: linear-gradient(128deg, var(--phx-win-bg) 0, transparent 32%, transparent 68%, var(--phx-win-bg));
+  }
+
+  .shell.home .main {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 转生 / 跳蚤：页面自己的 .ambient 铺到整窗，内容仍从 44px 标题栏以下开始。 */
+  .shell.prestige .main,
+  .shell.flea .main {
+    padding-top: 0;
   }
 
   /* main 直达窗口底：内容从悬浮 dock 底下穿过（通透布局，参考 Nowbar 式）。

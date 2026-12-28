@@ -9,8 +9,23 @@
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type ResolvedTheme = 'dark' | 'light'
+export type ArchiveTheme = 'ember' | 'obsidian' | 'paper' | 'vice' | 'ocean' | 'leonida' | 'zinc' | 'chalk' | 'ink'
+
+/** 九套档案配色：名称固定，色值只存 src/app.css 的调色板 token。 */
+export const ARCHIVE_THEMES: readonly { id: ArchiveTheme; label: string }[] = [
+  { id: 'ember', label: 'Ember' },
+  { id: 'obsidian', label: 'Obsidian' },
+  { id: 'paper', label: 'Paper' },
+  { id: 'vice', label: 'Vice' },
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'leonida', label: 'Leonida' },
+  { id: 'zinc', label: 'Zinc' },
+  { id: 'chalk', label: 'Chalk' },
+  { id: 'ink', label: 'Ink' }
+]
 
 const THEME_KEY = 'phx.theme'
+const ARCHIVE_THEME_KEY = 'phx.archiveTheme'
 
 /** 纯函数，便于单测：system 档按系统偏好解析，其余原样返回 */
 export function resolveTheme(mode: ThemeMode, prefersLight: boolean): ResolvedTheme {
@@ -30,6 +45,16 @@ function initialMode(): ThemeMode {
   return 'dark'
 }
 
+function initialArchiveTheme(): ArchiveTheme {
+  try {
+    const saved = localStorage.getItem(ARCHIVE_THEME_KEY)
+    if (ARCHIVE_THEMES.some((item) => item.id === saved)) return saved as ArchiveTheme
+  } catch {
+    /* 存储不可用时走默认 Ember */
+  }
+  return 'ember'
+}
+
 function lightQuery(): MediaQueryList | null {
   try {
     return window.matchMedia('(prefers-color-scheme: light)')
@@ -39,9 +64,10 @@ function lightQuery(): MediaQueryList | null {
 }
 
 /** 当前档位与实际生效值（runes 全局状态；切换入口在设置页） */
-export const theme = $state<{ mode: ThemeMode; resolved: ResolvedTheme }>({
+export const theme = $state<{ mode: ThemeMode; resolved: ResolvedTheme; archive: ArchiveTheme }>({
   mode: initialMode(),
-  resolved: 'dark'
+  resolved: 'dark',
+  archive: initialArchiveTheme()
 })
 
 /** 云同步监听（sync store 注册）：档位每次切换都会通知，回环由 sync store 的闸门拦截 */
@@ -58,10 +84,22 @@ export function applyTheme(): ResolvedTheme {
   theme.resolved = resolved
   try {
     document.documentElement.dataset.theme = resolved
+    document.documentElement.dataset.skin = theme.archive
   } catch {
     /* 非浏览器环境（单测）忽略 */
   }
   return resolved
+}
+
+/** 独立于明暗档的档案主题：立即写入根属性并本地持久化。 */
+export function setArchiveTheme(id: ArchiveTheme): void {
+  theme.archive = id
+  try {
+    localStorage.setItem(ARCHIVE_THEME_KEY, id)
+    document.documentElement.dataset.skin = id
+  } catch {
+    /* 非浏览器环境（单测）忽略 */
+  }
 }
 
 /** 切换档位、持久化并立即生效 */

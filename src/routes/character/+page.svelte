@@ -642,10 +642,25 @@
 <svelte:window onbeforeunload={onBeforeUnload} />
 
 <div class="page" inert={booting}>
-  <div class="main-head">
-    <div>
-      <div class="large-title">{t('nav.character')}</div>
-      <div class="head-meta">{metaText}</div>
+  <svg class="sprite" width="0" height="0" aria-hidden="true"><defs>
+    <symbol id="ci-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c1.4-3.6 4-5.2 7-5.2s5.6 1.6 7 5.2"/></symbol>
+    <symbol id="ci-spark" viewBox="0 0 24 24"><path d="M12 3.2l2.2 6.4 6.4 2.2-6.4 2.2L12 20.4l-2.2-6.4-6.4-2.2 6.4-2.2z"/></symbol>
+    <symbol id="ci-fork" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M12 4v4.2M12 15.8V20M4 12h4.2M15.8 12H20"/><circle cx="12" cy="12" r="7.8"/></symbol>
+    <symbol id="ci-heart" viewBox="0 0 24 24"><path d="M12 20s-7.6-4.4-7.6-10A4.2 4.2 0 0 1 12 7.5 4.2 4.2 0 0 1 19.6 10c0 5.6-7.6 10-7.6 10z"/><path d="M7.8 12h2.1l1.2-2.2 1.9 4.3 1.2-2.1h2.1"/></symbol>
+    <symbol id="ci-layers" viewBox="0 0 24 24"><path d="M12 3.5l9 4.7-9 4.7-9-4.7z"/><path d="M3 12l9 4.7 9-4.7M3 15.8l9 4.7 9-4.7"/></symbol>
+    <symbol id="ci-pencil" viewBox="0 0 24 24"><path d="M4 20h4l11-11-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+    <symbol id="ci-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4L19 6.8"/></symbol>
+    <symbol id="ci-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="ci-gun" viewBox="0 0 24 24"><path d="M3 8h17v4h-7l-1 3H9l1-3H7l-2 1H3z"/><path d="M11 12v3M6 12l-1 4"/></symbol>
+    <symbol id="ci-vest" viewBox="0 0 24 24"><path d="M8 3.5h8l2 4v12H6v-12z"/><path d="M8 3.5l4 3 4-3M6 11h12M10 14h4"/></symbol>
+    <symbol id="ci-helmet" viewBox="0 0 24 24"><path d="M4 14a8 8 0 0116 0v3H4z"/><path d="M7 14h10M8 17v3M16 17v3"/></symbol>
+  </defs></svg>
+
+  <header class="head">
+    <div class="head-copy">
+      <div class="eyebrow"><i></i>{t('char.brief.kicker')}<span> · OPERATOR DOSSIER</span></div>
+      <h1>{#if cur && cur.nickname}{cur.nickname}{/if}<em>{t('char.brief.tagline')}</em></h1>
+      <div class="sub">{metaText}<span class="sub-dot">·</span>{t('char.brief.lead')}</div>
     </div>
     <div class="head-actions">
       <PhxSegmented
@@ -672,38 +687,26 @@
         />
       {/if}
       {#if view === 'clothing'}
-        <button
-          type="button"
-          class="btn primary"
-          disabled={!cloth || saving || prepBusy || booting || !clothDirty}
-          onclick={() => void saveClothing()}
-        >
-          {t('char.act.save')}
+        <button type="button" class="btn primary" disabled={!cloth || saving || prepBusy || booting || !clothDirty} onclick={() => void saveClothing()}>
+          <svg class="ico ico-sm"><use href="#ci-check"/></svg>{t('char.act.save')}
         </button>
       {:else}
-        <button
-          type="button"
-          class="btn primary"
-          disabled={!cur || saving || prepBusy || booting}
-          onclick={() => void onSave()}
-        >
-          {t('char.act.save')}
+        <button type="button" class="btn primary" disabled={!cur || saving || prepBusy || booting} onclick={() => void onSave()}>
+          <svg class="ico ico-sm"><use href="#ci-check"/></svg>{t('char.act.save')}
         </button>
       {/if}
     </div>
-  </div>
+  </header>
 
-  <div class="scroll">
-    {#if view === 'clothing'}
-      <!-- ===== 形象与服装（稿图 31；落地归属=角色页分区 tab，2026-10-24 导航裁决） ===== -->
+  {#if view === 'clothing'}
+    <!-- ===== 形象与服装（稿图 31）：保留原有真实读取、勾选、解锁与保存链 ===== -->
+    <div class="cloth-scroll">
       {#if cloth}
         <div class="cloth-wrap phx-fade-in">
           <div class="cloth-look">
             <div class="cloth-avatar">P</div>
             <div class="cloth-look-meta">
-              <div class="cloth-look-name">
-                {(cloth.heads.find((h) => h.id === clothHead)?.name ?? clothHead) || t('cloth.look.unset')}
-              </div>
+              <div class="cloth-look-name">{(cloth.heads.find((h) => h.id === clothHead)?.name ?? clothHead) || t('cloth.look.unset')}</div>
               <div class="cloth-look-sub">
                 {t('cloth.look.sub', {
                   head: cloth.heads.find((h) => h.id === clothHead)?.name ?? clothHead,
@@ -713,26 +716,14 @@
             </div>
             <div class="cloth-look-dd">
               <span class="cloth-dd-l">{t('cloth.head')}</span>
-              <PhxDropdown
-                value={clothHead}
-                options={cloth.heads.map((h) => ({ value: h.id, label: h.name }))}
-                onchange={(v) => { clothHead = v; clothRevision++ }}
-              />
+              <PhxDropdown value={clothHead} options={cloth.heads.map((h) => ({ value: h.id, label: h.name }))} onchange={(v) => { clothHead = v; clothRevision++ }} />
               <span class="cloth-dd-l">{t('cloth.voice')}</span>
-              <PhxDropdown
-                value={clothVoice}
-                options={cloth.voices.map((v) => ({ value: v.id, label: v.name }))}
-                onchange={(v) => { clothVoice = v; clothRevision++ }}
-              />
+              <PhxDropdown value={clothVoice} options={cloth.voices.map((v) => ({ value: v.id, label: v.name }))} onchange={(v) => { clothVoice = v; clothRevision++ }} />
             </div>
           </div>
-
           <div class="cloth-sec-h">
             <span>{t('cloth.suits', { owned: clothOwned.size, total: cloth.suits.length })}</span>
-            <span class="cloth-all">
-              {t('cloth.unlockAll')}
-              <PhxSwitch checked={unlockAll} label={t('cloth.unlockAll')} onchange={setAllOwned} />
-            </span>
+            <span class="cloth-all">{t('cloth.unlockAll')}<PhxSwitch checked={unlockAll} label={t('cloth.unlockAll')} onchange={setAllOwned} /></span>
           </div>
           {#if cloth.suits.length === 0}
             <div class="cloth-empty">{t('cloth.empty')}</div>
@@ -741,19 +732,12 @@
               {#each cloth.suits as suit (suit.suiteId)}
                 <div class="cloth-card" class:owned={clothOwned.has(suit.suiteId)}>
                   <div class="cloth-thumb">
-                    <svg viewBox="0 0 96 96" fill="none">
-                      <path class="art-body" d="M30 24 Q36 14 48 14 Q60 14 66 24 L74 36 L64 40 L64 82 Q48 88 32 82 L32 40 L22 36 Z"/>
-                      <path class="art-line" d="M48 20 L48 82"/>
-                    </svg>
-                    <span class="cloth-st" class:on={clothOwned.has(suit.suiteId)}>
-                      {clothOwned.has(suit.suiteId) ? t('cloth.state.owned') : t('cloth.state.locked')}
-                    </span>
+                    <svg viewBox="0 0 96 96" fill="none"><path class="art-body" d="M30 24 Q36 14 48 14 Q60 14 66 24 L74 36 L64 40 L64 82 Q48 88 32 82 L32 40 L22 36 Z"/><path class="art-line" d="M48 20 L48 82"/></svg>
+                    <span class="cloth-st" class:on={clothOwned.has(suit.suiteId)}>{clothOwned.has(suit.suiteId) ? t('cloth.state.owned') : t('cloth.state.locked')}</span>
                   </div>
                   <div class="cloth-card-body">
                     <div class="cloth-n">{suit.name}</div>
-                    <button class="cloth-btn" type="button" onclick={() => toggleSuit(suit.suiteId)}>
-                      {clothOwned.has(suit.suiteId) ? t('cloth.act.lock') : t('cloth.act.unlock')}
-                    </button>
+                    <button class="cloth-btn" type="button" onclick={() => toggleSuit(suit.suiteId)}>{clothOwned.has(suit.suiteId) ? t('cloth.act.lock') : t('cloth.act.unlock')}</button>
                   </div>
                 </div>
               {/each}
@@ -765,309 +749,192 @@
       {:else}
         <div class="cloth-empty">{t('cloth.loading')}</div>
       {/if}
-    {:else}
-    <!-- 骨架层：镜像 5fr/7fr 仪表台真实布局；数据就绪加 .gone 淡出，与新内容交叉淡化（感官层基线 §二） -->
-    <div class="boot phx-boot" class:gone={!booting}>
-      <div class="dash">
-        <section class="panel">
-          <div class="panel-head">
-            <i class="phx-sk" style="width:58px"></i>
-            <i class="phx-sk slim" style="width:96px"></i>
-          </div>
-          <div class="frow"><i class="phx-sk slim k"></i><i class="phx-sk fld grow"></i></div>
-          <div class="frow"><i class="phx-sk slim k"></i><i class="phx-sk seg"></i></div>
-          <div class="frow"><i class="phx-sk slim k"></i><i class="phx-sk grow"></i><i class="phx-sk tag"></i></div>
-          <div class="frow"><i class="phx-sk slim k"></i><i class="phx-sk grow"></i><i class="phx-sk tag"></i></div>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <i class="phx-sk" style="width:58px"></i>
-            <i class="phx-sk slim" style="width:110px"></i>
-          </div>
-          <div class="frow">
-            <i class="phx-sk slim k"></i>
-            <i class="phx-sk lvln"></i>
-            <i class="phx-sk step"></i>
-            <i class="phx-sk slim rng"></i>
-          </div>
-          <div class="frow">
-            <i class="phx-sk slim k"></i>
-            <i class="phx-sk expf"></i>
-            <i class="phx-sk trk grow"></i>
-          </div>
-          <div class="exp-foot"><i class="phx-sk slim" style="width:150px"></i><i class="phx-sk slim" style="width:120px"></i></div>
-          <i class="phx-sk slim hint-sk" style="width:188px"></i>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <i class="phx-sk" style="width:92px"></i>
-            <i class="phx-sk slim" style="width:80px"></i>
-          </div>
-          {#each skRows(3) as r (r)}
-            <div class="frow">
-              <i class="phx-sk slim k"></i>
-              <i class="phx-sk fsel" style={`width:${190 + r * 22}px`}></i>
-            </div>
-          {/each}
-          <div class="sub-head"><i class="phx-sk slim" style="width:56px"></i><i class="phx-sk slim" style="width:64px"></i></div>
-          {#each skRows(3) as r (r)}
-            <div class="frow"><i class="phx-sk slim k"></i><i class="phx-sk grow"></i><i class="phx-sk tag"></i></div>
-          {/each}
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <i class="phx-sk" style="width:58px"></i>
-            <i class="phx-sk slim" style="width:100px"></i>
-          </div>
-          <div class="hgrid">
-            {#each skRows(9) as c (c)}
-              <div class="hcell">
-                <i class="phx-sk slim" style="width:44px"></i>
-                <span class="hp"><i class="phx-sk"></i><span class="sep">/</span><i class="phx-sk"></i></span>
-                <i class="phx-sk slot"></i>
-              </div>
-            {/each}
-          </div>
-        </section>
-      </div>
     </div>
+  {:else}
+    <div class="overview">
+      {#if booting}
+        <div class="boot phx-boot" class:gone={!booting} aria-hidden="true">
+          <div class="boot-grid">
+            <div class="sk-card identity"><i class="phx-sk" style="width:44%;height:22px"></i><div class="sk-circle phx-sk"></div><i class="phx-sk slim" style="width:65%"></i><i class="phx-sk slim" style="width:82%"></i></div>
+            <div class="sk-card grow"><i class="phx-sk" style="width:30%;height:22px"></i><div class="sk-big phx-sk"></div><div class="sk-lines"><i class="phx-sk slim"></i><i class="phx-sk" style="height:8px"></i><i class="phx-sk slim" style="width:62%"></i></div></div>
+            <div class="sk-card"><i class="phx-sk" style="width:38%;height:22px"></i><i class="phx-sk" style="width:43%;height:42px"></i><i class="phx-sk slim"></i><i class="phx-sk slim" style="width:74%"></i></div>
+            <div class="sk-card wide"><i class="phx-sk" style="width:24%;height:22px"></i>{#each skRows(3) as r (r)}<div class="sk-hrow"><i class="phx-sk slim"></i><i class="phx-sk" style="height:5px"></i><i class="phx-sk" style="height:5px"></i><i class="phx-sk" style="height:5px"></i></div>{/each}</div>
+            <div class="sk-card full"><i class="phx-sk" style="width:20%;height:22px"></i><div class="sk-gear"><i class="phx-sk slim"></i><i class="phx-sk slim"></i><i class="phx-sk slim"></i></div></div>
+          </div>
+        </div>
+      {/if}
 
-    {#if cur}
-      <div class="dash phx-fade-in" class:scav={mode === 'scav'}>
-        <!-- 基本信息 -->
-        <section class="panel gridrows">
-          <div class="panel-head">
-            <span class="t">{t('char.panel.basic')}</span>
-            <span class="n">{t('char.panel.basicNote')}</span>
-          </div>
-          <div class="frow">
-            <span class="k">{t('char.f.nickname')}</span>
-            <input class="field" type="text" value={cur.nickname} oninput={(e) => { if (cur && cur.nickname !== e.currentTarget.value) { cur.nickname = e.currentTarget.value; markEdited() } }} />
-          </div>
-          {#if mode === 'pmc'}
-            <div class="frow">
-              <span class="k">{t('char.f.side')}</span>
-              <div class="mini">
-                <PhxSegmented
-                  size="md"
-                  role="radiogroup"
-                  ariaLabel={t('char.f.side')}
-                  value={cur.side}
-                  onchange={(v) => { if (cur && cur.side !== v) { cur.side = v; markEdited() } }}
-                  options={[
-                    { value: 'Bear', label: 'BEAR' },
-                    { value: 'Usec', label: 'USEC' }
-                  ]}
-                />
+      {#if cur}
+        <div class="dash phx-fade-in" class:scav={mode === 'scav'}>
+          <!-- 01 基本信息：暖金身份卡 -->
+          <section class="panel card identity" data-mark={(cur.nickname.trim().charAt(0) || 'P').toUpperCase()}>
+            <div class="card-head">
+              <div class="card-title"><span class="title-ic tint-violet"><svg class="ico ico-lg"><use href="#ci-user"/></svg></span><h2>{t('char.panel.basic')}</h2></div>
+              <span class="meta">{t('char.panel.basicNote')}</span>
+            </div>
+            <div class="id-main">
+              <div class="medallion" aria-hidden="true"><b>{(cur.nickname.trim().charAt(0) || 'P').toUpperCase()}</b></div>
+              <div class="id-name">
+                <small>{t('char.brief.current')}</small>
+                <div class="name-edit">
+                  <input class="name-input" type="text" value={cur.nickname} aria-label={t('char.f.nickname')} oninput={(e) => { if (cur && cur.nickname !== e.currentTarget.value) { cur.nickname = e.currentTarget.value; markEdited() } }} />
+                  <span class="edit-ic" aria-hidden="true"><svg class="ico ico-sm"><use href="#ci-pencil"/></svg></span>
+                </div>
+                {#if mode === 'pmc'}
+                  <div class="faction">
+                    <PhxSegmented size="md" role="radiogroup" ariaLabel={t('char.f.side')} value={cur.side} onchange={(v) => { if (cur && cur.side !== v) { cur.side = v; markEdited() } }} options={[{ value: 'Bear', label: 'BEAR' }, { value: 'Usec', label: 'USEC' }]} />
+                  </div>
+                {/if}
               </div>
             </div>
-            <div class="frow">
-              <span class="k">{t('char.f.aid')}</span>
-              <span class="read">{meta?.aid ?? '—'}</span>
-              <span class="ro-tag">{t('char.ro')}</span>
+            <div class="id-fields">
+              <div class="id-row"><span class="k">{t('char.f.aid')}</span><span class="v">{meta?.aid ?? '—'}</span><span class="tag">{t('char.ro')}</span></div>
+              <div class="id-row"><span class="k">{t('char.f.version')}</span><span class="v">{meta?.gameVersion ?? '—'}</span><span class="tag">{t('char.ro')}</span></div>
             </div>
-            <div class="frow">
-              <span class="k">{t('char.f.version')}</span>
-              <span class="read">{meta?.gameVersion ?? '—'}</span>
-              <span class="ro-tag">{t('char.ro')}</span>
-            </div>
-          {:else}
-            <!-- Scav 卡（26 稿）：账号 ID 与游戏版本补齐左右两栏高度 -->
-            <div class="frow">
-              <span class="k">{t('char.f.aid')}</span>
-              <span class="read">{meta?.aid ?? '—'}</span>
-              <span class="ro-tag">{t('char.ro')}</span>
-            </div>
-            <div class="frow">
-              <span class="k">{t('char.f.version')}</span>
-              <span class="read">{meta?.gameVersion ?? '—'}</span>
-              <span class="ro-tag">{t('char.ro')}</span>
-            </div>
-          {/if}
-        </section>
+          </section>
 
-        <!-- 成长 -->
-        <section class="panel">
-          <div class="panel-head">
-            <span class="t">{t('char.panel.growth')}</span>
-            <span class="n">{t('char.panel.growthNote')}</span>
-          </div>
-          <div class="frow">
-            <span class="k">{t('char.f.level')}</span>
-            <span class="lvl">{cur.level}</span>
-            <div class="stepper">
-              <button type="button" aria-label="-1" onclick={() => onStep(-1)}>−</button>
-              <button type="button" aria-label="+1" onclick={() => onStep(1)}>+</button>
+          <!-- 02 成长：等级主视觉与可编辑经验仪表 -->
+          <section class="panel card growth" data-level={cur.level}>
+            <div class="card-head">
+              <div class="card-title"><span class="title-ic tint-gold"><svg class="ico ico-lg"><use href="#ci-spark"/></svg></span><h2>{t('char.panel.growth')}</h2></div>
+              <span class="meta">{t('char.panel.growthNote')}</span>
             </div>
-            <span class="range">1 – {maxLevel}</span>
-          </div>
+            <div class="grow-body">
+              <div class="level-wrap">
+                <button type="button" class="step" aria-label="-1" onclick={() => onStep(-1)}>−</button>
+                <div class="level-emblem">
+                  <small>{t('char.brief.levelNow')}</small>
+                  <div class="level-big"><b>{cur.level}</b><span>/ {maxLevel}</span></div>
+                  <span class="level-range">1 – {maxLevel}</span>
+                </div>
+                <button type="button" class="step" aria-label="+1" onclick={() => onStep(1)}>+</button>
+              </div>
+              <div class="level-divider" aria-hidden="true"></div>
+              <div class="exp-zone">
+                <div class="exp-top">
+                  <span class="exp-label">{t('char.f.exp')}</span>
+                  <span class="exp-input"><svg class="ico ico-sm"><use href="#ci-pencil"/></svg><input type="text" inputmode="numeric" aria-label={t('char.f.exp')} value={expText} oninput={onExpInput} onblur={onExpBlur} /></span>
+                </div>
+                <div class="exp-rail">
+                  <div class="exp-track">
+                    <i class="exp-fill" style={`width:${slideRatio * 100}%`}></i>
+                    <i class="exp-thumb" style={`left:${slideRatio * 100}%`}></i>
+                  </div>
+                </div>
+                <div
+                  class="slider-hit"
+                  role="slider"
+                  tabindex="0"
+                  aria-label={t('char.f.exp')}
+                  aria-valuemin={expStart(cur.level)}
+                  aria-valuemax={expEnd(cur.level)}
+                  aria-valuenow={cur.experience}
+                  onpointerdown={onSlide}
+                  onkeydown={onSlideKey}
+                ></div>
+                {#if expFoot}
+                  <div class="exp-foot">
+                    {#if expFoot.maxed}
+                      <span class="foot-range">{t('char.exp.maxed')}</span>
+                    {:else}
+                      <span class="foot-range">{t('char.exp.range', { range: `${expFoot.start.toLocaleString('en-US')} – ${expFoot.end.toLocaleString('en-US')}` })}</span>
+                      <span class="left">{t('char.exp.left', { n: expFoot.left.toLocaleString('en-US') })}</span>
+                    {/if}
+                  </div>
+                {/if}
+                <div class="hint"><svg class="ico ico-sm"><use href="#ci-spark"/></svg>{t('char.exp.hint')}</div>
+              </div>
+            </div>
+          </section>
+
           {#if mode === 'pmc' && prestigeMax > 0}
-            <!-- 转生等级：上限取服务端 templates/prestige.json 的档位数，读不到整行不出现 -->
-            <div class="frow">
-              <span class="k">{t('char.f.prestige')}</span>
-              <span class="lvl">{cur.prestige}</span>
-              <div class="stepper">
-                <button type="button" aria-label="-1" onclick={() => onPrestigeStep(-1)}>−</button>
-                <button type="button" aria-label="+1" onclick={() => onPrestigeStep(1)}>+</button>
+            <!-- 03 转生印记：只改档内标记；真正转生由服务器执行 -->
+            <section class="panel card prestige">
+              <div class="card-head">
+                <div class="card-title"><span class="title-ic tint-violet"><svg class="ico ico-lg"><use href="#ci-fork"/></svg></span><h2>{t('char.f.prestige')}</h2></div>
+                <span class="meta">{t('char.mode.pmc')}</span>
               </div>
-              <span class="range">0 – {prestigeMax}</span>
-            </div>
-            <div class="hint">
-              {t('char.prestige.hint', { n: meta?.prestigeRecords ?? 0 })}
-            </div>
-            <!-- 真转生：只写存档标记，清档与转移由服务器在游戏内「重置角色」时执行 -->
-            <div class="prep">
-              {#if meta?.prestigePending}
-                <span class="prep-badge">
-                  {t('char.prestige.pendingBadge', { n: meta.prestigePending })}
-                </span>
-                <div class="hint strong">{t('char.prestige.pendingHint')}</div>
-                <button type="button" class="prep-btn ghost" disabled={prepBusy || saving} onclick={onCancelPrestige}>
-                  {t('char.prestige.cancelBtn')}
-                </button>
-              {:else if cur.prestige < prestigeMax}
-                <button
-                  type="button"
-                  class="prep-btn"
-                  disabled={prepBusy || saving || booting}
-                  onclick={() => (prepOpen = true)}
-                >
-                  {t('char.prestige.prepareBtn', { n: cur.prestige + 1 })}
-                </button>
-              {:else}
-                <div class="hint strong">{t('char.prestige.atTop')}</div>
-              {/if}
-            </div>
-          {/if}
-          <div class="frow exp">
-            <span class="k">{t('char.f.exp')}</span>
-            <input
-              class="field"
-              type="text"
-              inputmode="numeric"
-              value={expText}
-              oninput={onExpInput}
-              onblur={onExpBlur}
-            />
-            <div
-              class="slider"
-              role="slider"
-              tabindex={0}
-              aria-label={t('char.f.exp')}
-              aria-valuemin={expStart(cur.level)}
-              aria-valuemax={expEnd(cur.level)}
-              aria-valuenow={cur.experience}
-              onpointerdown={onSlide}
-              onkeydown={onSlideKey}
-            >
-              <div class="track"></div>
-              <div class="fill" style={`width:${slideRatio * 100}%`}></div>
-              <div class="thumb" style={`left:${slideRatio * 100}%`}></div>
-            </div>
-          </div>
-          {#if expFoot}
-            <!-- 经验脚注（26 稿）：本级经验区间 + 距下一级差额；满级整行换文案 -->
-            <div class="exp-foot">
-              {#if expFoot.maxed}
-                <span>{t('char.exp.maxed')}</span>
-              {:else}
-                <span>{t('char.exp.range', { range: `${expFoot.start.toLocaleString('en-US')} – ${expFoot.end.toLocaleString('en-US')}` })}</span>
-                <span>{t('char.exp.left', { n: expFoot.left.toLocaleString('en-US') })}</span>
-              {/if}
-            </div>
-          {/if}
-          <div class="hint">{t('char.exp.hint')}</div>
-        </section>
-
-        <!-- 外观与装备 -->
-        <section class="panel gridrows">
-          <div class="panel-head">
-            <span class="t">{t('char.panel.gear')}</span>
-            <span class="n">{t('char.panel.gearNote')}</span>
-          </div>
-          <div class="frow">
-            <span class="k">{t('char.f.voice')}</span>
-            <span class="fsel">
-              <PhxDropdown value={cur.voice} options={voiceOpts} onchange={(v) => { if (cur.voice !== v) { cur.voice = v; markEdited() } }} />
-            </span>
-          </div>
-          <div class="frow">
-            <span class="k">{t('char.f.head')}</span>
-            <span class="fsel">
-              <PhxDropdown value={cur.head} options={headOpts} onchange={(v) => { if (cur.head !== v) { cur.head = v; markEdited() } }} />
-            </span>
-          </div>
-          <div class="frow">
-            <span class="k">{t('char.f.pocket')}</span>
-            <span class="fsel">
-              <PhxDropdown
-                value={cur.pocketsTpl}
-                options={pocketOpts}
-                onchange={(v) => { if (cur.pocketsTpl !== v) { cur.pocketsTpl = v; markEdited() } }}
-              />
-            </span>
-          </div>
-          {#if eqRows.length > 0}
-            <!-- 装备速览（26 稿）：随 PMC/Scav 页签实读装备槽，只读展示 -->
-            <div class="sub-head">
-              <span class="st">{t('char.eq.title')}</span>
-              <button type="button" class="go" onclick={() => goto(resolve('/stash'))}>
-                {t('char.eq.gostash')} ›
-              </button>
-            </div>
-            {#each eqRows as eq (eq.slot)}
-              <div class="frow eq">
-                <span class="k">{t(`stash.slot.${eq.slot}` as MessageKey)}</span>
-                <span class="read">{eq.name || t('char.eq.empty')}</span>
-                <span class="ro-tag">{t('char.ro')}</span>
-              </div>
-            {/each}
-          {/if}
-        </section>
-
-        <!-- 健康状态 -->
-        <section class="panel">
-          <div class="panel-head">
-            <span class="t">{t('char.panel.health')}</span>
-            <span class="n">{t('char.panel.healthNote')}</span>
-          </div>
-          <div class="hgrid">
-            {#each HEALTH_CELLS as cell (cell.key)}
-              {@const v = cur.health[cell.key]}
-              <div class="hcell">
-                <span class="hn">{t(`char.health.${cell.key}` as MessageKey)}</span>
-                <span class="hp">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={v.current}
-                    oninput={(e) => setVital(cell.key, 'current', e)}
-                    onblur={(e) => onVitalBlur(cell.key, 'current', e)}
-                  />
-                  <span class="sep">/</span>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={v.maximum}
-                    oninput={(e) => setVital(cell.key, 'maximum', e)}
-                    onblur={(e) => onVitalBlur(cell.key, 'maximum', e)}
-                  />
-                </span>
-                <div class="bar">
-                  <div class="bfill" style={`width:${vitalPct(v.current, v.maximum)}%`}></div>
+              <div class="pr-top">
+                <div class="pr-score"><b>{cur.prestige}</b><span>/ {prestigeMax}</span></div>
+                <div class="pr-ctrl">
+                  <button type="button" class="step" aria-label="-1" onclick={() => onPrestigeStep(-1)}>−</button>
+                  <button type="button" class="step" aria-label="+1" onclick={() => onPrestigeStep(1)}>+</button>
                 </div>
               </div>
-            {/each}
-          </div>
-        </section>
-      </div>
-    {:else if !booting}
-      <div class="empty">{t('char.empty.none')}</div>
-    {/if}
+              <div class="pips" aria-hidden="true">{#each skRows(prestigeMax) as i (i)}<i class:on={i < cur.prestige}></i>{/each}</div>
+              <p class="pr-note">{t('char.prestige.hint', { n: meta?.prestigeRecords ?? 0 })}</p>
+              <div class="pr-bottom">
+                {#if meta?.prestigePending}
+                  <span class="prep-badge">{t('char.prestige.pendingBadge', { n: meta.prestigePending })}</span>
+                  <div class="hint strong">{t('char.prestige.pendingHint')}</div>
+                  <button type="button" class="prep-btn ghost" disabled={prepBusy || saving} onclick={onCancelPrestige}>{t('char.prestige.cancelBtn')}</button>
+                {:else if cur.prestige < prestigeMax}
+                  <button type="button" class="prep-btn" disabled={prepBusy || saving || booting} onclick={() => (prepOpen = true)}>
+                    <svg class="ico ico-sm"><use href="#ci-fork"/></svg>{t('char.prestige.prepareBtn', { n: cur.prestige + 1 })}
+                  </button>
+                {:else}
+                  <div class="hint strong">{t('char.prestige.atTop')}</div>
+                {/if}
+              </div>
+            </section>
+          {/if}
+
+          <!-- 04 健康：九项指标，当前/最大仍可直接编辑 -->
+          <section class="panel card health" class:wide={!(mode === 'pmc' && prestigeMax > 0)}>
+            <div class="card-head">
+              <div class="card-title"><span class="title-ic tint-green"><svg class="ico ico-lg"><use href="#ci-heart"/></svg></span><h2>{t('char.panel.health')}</h2></div>
+              <span class="meta"><i></i>{t('char.panel.healthNote')}</span>
+            </div>
+            <div class="hgrid">
+              {#each HEALTH_CELLS as cell (cell.key)}
+                {@const v = cur.health[cell.key]}
+                <div class="hcell" class:hydra={cell.key === 'hydration'} class:energy={cell.key === 'energy'}>
+                  <div class="hn"><i></i>{t(`char.health.${cell.key}` as MessageKey)}</div>
+                  <span class="hp">
+                    <input type="number" step="any" min="0" aria-label={`${t(`char.health.${cell.key}` as MessageKey)} ${t('char.panel.healthNote')}`} value={v.current} oninput={(e) => setVital(cell.key, 'current', e)} onblur={(e) => onVitalBlur(cell.key, 'current', e)} />
+                    <span class="sep">/</span>
+                    <input type="number" step="any" min="0" value={v.maximum} oninput={(e) => setVital(cell.key, 'maximum', e)} onblur={(e) => onVitalBlur(cell.key, 'maximum', e)} />
+                  </span>
+                  <div class="bar"><div class="bfill" style={`width:${vitalPct(v.current, v.maximum)}%`}></div></div>
+                </div>
+              {/each}
+            </div>
+          </section>
+
+          <!-- 05 外观与装备：三组真实下拉 + 实读装备槽 -->
+          <section class="panel card gear">
+            <div class="card-head">
+              <div class="card-title"><span class="title-ic tint-violet"><svg class="ico ico-lg"><use href="#ci-layers"/></svg></span><h2>{t('char.panel.gear')}</h2></div>
+              <span class="meta">{t('char.panel.gearNote')}</span>
+            </div>
+            <div class="gear-body" class:no-eq={eqRows.length === 0}>
+              <div class="opts">
+                <div class="opt-row"><span class="k">{t('char.f.voice')}</span><span class="fsel"><PhxDropdown value={cur.voice} options={voiceOpts} onchange={(v) => { if (cur.voice !== v) { cur.voice = v; markEdited() } }} /></span></div>
+                <div class="opt-row"><span class="k">{t('char.f.head')}</span><span class="fsel"><PhxDropdown value={cur.head} options={headOpts} onchange={(v) => { if (cur.head !== v) { cur.head = v; markEdited() } }} /></span></div>
+                <div class="opt-row"><span class="k">{t('char.f.pocket')}</span><span class="fsel"><PhxDropdown value={cur.pocketsTpl} options={pocketOpts} onchange={(v) => { if (cur.pocketsTpl !== v) { cur.pocketsTpl = v; markEdited() } }} /></span></div>
+              </div>
+              {#if eqRows.length > 0}
+                <div class="vdivider" aria-hidden="true"></div>
+                <div class="equip">
+                  <div class="equip-head"><span>{t('char.eq.title')}</span><button type="button" class="go" onclick={() => goto(resolve('/stash'))}>{t('char.eq.gostash')} ›</button></div>
+                  <div class="slots">
+                    {#each eqRows as eq (eq.slot)}
+                      <div class="slot">
+                        <span class="slot-ic"><svg class="ico ico-lg"><use href={eq.slot === 'FirstPrimaryWeapon' ? '#ci-gun' : eq.slot === 'ArmorVest' ? '#ci-vest' : '#ci-helmet'}/></svg></span>
+                        <div class="slot-copy"><small>{t(`stash.slot.${eq.slot}` as MessageKey)}</small><b>{eq.name || t('char.eq.empty')}</b></div>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+          </section>
+        </div>
+      {:else if !booting}
+        <div class="empty">{t('char.empty.none')}</div>
       {/if}
-</div>
+    </div>
+  {/if}
 </div>
 
 <PhxDialog
@@ -1081,563 +948,334 @@
 />
 
 <style>
-  /* 03 稿图原值：页头 + 5fr/7fr 仪表台四面板 */
+  /* 稿图 38「行动者档案」：暖金身份、紫色转生、绿色生命体征。只消费全局 --phx-* token。 */
   .page {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .main-head {
-    padding: 24px 24px 0;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px;
-  }
-  .large-title {
-    font-size: 34px;
-    font-weight: 700;
-    letter-spacing: -0.4px;
-    line-height: 1.15;
-  }
-  .head-meta {
-    margin-top: 6px;
-    font-size: 13px;
-    color: var(--phx-text-2);
-  }
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-bottom: 2px;
-  }
-  .btn {
-    height: 32px;
-    padding: 0 15px;
-    border: none;
-    border-radius: var(--phx-r-btn);
-    font-size: 13px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-  }
-  .btn.primary {
-    background: var(--phx-accent);
-    color: var(--phx-on-accent);
-  }
-  .btn.primary:not(:disabled):hover {
-    filter: brightness(1.12);
-  }
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-  /* 分段切换（模式 / 阵营共用） */
-  /* BEAR/USEC 分段靠右（稿图排版；页面内包裹层，分段本体为 PhxSegmented 组件）；
-     --seg-pad-x 稿图原值 22px 经 CSS 变量继承穿透进组件（组件默认 18px） */
-  .mini {
-    margin-left: auto;
-    --seg-pad-x: 22px;
-  }
-  .scroll {
-    position: relative; /* .phx-boot 骨架层的定位基准 */
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 0 24px 104px;
-  }
-  /* 骨架层内部：与 .scroll 同 padding 镜像真实几何，占位条走全局 .phx-sk 原语 */
-  .boot {
-    padding: 0 24px 104px;
-  }
-  .boot .fld {
-    height: 32px;
-    border-radius: 8px;
-  }
-  .boot .seg {
-    width: 148px;
-    height: 29px;
-    border-radius: 8px;
-    margin-left: auto;
-  }
-  .boot .tag {
-    width: 34px;
-    height: 18px;
-    border-radius: 5px;
-    margin-left: auto;
-  }
-  .boot .lvln {
-    width: 24px;
-    margin-left: auto;
-  }
-  .boot .step {
-    width: 94px;
-    height: 29px;
-    border-radius: 8px;
-    margin-left: 10px;
-  }
-  .boot .rng {
-    width: 52px;
-    margin-left: 10px;
-  }
-  .boot .expf {
-    width: 110px;
-    height: 32px;
-    border-radius: 8px;
-  }
-  .boot .trk {
-    height: 4px;
-    border-radius: 2px;
-    margin-left: 10px;
-  }
-  .boot .hint-sk {
-    margin-top: 12px;
-  }
-  .boot .fsel {
-    height: 32px;
-    border-radius: 8px;
-    margin-left: auto;
-  }
-  .boot .hcell .hp .phx-sk {
-    flex: 1 1 0;
-    min-width: 0;
-    height: 16px;
-    border-radius: 4px;
-  }
-  .boot .hcell .phx-sk.slot {
-    height: 3px;
-    border-radius: 2px;
-  }
-  .empty {
-    margin-top: 18px;
-    padding: 60px 0;
-    text-align: center;
-    font-size: 13px;
-    color: var(--phx-text-3);
-  }
-  .dash {
-    margin-top: 18px;
-    display: grid;
-    grid-template-columns: 5fr 7fr;
-    gap: 14px;
-  }
-  .panel {
-    background: var(--phx-surface-2);
-    border-radius: var(--phx-r-card);
-    box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong);
-    padding: 2px 14px 12px;
-    min-width: 0;
-  }
-  .panel-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 0 8px;
-  }
-  .panel-head .t {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--phx-text-2);
-  }
-  .panel-head .n {
-    font-size: 12px;
-    color: var(--phx-text-3);
-  }
-  .frow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-  }
-  .frow + .frow {
-    border-top: 0.5px solid var(--phx-sep);
-  }
-  .k {
-    /* 60px 只够中文两三个字：俄语 Бронежилет / Разгрузка 会漫过边界压到右侧值上（真机见 2026-11-25）。
-       放宽到 84px + 允许断词，长词换行而不是溢出。 */
-    width: 84px;
-    flex: none;
-    font-size: 13px;
-    color: var(--phx-text-2);
-    overflow-wrap: anywhere;
-  }
-  .field {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    padding: 0 10px;
-    border: none;
-    outline: none;
-    border-radius: 8px;
-    background: var(--phx-fill-tertiary);
-    color: var(--phx-text);
-    font-family: var(--phx-font-mono);
-    font-size: 14px;
-    transition: box-shadow 0.15s;
-  }
-  .field:focus {
-    box-shadow: 0 0 0 3px var(--phx-accent-dim);
-  }
-  .read {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--phx-font-mono);
-    font-size: 13px;
-    color: var(--phx-text-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ro-tag {
-    flex: none;
-    margin-left: auto;
-    padding: 2px 6px;
-    border: 0.5px solid var(--phx-sep-strong);
-    border-radius: 5px;
-    font-size: 11px;
-    color: var(--phx-text-3);
-  }
-  /* C 方案（2026-11-25 用户拍板）：行容器改真 grid + subgrid。
-     标签列宽 = 本区最长标签（不再写死 84px），值列起点对齐，长标签整词显示不截断。
-     WebView2 内核是 Chromium 131，subgrid 可用。 */
-  .panel.gridrows {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) max-content;
-    column-gap: 10px;
-  }
-  /* 标题、分隔标题、提示、脚注等非行元素横跨整行 */
-  .panel.gridrows > :not(.frow) {
-    grid-column: 1 / -1;
-  }
-  .panel.gridrows > .frow {
-    display: grid;
-    grid-template-columns: subgrid;
-    grid-column: 1 / -1;
-    align-items: center;
-    min-height: 44px;
-  }
-  /* 标签列交给内容撑开，长词换行也保持整词 */
-  .panel.gridrows > .frow > .k {
-    width: auto;
-    overflow-wrap: normal;
-  }
-  /* 装备名保持单行省略：窄窗下换行会把行高撑到三行并顶出面板底边 */
-  /* 下拉/分段控件跨到最右列，右边缘与只读角标对齐 */
-  .panel.gridrows > .frow > .fsel,
-  .panel.gridrows > .frow > .mini {
-    grid-column: 2 / -1;
-  }
-  /* 等级：数字 + 步进器 + 范围 */
-  .lvl {
-    margin-left: auto;
-    font-family: var(--phx-font-mono);
-    font-size: 14px;
-  }
-  .stepper {
-    display: flex;
-    width: 94px;
-    height: 29px;
-    margin-left: 10px;
-    background: var(--phx-fill-tertiary);
-    border-radius: 8px;
-    overflow: hidden;
-  }
-  .stepper button {
-    flex: 1;
-    border: none;
-    background: transparent;
-    color: var(--phx-text);
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-  }
-  .stepper button + button {
-    border-left: 0.5px solid var(--phx-sep-strong);
-  }
-  .stepper button:active {
-    background: var(--phx-fill-quaternary);
-  }
-  .range {
-    flex: none;
-    margin-left: 10px;
-    font-family: var(--phx-font-mono);
-    font-size: 11px;
-    color: var(--phx-text-3);
-  }
-  /* 经验：定宽输入 + 滑条 */
-  .exp .field {
-    flex: none;
-    width: 110px;
-    text-align: center;
-  }
-  .slider {
     position: relative;
+    z-index: 1;
     flex: 1;
-    height: 20px;
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-    touch-action: none;
-    outline: none;
-  }
-  .slider:focus-visible .track {
-    box-shadow: 0 0 0 2px var(--phx-accent-dim);
-  }
-  .slider .track {
-    width: 100%;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--phx-fill-quaternary);
-  }
-  .slider .fill {
-    position: absolute;
-    left: 0;
-    top: 8px;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--phx-accent);
-  }
-  /* 滑块圆钮：反白前景走 token（--phx-on-accent），阴影留稿图的 rgba */
-  .slider .thumb {
-    position: absolute;
-    top: 50%;
-    width: 18px;
-    height: 18px;
-    margin: -9px 0 0 -9px;
-    border-radius: 50%;
-    background: var(--phx-on-accent);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-    pointer-events: none;
-  }
-  .hint {
-    padding: 8px 0 4px;
-    font-size: 11px;
-    color: var(--phx-text-3);
-  }
-
-  /* 「准备转生」：真转生的入口（只写存档标记，清档由服务器执行） */
-  .prep {
+    min-height: 0;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    align-items: flex-start;
-    padding: 10px 0 2px;
-  }
-
-  .hint.strong {
-    padding: 0;
-    color: var(--phx-warn);
-  }
-
-  .prep-badge {
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11px;
-    color: var(--phx-warn);
-    background: color-mix(in srgb, var(--phx-warn) 14%, transparent);
-  }
-
-  .prep-btn {
-    padding: 7px 14px;
-    border: 1px solid var(--phx-line);
-    border-radius: var(--phx-radius-btn);
-    font-size: 12px;
-    color: var(--phx-text);
-    background: var(--phx-surface-2);
-    cursor: pointer;
-  }
-
-  .prep-btn:hover:not(:disabled) {
-    border-color: var(--phx-accent);
-  }
-
-  .prep-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .prep-btn.ghost {
-    color: var(--phx-text-3);
-    background: transparent;
-  }
-  /* 经验脚注（26 稿）：本级区间 + 距下一级差额，实心 surface-2 底 */
-  .exp-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
     gap: 10px;
-    margin-top: 10px;
-    padding: 7px 10px;
-    background: var(--phx-surface-2);
-    border-radius: 8px;
-    font-size: 12px;
-    color: var(--phx-text-2);
+    padding: 8px 24px 86px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--phx-sep-strong) transparent;
   }
-  .boot .exp-foot {
-    margin-top: 10px;
-    min-height: 28px;
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .ico-sm { width: 13px; height: 13px; }
+  .ico-lg { width: 17px; height: 17px; }
+
+  /* ---------- 页首：标题在左，原功能（视图、PMC/Scav、保存）在右 ---------- */
+  .head { flex: none; display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 0 2px; }
+  .head-copy { min-width: 0; }
+  .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--phx-orange); font-size: 9.5px; font-weight: 750; letter-spacing: .19em; line-height: 1.2; }
+  .eyebrow i { width: 18px; height: 1px; background: var(--phx-orange); opacity: .7; }
+  .eyebrow span { color: var(--phx-text-3); font-weight: 650; }
+  h1 { margin: 3px 0 0; font-size: 28px; line-height: 1.12; letter-spacing: -.6px; font-weight: 730; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  h1 em { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-style: italic; font-size: 32px; letter-spacing: -.4px; color: var(--phx-accent); margin-left: 5px; text-shadow: 0 0 24px color-mix(in srgb, var(--phx-accent) 24%, transparent); }
+  .sub { margin: 5px 0 0; color: var(--phx-text-2); font-size: 11.5px; letter-spacing: .12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub-dot { margin: 0 7px; color: var(--phx-text-3); }
+  .head-actions { flex: none; display: flex; align-items: center; gap: 7px; padding-bottom: 3px; }
+  .head-actions :global(.seg) { background: var(--phx-fill-tertiary); box-shadow: inset 0 0 0 1px var(--phx-sep); border-radius: 9px; }
+  .head-actions :global(.seg button) { font-size: 11px; padding-left: 12px; padding-right: 12px; }
+  .head-actions :global(.seg.md .ind) { background: color-mix(in srgb, var(--phx-fill-quaternary) 90%, var(--phx-accent) 10%); }
+  .btn { height: 34px; padding: 0 13px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid transparent; font: 650 11.5px/1 var(--phx-font-sans); cursor: pointer; transition: filter var(--phx-dur-fast) var(--phx-ease-out), opacity var(--phx-dur-fast) var(--phx-ease-out); }
+  .btn.primary { color: var(--skin-accent-ink); -webkit-text-fill-color: var(--skin-accent-ink); background: linear-gradient(180deg, color-mix(in srgb, var(--phx-accent) 86%, var(--phx-text)), var(--phx-accent)); border-color: color-mix(in srgb, var(--phx-accent) 72%, var(--phx-text)); box-shadow: 0 6px 18px color-mix(in srgb, var(--phx-accent) 16%, transparent), inset 0 1px 0 color-mix(in srgb, var(--phx-text) 42%, transparent); }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn:disabled { opacity: .42; cursor: default; }
+  .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--phx-win-bg), 0 0 0 4px var(--phx-accent); }
+
+  /* ---------- 总览骨架：行高按真实外部视口给足可读空间 ---------- */
+  .overview { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  .dash { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: minmax(0, 1.06fr) minmax(0, .87fr) minmax(0, .93fr); gap: 10px; }
+  .card { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--phx-r-card); border: 1px solid var(--phx-sep); background: linear-gradient(155deg, color-mix(in srgb, var(--phx-surface-2) 94%, var(--phx-surface)) 0%, var(--phx-surface-2) 48%, color-mix(in srgb, var(--phx-surface-2) 88%, var(--phx-win-bg)) 100%); box-shadow: 0 8px 24px color-mix(in srgb, var(--phx-win-bg) 30%, transparent), inset 0 1px 0 var(--phx-fill-tertiary); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .card-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .card-title h2 { margin: 0; font-size: 13px; font-weight: 680; letter-spacing: .3px; white-space: nowrap; }
+  .title-ic { width: 25px; height: 25px; display: grid; place-items: center; border-radius: 7px; flex: none; }
+  .tint-gold, .tint-violet, .tint-green { color: var(--phx-accent); background: var(--phx-accent-dim); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--phx-accent) 22%, transparent); }
+  .meta { font-size: 10px; color: var(--phx-text-3); white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 6px; font-size: 9px; font-weight: 650; color: var(--phx-text-3); background: var(--phx-fill-tertiary); border: 1px solid var(--phx-sep); white-space: nowrap; }
+
+  /* 01 基本信息 */
+  .identity { grid-column: span 4; padding: 14px 18px 12px; display: flex; flex-direction: column; background: radial-gradient(320px 220px at 10% 18%, color-mix(in srgb, var(--phx-accent) 14%, transparent), transparent 72%), radial-gradient(330px 230px at 100% 0%, color-mix(in srgb, var(--phx-orange) 15%, transparent), transparent 70%), linear-gradient(150deg, color-mix(in srgb, var(--phx-surface-2) 92%, var(--phx-accent) 8%) 0%, var(--phx-surface-2) 56%, var(--phx-surface) 100%); border-color: color-mix(in srgb, var(--phx-accent) 18%, var(--phx-sep)); }
+  .identity::before { content: attr(data-mark); position: absolute; right: 0; top: 14px; font: italic 800 170px/1 Georgia, "Times New Roman", serif; color: var(--phx-fill-tertiary); transform: rotate(5deg); pointer-events: none; }
+  .identity::after { content: ""; position: absolute; right: -34px; top: -70px; width: 185px; height: 185px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--phx-orange) 20%, transparent); box-shadow: 0 0 0 18px color-mix(in srgb, var(--phx-orange) 3%, transparent), 0 0 0 36px color-mix(in srgb, var(--phx-orange) 2%, transparent); pointer-events: none; }
+  .identity > * { position: relative; z-index: 1; }
+  .id-main { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+  .medallion { position: relative; width: 82px; height: 82px; padding: 2px; border-radius: 50%; flex: none; background: conic-gradient(from 210deg, var(--phx-accent), color-mix(in srgb, var(--phx-accent) 35%, var(--phx-orange)) 28%, color-mix(in srgb, var(--phx-accent) 50%, var(--phx-surface)) 48%, var(--phx-orange) 72%, var(--phx-accent)); box-shadow: 0 0 26px color-mix(in srgb, var(--phx-accent) 18%, transparent); transform: rotate(-2deg); }
+  .medallion::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--phx-accent) 30%, transparent); }
+  .medallion b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 32% 25%, color-mix(in srgb, var(--phx-accent) 17%, var(--phx-surface-2)) 0%, var(--phx-win-bg) 66%); font: italic 400 42px/1 Georgia, "Times New Roman", serif; letter-spacing: -2px; color: var(--phx-accent); transform: rotate(2deg); text-shadow: 0 4px 12px var(--phx-win-bg); }
+  .id-name { min-width: 0; flex: 1; position: relative; z-index: 2; }
+  .id-name small { display: block; color: var(--phx-text-3); font-size: 9.5px; letter-spacing: .12em; margin-bottom: 2px; }
+  .name-edit { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .name-input { width: 116px; max-width: calc(100% - 34px); padding: 0 2px; margin: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--phx-text); font: 600 29px/1.22 Georgia, "Times New Roman", serif; letter-spacing: -.3px; outline: none; }
+  .name-edit:hover .name-input { border-bottom-color: var(--phx-sep-strong); }
+  .name-input:focus { border-color: color-mix(in srgb, var(--phx-accent) 50%, transparent); background: color-mix(in srgb, var(--phx-win-bg) 42%, transparent); }
+  .edit-ic { width: 23px; height: 23px; border-radius: 7px; display: grid; place-items: center; color: var(--phx-text-2); background: var(--phx-fill-tertiary); border: 1px solid var(--phx-sep); flex: none; }
+  .faction { display: flex; gap: 5px; margin-top: 5px; }
+  .faction :global(.seg) { padding: 2px; border-radius: 8px; background: var(--phx-fill-tertiary); }
+  .faction :global(.seg button) { height: 23px; padding: 0 12px; font-size: 9.5px; letter-spacing: .08em; }
+  .faction :global(.seg button.on) { color: var(--phx-accent); font-weight: 700; }
+  .faction :global(.seg .ind) { background: var(--phx-fill-quaternary); }
+  .id-fields { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--phx-sep); display: flex; flex-direction: column; gap: 4px; }
+  .id-row { display: flex; align-items: center; gap: 7px; min-height: 20px; font-size: 10px; }
+  .id-row .k { width: 54px; color: var(--phx-text-3); flex: none; }
+  .id-row .v { color: var(--phx-text-2); font-family: var(--phx-font-mono); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .id-row .tag { margin-left: auto; }
+
+  /* 02 成长轨迹 */
+  .growth { grid-column: span 8; padding: 14px 20px 12px; display: flex; flex-direction: column; background: radial-gradient(460px 230px at 88% 6%, color-mix(in srgb, var(--phx-accent) 11%, transparent), transparent 72%), linear-gradient(150deg, color-mix(in srgb, var(--phx-surface-2) 93%, var(--phx-accent) 7%) 0%, var(--phx-surface-2) 52%, var(--phx-surface) 100%); border-color: color-mix(in srgb, var(--phx-accent) 16%, var(--phx-sep)); }
+  .growth::before { content: attr(data-level); position: absolute; right: 19%; bottom: -30px; font: 800 145px/1 Georgia, "Times New Roman", serif; letter-spacing: -10px; color: var(--phx-fill-tertiary); pointer-events: none; }
+  .grow-body { position: relative; z-index: 1; display: grid; grid-template-columns: 184px 1px minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; margin-top: 2px; align-items: center; }
+  .level-wrap { display: flex; align-items: center; gap: 5px; }
+  .step { width: 28px; height: 28px; padding: 0; border-radius: 8px; display: grid; place-items: center; color: var(--phx-accent); background: var(--phx-fill-tertiary); border: 1px solid var(--phx-sep-strong); font: 500 17px/1 var(--phx-font-sans); cursor: pointer; flex: none; }
+  .step:hover { background: var(--phx-accent-dim); border-color: color-mix(in srgb, var(--phx-accent) 32%, transparent); }
+  .step:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--phx-surface-2), 0 0 0 4px var(--phx-accent); }
+  .level-emblem { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; position: relative; }
+  .level-emblem small { color: var(--phx-text-3); font-size: 9px; letter-spacing: .14em; }
+  .level-big { display: flex; align-items: baseline; gap: 4px; height: 62px; }
+  .level-big b { font: 600 62px/66px Georgia, "Times New Roman", serif; letter-spacing: -3px; color: var(--phx-accent); text-shadow: 0 0 34px color-mix(in srgb, var(--phx-accent) 18%, transparent); }
+  .level-big span { font: 600 11px/1 var(--phx-font-mono); color: var(--phx-text-3); }
+  .level-range { font: 500 9px/1 var(--phx-font-mono); color: var(--phx-text-3); margin-top: 1px; }
+  .level-divider { width: 1px; height: 84px; background: linear-gradient(180deg, transparent, var(--phx-sep-strong), transparent); }
+  .exp-zone { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+  .exp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .exp-label { color: var(--phx-text-2); font-size: 10.5px; letter-spacing: .04em; }
+  .exp-input { display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 9px; border-radius: 8px; background: var(--phx-win-bg); border: 1px solid var(--phx-sep-strong); color: var(--phx-text); box-shadow: inset 0 1px 5px color-mix(in srgb, var(--phx-win-bg) 65%, transparent); }
+  .exp-input:focus-within { border-color: color-mix(in srgb, var(--phx-accent) 50%, transparent); }
+  .exp-input svg { color: var(--phx-text-3); }
+  .exp-input input { width: 98px; padding: 0; margin: 0; border: 0; outline: none; background: transparent; color: var(--phx-text); font: 600 13px/1 var(--phx-font-mono); letter-spacing: -.2px; }
+  .exp-rail { pointer-events: none; }
+  .exp-track { position: relative; height: 5px; width: 100%; border-radius: 4px; background: var(--phx-fill-tertiary); box-shadow: inset 0 0 0 1px var(--phx-sep); }
+  .exp-fill { position: absolute; left: 0; top: 0; bottom: 0; min-width: 8px; max-width: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--phx-accent), var(--phx-yellow)); box-shadow: 0 0 9px color-mix(in srgb, var(--phx-accent) 38%, transparent); }
+  .exp-thumb { position: absolute; top: 50%; width: 13px; height: 13px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--phx-text); box-shadow: 0 2px 7px var(--phx-win-bg), 0 0 0 3px color-mix(in srgb, var(--phx-accent) 20%, transparent); }
+  .slider-hit { position: absolute; left: 0; right: 0; bottom: 35px; height: 22px; cursor: ew-resize; touch-action: none; border-radius: 6px; }
+  .slider-hit:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--phx-surface-2), 0 0 0 4px var(--phx-accent); }
+  .exp-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 22px; font-size: 9.5px; color: var(--phx-text-2); }
+  .foot-range { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--phx-font-mono); font-size: 9px; }
+  .exp-foot .left { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--phx-accent-dim); border: 1px solid color-mix(in srgb, var(--phx-accent) 18%, transparent); color: var(--phx-accent); white-space: nowrap; }
+  .hint { display: flex; align-items: center; gap: 5px; color: var(--phx-text-3); font-size: 9.5px; line-height: 1.45; }
+  .hint svg { opacity: .75; }
+  .hint.strong { color: var(--phx-accent); }
+
+  /* 03 转生印记 */
+  .prestige { grid-column: span 4; padding: 13px 18px 12px; display: flex; flex-direction: column; background: radial-gradient(300px 180px at 95% 0%, color-mix(in srgb, var(--phx-orange) 14%, transparent), transparent 72%), linear-gradient(150deg, color-mix(in srgb, var(--phx-surface-2) 90%, var(--phx-orange) 10%) 0%, var(--phx-surface-2) 60%, var(--phx-surface) 100%); border-color: color-mix(in srgb, var(--phx-orange) 18%, var(--phx-sep)); }
+  .prestige > * { position: relative; z-index: 1; }
+  .prestige .meta { color: color-mix(in srgb, var(--phx-orange) 55%, var(--phx-text-3)); }
+  .pr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .pr-score { display: flex; align-items: baseline; gap: 4px; }
+  .pr-score b { font: 600 39px/.95 Georgia, "Times New Roman", serif; letter-spacing: -1.2px; color: var(--phx-orange); text-shadow: 0 0 20px color-mix(in srgb, var(--phx-orange) 24%, transparent); }
+  .pr-score span { font: 600 11px/1 var(--phx-font-mono); color: var(--phx-text-3); }
+  .pr-ctrl { display: flex; align-items: center; gap: 5px; }
+  .pr-ctrl .step { width: 25px; height: 25px; font-size: 14px; color: var(--phx-orange); }
+  .pips { display: flex; align-items: center; gap: 4px; margin-top: 5px; }
+  .pips i { height: 4px; flex: 1; border-radius: 2px; background: var(--phx-fill-secondary); }
+  .pips i.on { background: linear-gradient(90deg, var(--phx-orange), var(--phx-accent)); box-shadow: 0 0 8px color-mix(in srgb, var(--phx-orange) 35%, transparent); }
+  .pr-note { margin: 6px 0 0; color: var(--phx-text-3); font-size: 9.5px; line-height: 1.45; }
+  .pr-bottom { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 25px; }
+  .prep-badge { display: inline-flex; align-items: center; height: 23px; padding: 0 8px; border-radius: 6px; color: var(--phx-warn); background: var(--phx-warn-bg); border: 1px solid color-mix(in srgb, var(--phx-warn) 22%, transparent); font-size: 9.5px; font-weight: 650; white-space: nowrap; }
+  .prep-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; cursor: pointer; background: var(--phx-accent-dim); border: 1px solid color-mix(in srgb, var(--phx-accent) 26%, transparent); color: var(--phx-accent); font: 650 10px/1 var(--phx-font-sans); white-space: nowrap; }
+  .prep-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--phx-accent-dim) 78%, var(--phx-accent) 12%); }
+  .prep-btn.ghost { color: var(--phx-text-2); background: var(--phx-fill-tertiary); border-color: var(--phx-sep-strong); }
+  .prep-btn:disabled { opacity: .45; cursor: default; }
+  .prep-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--phx-surface-2), 0 0 0 4px var(--phx-accent); }
+
+  /* 04 健康状态 */
+  .health { grid-column: span 8; padding: 13px 18px 10px; display: flex; flex-direction: column; background: radial-gradient(360px 180px at 95% 0%, color-mix(in srgb, var(--phx-green) 8%, transparent), transparent 72%), linear-gradient(150deg, var(--phx-surface-2), color-mix(in srgb, var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .health.wide { grid-column: span 12; }
+  .health .meta { display: inline-flex; align-items: center; gap: 6px; }
+  .health .meta i { width: 5px; height: 5px; border-radius: 50%; background: var(--phx-green); box-shadow: 0 0 7px var(--phx-green-dim); }
+  .hgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 18px; margin-top: 4px; flex: 1; min-height: 0; }
+  .hcell { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 4px 6px; align-content: center; padding: 2px 0; min-height: 0; }
+  .hcell .hn { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 5px; color: var(--phx-text-2); font-size: 10px; white-space: nowrap; }
+  .hcell .hn i { width: 4px; height: 4px; border-radius: 50%; background: var(--phx-green); }
+  .hcell.hydra .hn i { background: var(--phx-accent); }
+  .hcell.energy .hn i { background: var(--phx-warn); }
+  .hcell .hp { grid-column: 2; grid-row: 1; display: inline-flex; align-items: baseline; gap: 4px; font: 600 10px/1 var(--phx-font-mono); color: var(--phx-text); }
+  .hcell .hp input { width: 4.3ch; padding: 0; margin: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+  .hcell .hp input::-webkit-inner-spin-button, .hcell .hp input::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
+  .hcell .hp input:focus { background: var(--phx-accent-dim); border-radius: 3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--phx-accent) 32%, transparent); }
+  .hcell .hp .sep { color: var(--phx-text-3); font-weight: 500; }
+  .hcell .bar { grid-column: 1 / -1; grid-row: 2; height: 4px; border-radius: 2px; background: var(--phx-fill-tertiary); overflow: hidden; }
+  .hcell .bfill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--phx-green) 68%, var(--phx-accent)), var(--phx-green)); transition: width var(--phx-dur-fast) var(--phx-ease-out); }
+  .hcell.hydra .bfill { background: linear-gradient(90deg, color-mix(in srgb, var(--phx-accent) 68%, var(--phx-orange)), var(--phx-accent)); }
+  .hcell.energy .bfill { background: linear-gradient(90deg, color-mix(in srgb, var(--phx-warn) 65%, var(--phx-orange)), var(--phx-warn)); }
+
+  /* 05 外观与装备 */
+  .gear { grid-column: span 12; padding: 12px 18px 10px; display: flex; flex-direction: column; background: radial-gradient(340px 170px at 4% 0%, color-mix(in srgb, var(--phx-orange) 8%, transparent), transparent 72%), linear-gradient(150deg, var(--phx-surface-2), color-mix(in srgb, var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .gear-body { display: grid; grid-template-columns: minmax(0, .82fr) 1px minmax(0, 1.18fr); gap: 18px; align-items: center; flex: 1; min-height: 0; margin-top: 4px; }
+  .gear-body.no-eq { grid-template-columns: minmax(0, 1fr); }
+  .opts { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .opt-row { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; }
+  .opt-row .k { color: var(--phx-text-3); font-size: 10px; white-space: nowrap; }
+  .fsel { display: block; min-width: 0; }
+  .fsel :global(.dd) { display: block; width: 100%; }
+  .fsel :global(.dd-btn) { width: 100%; min-width: 0; height: 27px; padding: 0 9px 0 11px; border-radius: 7px; background: var(--phx-win-bg); box-shadow: inset 0 0 0 1px var(--phx-sep-strong); font-size: 10.5px; }
+  .fsel :global(.dd-btn:hover:not(:disabled)) { background: var(--phx-surface-2); }
+  .vdivider { width: 1px; height: 92%; max-height: 102px; background: var(--phx-sep); align-self: center; }
+  .equip { min-width: 0; }
+  .equip-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+  .equip-head > span { color: var(--phx-text-3); font-size: 9.5px; letter-spacing: .05em; }
+  .go { padding: 0; border: 0; background: transparent; color: var(--phx-orange); font: 500 9.5px/1.3 var(--phx-font-sans); cursor: pointer; }
+  .go:hover { filter: brightness(1.15); }
+  .go:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--phx-surface-2), 0 0 0 4px var(--phx-accent); border-radius: 3px; }
+  .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .slot { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 7px; border-radius: 8px; background: color-mix(in srgb, var(--phx-win-bg) 60%, transparent); border: 1px solid var(--phx-sep); }
+  .slot-ic { width: 27px; height: 27px; border-radius: 7px; display: grid; place-items: center; flex: none; color: var(--phx-text-2); background: var(--phx-fill-tertiary); }
+  .slot-ic .ico { width: 15px; height: 15px; }
+  .slot-copy { min-width: 0; flex: 1; }
+  .slot small { display: block; color: var(--phx-text-3); font-size: 8px; line-height: 1.3; letter-spacing: .06em; white-space: nowrap; }
+  .slot b { display: block; margin-top: 1px; color: var(--phx-text); font-size: 9.5px; line-height: 1.3; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 骨架与空态 */
+  .boot { padding: 0; background: transparent; pointer-events: none; }
+  .boot-grid { height: 100%; min-height: 420px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 1.06fr .87fr .93fr; gap: 10px; }
+  .sk-card { border-radius: var(--phx-r-card); border: 1px solid var(--phx-sep); background: var(--phx-surface-2); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
+  .sk-card.identity { grid-column: span 4; }
+  .sk-card.grow { grid-column: span 8; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 14px; }
+  .sk-card:not(.identity):not(.grow):not(.wide):not(.full) { grid-column: span 4; }
+  .sk-card.wide { grid-column: span 8; gap: 8px; }
+  .sk-card.full { grid-column: span 12; }
+  .sk-circle { width: 72px; height: 72px; border-radius: 50%; margin-top: 4px; }
+  .sk-big { width: 116px; height: 62px; border-radius: 12px; }
+  .sk-lines { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 10px; padding-top: 18px; }
+  .sk-lines .phx-sk { width: 100%; }
+  .sk-hrow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; align-items: center; flex: 1; }
+  .sk-hrow .phx-sk:first-child { display: none; }
+  .sk-gear { display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: center; }
+  .sk-gear .phx-sk { width: 100%; height: 24px; border-radius: 7px; }
+  .empty { flex: 1; display: grid; place-items: center; color: var(--phx-text-3); font-size: 12px; }
+
+  /* 宽窗舒展版：更接近已确认稿图的呼吸感 */
+  @media (min-width: 1320px) and (min-height: 880px) {
+    .page { gap: 15px; padding: 14px 32px 100px; }
+    .head { gap: 24px; padding: 0 2px; }
+    .eyebrow { font-size: 10.5px; }
+    h1 { margin-top: 6px; font-size: 34px; }
+    h1 em { font-size: 39px; margin-left: 4px; }
+    .sub { margin-top: 7px; font-size: 12.5px; }
+    .head-actions { gap: 10px; padding-bottom: 3px; }
+    .head-actions :global(.seg button) { font-size: 12px; padding-left: 16px; padding-right: 16px; }
+    .btn { height: 36px; padding: 0 16px; font-size: 12px; }
+    .dash { gap: 16px; grid-template-rows: minmax(0, 1.05fr) minmax(0, .84fr) minmax(0, .87fr); }
+    .card-head .title-ic { width: 28px; height: 28px; }
+    .card-title { gap: 9px; }
+    .card-title h2 { font-size: 14px; letter-spacing: .35px; }
+    .meta { font-size: 10.5px; }
+    .identity { padding: 18px 22px 15px; }
+    .identity::before { right: -4px; top: 22px; font-size: 220px; }
+    .identity::after { right: -42px; top: -76px; width: 250px; height: 250px; box-shadow: 0 0 0 22px color-mix(in srgb, var(--phx-orange) 3%, transparent), 0 0 0 44px color-mix(in srgb, var(--phx-orange) 2%, transparent); }
+    .id-main { gap: 18px; margin-top: 12px; }
+    .medallion { width: 100px; height: 100px; }
+    .medallion b { font-size: 52px; }
+    .id-name small { font-size: 10px; }
+    .name-input { width: 132px; font-size: 34px; }
+    .edit-ic { width: 25px; height: 25px; }
+    .faction { margin-top: 7px; }
+    .faction :global(.seg button) { height: 26px; padding: 0 13px; font-size: 10px; }
+    .id-fields { padding-top: 10px; gap: 6px; }
+    .id-row { min-height: 22px; font-size: 10.5px; gap: 8px; }
+    .id-row .k { width: 62px; }
+    .id-row .v { font-size: 10.5px; }
+    .id-row .tag { height: 20px; font-size: 9.5px; padding: 0 7px; }
+    .growth { padding: 18px 24px 15px; }
+    .growth::before { right: 24%; bottom: -34px; font-size: 180px; letter-spacing: -12px; }
+    .grow-body { grid-template-columns: 235px 1px minmax(0, 1fr); gap: 24px; margin-top: 4px; }
+    .level-wrap { gap: 8px; }
+    .step { width: 32px; height: 32px; font-size: 18px; }
+    .level-emblem small { font-size: 9.5px; }
+    .level-big { height: 82px; }
+    .level-big b { font-size: 82px; line-height: 82px; letter-spacing: -4px; }
+    .level-big span { font-size: 13px; }
+    .level-range { font-size: 9.5px; margin-top: 2px; }
+    .level-divider { height: 92px; }
+    .exp-zone { gap: 8px; }
+    .exp-label { font-size: 11px; }
+    .exp-input { height: 34px; padding: 0 11px; gap: 8px; }
+    .exp-input input { width: 112px; font-size: 15px; }
+    .exp-track { height: 6px; }
+    .exp-thumb { width: 15px; height: 15px; }
+    .slider-hit { bottom: 47px; height: 30px; }
+    .exp-foot { font-size: 10.5px; gap: 10px; min-height: 24px; }
+    .foot-range { font-size: 10px; }
+    .exp-foot .left { height: 24px; font-size: 10.5px; padding: 0 9px; }
+    .hint { font-size: 10px; gap: 6px; }
+    .prestige { padding: 16px 22px 14px; }
+    .pr-top { margin-top: 5px; }
+    .pr-score b { font-size: 46px; }
+    .pr-score span { font-size: 13px; }
+    .pr-ctrl .step { width: 27px; height: 27px; font-size: 15px; }
+    .pips { gap: 5px; margin-top: 7px; }
+    .pr-note { margin-top: 7px; font-size: 10px; }
+    .pr-bottom { min-height: 28px; gap: 10px; }
+    .prep-badge { height: 25px; font-size: 10px; padding: 0 10px; }
+    .prep-btn { height: 28px; padding: 0 12px; font-size: 10.5px; gap: 6px; }
+    .health { padding: 16px 22px 12px; }
+    .hgrid { gap: 6px 20px; margin-top: 7px; }
+    .hcell { gap: 4px 8px; padding: 3px 0; }
+    .hcell .hn { font-size: 10.5px; gap: 6px; }
+    .hcell .hp { font-size: 10.5px; }
+    .hcell .hp input { width: 4.6ch; }
+    .hcell .bar { height: 5px; }
+    .gear { padding: 13px 22px 12px; }
+    .gear-body { gap: 20px; margin-top: 6px; }
+    .opt-row { grid-template-columns: 50px minmax(0, 1fr); gap: 10px; min-height: 32px; }
+    .opt-row .k { font-size: 10.5px; }
+    .fsel :global(.dd-btn) { height: 30px; padding: 0 10px 0 12px; font-size: 11px; border-radius: 8px; }
+    .vdivider { max-height: 112px; }
+    .equip-head { margin-bottom: 7px; }
+    .equip-head > span, .go { font-size: 10px; }
+    .slots { gap: 8px; }
+    .slot { padding: 7px 9px; gap: 8px; border-radius: 9px; }
+    .slot-ic { width: 30px; height: 30px; border-radius: 8px; }
+    .slot-ic .ico { width: 16px; height: 16px; }
+    .slot small { font-size: 8.5px; }
+    .slot b { font-size: 10px; }
+    .sk-card, .boot-grid { gap: 16px; }
+    .boot-grid { grid-template-rows: 1.05fr .84fr .87fr; }
   }
-  /* 装备速览小节（26 稿）：分组标题 + 前往仓库 + 三行只读 */
-  .sub-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 11px 0 0;
-    border-top: 0.5px solid var(--phx-sep);
-    margin-top: 4px;
-  }
-  .sub-head .st {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--phx-text-3);
-  }
-  .sub-head .go {
-    border: none;
-    background: transparent;
-    padding: 0;
-    font-size: 12px;
-    font-family: inherit;
-    color: var(--phx-accent);
-    cursor: pointer;
-  }
-  .sub-head .go:hover {
-    filter: brightness(1.15);
-  }
-  .frow.eq .read {
-    font-family: inherit;
-    font-size: 13px;
-  }
-  /* 外观与装备：下拉容器对齐稿图 fselect（右对齐 240 上限） */
-  .fsel {
-    flex: 1;
-    max-width: 240px;
-    margin-left: auto;
-    display: flex;
-  }
-  .fsel :global(.dd) {
-    flex: 1;
-    min-width: 0;
-  }
-  .fsel :global(.dd-btn) {
-    width: 100%;
-    height: 32px;
-    font-size: 14px;
-  }
-  /* 健康 3×3：部位 + 当前/最大 + 血条 */
-  .hgrid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    padding-top: 4px;
-  }
-  .hcell {
-    background: var(--phx-surface-2);
-    border-radius: 9px;
-    padding: 8px 10px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .hcell .hn {
-    font-size: 12px;
-    color: var(--phx-text-2);
-  }
-  .hcell .hp {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .hcell input {
-    flex: 1 1 0;
-    width: 0;
-    min-width: 0;
-    padding: 2px 0;
-    border: none;
-    outline: none;
-    background: transparent;
-    border-bottom: 1px solid transparent;
-    color: var(--phx-text);
-    font-family: var(--phx-font-mono);
-    font-size: 14px;
-    text-align: center;
-    transition: border-color 0.15s;
-    appearance: textfield;
-  }
-  .hcell input:focus {
-    border-bottom-color: var(--phx-accent);
-  }
-  .hcell input::-webkit-outer-spin-button,
-  .hcell input::-webkit-inner-spin-button {
-    appearance: none;
-    margin: 0;
-  }
-  .hcell .sep {
-    font-size: 12px;
-    color: var(--phx-text-3);
-  }
-  .hcell .bar {
-    height: 3px;
-    border-radius: 2px;
-    background: var(--phx-fill-quaternary);
-    overflow: hidden;
-  }
-  .hcell .bar .bfill {
-    display: block;
-    height: 100%;
-    background: var(--phx-accent);
+  @media (max-height: 700px) {
+    .page { gap: 8px; padding-top: 4px; }
+    .head-actions { padding-bottom: 1px; }
+    .dash { gap: 8px; }
+    .card { overflow-y: auto; scrollbar-width: none; }
+    .dash { grid-template-rows: auto auto auto; flex: none; }
+    .overview { overflow-y: auto; padding-bottom: 2px; }
+    .dash .card { min-height: 170px; }
+    .dash .identity, .dash .growth { min-height: 210px; }
   }
 
-  /* ===== 形象与服装（稿图 31） ===== */
-  /* 曾写 max-width: 1080px —— 宽窗时右侧整块留白（与仓库格子那次同病根：给内容容器设硬上限）。
-     服装墙按可用宽度铺满，列数交给 auto-fill 自适应。 */
+  /* ---------- 形象与服装：沿用原版真实功能与样式 ---------- */
+  .cloth-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 2px; scrollbar-width: thin; scrollbar-color: var(--phx-sep-strong) transparent; }
   .cloth-wrap { width: 100%; }
-  .cloth-look {
-    display: flex; align-items: center; gap: 16px; flex: none;
-    background: var(--phx-surface); border-radius: var(--phx-r-card); padding: 18px;
-  }
-  .cloth-avatar {
-    width: 96px; height: 96px; border-radius: 18px; flex: none;
-    display: flex; align-items: center; justify-content: center;
-    font-family: fantasy; font-style: italic; font-weight: 700; font-size: 44px;
-    background: var(--phx-accent-dim); color: var(--phx-accent);
-  }
+  .cloth-look { display: flex; align-items: center; gap: 16px; flex: none; background: var(--phx-surface); border-radius: var(--phx-r-card); padding: 18px; }
+  .cloth-avatar { width: 96px; height: 96px; border-radius: 18px; flex: none; display: flex; align-items: center; justify-content: center; font-family: fantasy; font-style: italic; font-weight: 700; font-size: 44px; background: var(--phx-accent-dim); color: var(--phx-accent); }
   .cloth-look-meta { min-width: 0; flex: 1; }
   .cloth-look-name { font-size: 16px; font-weight: 700; }
   .cloth-look-sub { font-size: 12px; color: var(--phx-text-2); margin-top: 4px; line-height: 1.6; }
   .cloth-look-dd { display: flex; flex-direction: column; gap: 10px; flex: 1; }
   .cloth-look-dd .cloth-dd-l { font-size: 12px; font-weight: 600; color: var(--phx-text-2); }
-  .cloth-sec-h {
-    margin: 22px 0 10px; font-size: 15px; font-weight: 700;
-    display: flex; align-items: center; justify-content: space-between;
-  }
+  .cloth-sec-h { margin: 22px 0 10px; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
   .cloth-all { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 400; color: var(--phx-text-2); }
   .cloth-empty { margin-top: 24px; font-size: 13px; color: var(--phx-text-3); }
   .cloth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .cloth-card {
-    background: var(--phx-surface); border-radius: var(--phx-r-card); overflow: hidden;
-    position: relative; box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong);
-  }
-  .cloth-card.owned .cloth-thumb .art-body { fill: rgba(0, 145, 255, 0.18); stroke: rgba(0, 145, 255, 0.62); }
-  .cloth-card.owned .cloth-thumb .art-line { stroke: rgba(0, 145, 255, 0.45); }
+  .cloth-card { background: var(--phx-surface); border-radius: var(--phx-r-card); overflow: hidden; position: relative; box-shadow: inset 0 0 0 0.5px var(--phx-sep-strong); }
+  .cloth-card.owned .cloth-thumb .art-body { fill: color-mix(in srgb, var(--phx-accent) 18%, transparent); stroke: color-mix(in srgb, var(--phx-accent) 62%, transparent); }
+  .cloth-card.owned .cloth-thumb .art-line { stroke: color-mix(in srgb, var(--phx-accent) 45%, transparent); }
   .cloth-card:not(.owned) .cloth-thumb .art-body { fill: var(--phx-fill-tertiary); stroke: var(--phx-sep-strong); }
   .cloth-card:not(.owned) .cloth-thumb .art-line { stroke: var(--phx-sep); }
   .cloth-thumb { height: 96px; display: flex; align-items: center; justify-content: center; position: relative; background: var(--phx-surface-2); }
   .cloth-thumb svg { width: 64px; height: 64px; display: block; }
   .cloth-thumb .art-body { stroke-width: 2; }
   .cloth-thumb .art-line { stroke-width: 1.6; fill: none; }
-  .cloth-st {
-    position: absolute; top: 8px; left: 8px; font-size: 10.5px; font-weight: 700;
-    padding: 2px 8px; border-radius: 5px; background: rgba(0, 0, 0, 0.45); color: var(--phx-text-3);
-  }
+  .cloth-st { position: absolute; top: 8px; left: 8px; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 5px; background: var(--phx-win-bg); color: var(--phx-text-3); }
   .cloth-st.on { background: var(--phx-green-dim); color: var(--phx-green); }
   .cloth-card-body { padding: 10px 12px 12px; min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .cloth-n { font-size: 12.5px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cloth-btn {
-    height: 26px; padding: 0 10px; border: none; border-radius: 7px; flex: none; cursor: pointer;
-    font-size: 11.5px; font-weight: 600; font-family: inherit;
-    background: var(--phx-accent-dim); color: var(--phx-accent);
-  }
+  .cloth-btn { height: 26px; padding: 0 10px; border: none; border-radius: 7px; flex: none; cursor: pointer; font-size: 11.5px; font-weight: 600; font-family: inherit; background: var(--phx-accent-dim); color: var(--phx-accent); }
 </style>

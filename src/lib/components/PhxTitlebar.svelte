@@ -19,6 +19,9 @@
   /** 存档选择屏（01）：全窗独立屏、无 dock，顶栏只保留品牌与窗口键，不挂常去组 */
   const bare = $derived(page.route.id === '/server-select')
 
+  /** 首页 / 角色：顶栏融入页面氛围底；常去快捷组与全部工具照常保留。 */
+  const onHome = $derived(page.route.id === '/home' || page.route.id === '/character')
+
   /** 常去前三（频次排序，真实访问记录；记录为空时不渲染整组） */
   const often = $derived(
     oftenVisited()
@@ -94,7 +97,7 @@
   })
 </script>
 
-<header class="titlebar" data-tauri-drag-region>
+<header class="titlebar" class:home={onHome} data-tauri-drag-region>
   <div class="brand" data-tauri-drag-region>
     <span class="brand-dot" data-tauri-drag-region></span>
     <span class="tb-label" data-tauri-drag-region>Phoenix</span>
@@ -118,7 +121,7 @@
           ></div>
         {/if}
         <span class="grp-cap" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 3v5h5" />
             <path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" />
             <path d="M12 7.5V12l3.5 2" />
@@ -135,7 +138,7 @@
               onclick={() => goNav(item.path)}
               bind:this={tabs[i]}
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 {#each item.icon as d (d)}<path d={d} />{/each}
               </svg>
               <span>{t(item.key)}</span>
@@ -158,7 +161,7 @@
           viewBox="0 0 15 15"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.3"
+          stroke-width="1.7"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
@@ -178,7 +181,7 @@
           viewBox="0 0 15 15"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.3"
+          stroke-width="1.7"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
@@ -198,7 +201,7 @@
           viewBox="0 0 14 14"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.2"
+          stroke-width="1.7"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
@@ -257,6 +260,16 @@
     display: flex;
     align-items: center;
     padding: 0 0 0 18px;
+  }
+
+  /* 首页一体化顶栏：不再是一条独立黑带，主窗渐变直接穿过整条标题栏。 */
+  .titlebar.home .brand-dot {
+    background: var(--phx-orange);
+    box-shadow: 0 0 8px var(--phx-orange-dim);
+  }
+
+  .titlebar.home .tb-tag {
+    color: var(--phx-text-2);
   }
 
   /* B 字标款（稿图 22 用户选定）：小方点 + 大写拉字距字标 + 副标 */

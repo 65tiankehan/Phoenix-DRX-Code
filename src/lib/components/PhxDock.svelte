@@ -170,7 +170,7 @@
           onclick={() => go(item.path)}
           bind:this={links[i]}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             {#each item.icon as d (d)}<path d={d} />{/each}
           </svg>
           <span class="lbl">{t(item.key)}</span>
@@ -235,8 +235,8 @@
     font-style: italic;
     font-weight: 700;
     font-size: 17px;
-    background: var(--phx-accent-dim);
-    color: var(--phx-accent);
+    background: var(--phx-accent);
+    color: var(--skin-accent-ink);
   }
 
   .dock-sep {
@@ -389,7 +389,8 @@
     bottom: 0;
     left: 0;
     border-radius: 9px;
-    background: var(--phx-fill-secondary);
+    background: var(--phx-accent);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--phx-accent) 20%, transparent);
     pointer-events: none;
     transition:
       transform var(--phx-dur-norm) var(--phx-ease-emphasized),
@@ -397,11 +398,12 @@
   }
 
   .dock a.on svg {
-    color: var(--phx-accent);
+    color: var(--skin-accent-ink);
   }
 
   .dock a.on .lbl {
-    color: var(--phx-text);
+    color: var(--skin-accent-ink);
     font-weight: 600;
   }
+  .dock a.on:hover { background: transparent; }
 </style>

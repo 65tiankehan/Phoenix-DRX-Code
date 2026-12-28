@@ -6,13 +6,17 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 # **_SPT's save files have been a wasteland: no standard, no safety net, no one to answer for what breaks. Phoenix-DRX is the fire that ends that — and the first thing it promises is that whatever it burns, it can bring back._**
 
-**Phoenix-DRX is a desktop editor for SPT save files.** It supports native editing of **SPT 4.1.x** profiles as well as **SPT 5.0.0BE**. The original SPT 4.1.x support is retained in the current **Phoenix-DRX 0.4.1**, which adds SPT 5.0.0BE compatibility without replacing Phoenix-DRX's one complete interface or changing how your profile is edited. The editor reads and writes the profile JSON directly on your own machine — no server mod, no game injection, and no account needed to edit.
+**Phoenix-DRX is a desktop editor for SPT save files.** It supports native editing of **SPT 4.1.x** profiles as well as **SPT 5.0.0BE**. Version **0.4.2** keeps both native editing paths in one complete interface and introduces the Ember visual language: nine switchable whole-app themes, a unified line-icon system, redesigned Home and Character pages, and a new orange Phoenix icon. The editor reads and writes the profile JSON directly on your own machine — no server mod, no game injection, and no account needed to edit.
 
 [Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Data safety](#data-safety) · [Notes](#notes) · [Disclaimer](#disclaimer)
 
 ## Features
 
 - **One complete interface** — Home, characters, traders, quests, hideout, stash, presets, encyclopedia, inspection, backups and settings live in one consistent desktop application. The pages are built for real editing workflows, not a read-only overview.
+- **Nine themes and one icon language** — Ember, Obsidian, Paper, Vice, Ocean, Leonida, Zinc, Chalk and Ink recolor the entire application, from server selection and Home to Settings. Navigation and action icons share one rounded line style and inherit the active theme's accent color.
+- **Prestige archive** — Review stage requirements and rewards, edit the stored prestige marker with conflict checks, or rebuild the PMC for a supported server-configured prestige stage. The rebuild follows the installed server transfer rules, inherits eligible skill progress, writes achievements and unlocks, and keeps a full pre-write backup. SPT rules and the server version determine what is supported; this is not a promise that every modded rule set can be applied.
+- **Expansion center** — Browse the server's store catalog, filter by category or ownership, stage entitlement changes, and save or revert expansions with read-back verification and automatic backup. Tarcoin balance editing is supported; no real payment is made. Stash capacity is shown for reference only and is not written.
+- **Flea archive** — Read the trading records stored in the profile: trading reputation, active offers, completed sales and returned offers. These pages report what the server recorded; they do not create listings, forge sales or edit reputation.
 - **Character** — Edit nickname, side, level and experience, appearance and clothing, health and skills. Gear and equipment can be inspected alongside the character.
 - **Health & skills** — Edit health values within their allowed ranges, review and change skill progress, and see weapon mastering limits taken from the server's own tables.
 - **Traders** — Review and edit trader loyalty, sales sums and standing, with changes checked against the server's trader rules.
@@ -27,11 +31,11 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 ## Screenshots
 
-![Welcome to Phoenix](https://raw.githubusercontent.com/65tiankehan/Phoenix-DRX-Code/master/docs/forge/screenshots/01-welcome.png)
+![Phoenix-DRX Ember homepage with campaign progress, operator dossier, skills, health, stash and quick access](https://raw.githubusercontent.com/65tiankehan/Phoenix-DRX-Code/master/docs/forge/screenshots/01-home.png)
 
-![Automatic backups and multi-server profile management](https://raw.githubusercontent.com/65tiankehan/Phoenix-DRX-Code/master/docs/forge/screenshots/02-safety.png)
+![Redesigned Character page with identity, level and experience, prestige, health, appearance and equipped gear](https://raw.githubusercontent.com/65tiankehan/Phoenix-DRX-Code/master/docs/forge/screenshots/02-character.png)
 
-![Phoenix-DRX is ready](https://raw.githubusercontent.com/65tiankehan/Phoenix-DRX-Code/master/docs/forge/screenshots/03-all-set.png)
+![Phoenix-DRX Settings with nine whole-app themes](https://raw.githubusercontent.com/65tiankehan/Phoenix-DRX-Code/master/docs/forge/screenshots/03-settings.png)
 
 ## Install
 
@@ -42,7 +46,7 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 The release also includes `.msi` and `-setup.exe` packages if you prefer a standard Windows installer.
 
-**SPT 4.1.x and SPT 5.0.0BE are both supported.** Version **0.4.1** is recommended for new installs and includes the latest fixes. It requires Windows 10/11 x64 and Microsoft Edge WebView2; the installer handles a missing runtime. If you need to return to an earlier release, **0.4.0** remains available from the Releases page.
+**SPT 4.1.x and SPT 5.0.0BE are both supported.** Version **0.4.2** is recommended for new installs and includes the latest features and fixes. It requires Windows 10/11 x64 and Microsoft Edge WebView2; the installer handles a missing runtime. If you need to return to an earlier release, **0.4.1** remains available from the Releases page.
 
 ## Data safety
 
@@ -79,7 +83,7 @@ Not affiliated with Battlestate Games or the SPT team. Back up your profile befo
 
 ---
 
-**中文简介：** Phoenix-DRX 是一款 SPT 本地存档桌面编辑器，支持 **SPT 4.1.x** 与 **SPT 5.0.0BE** 存档的原生编辑。当前 **Phoenix-DRX 0.4.1** 在原有 SPT 4.1.x 编辑能力的基础上加入 SPT 5.0.0BE 适配，始终保留同一套完整的 Phoenix-DRX 界面，直接读写玩家电脑上的存档，不是服务器 mod，也不注入游戏进程。你可以编辑角色、技能、健康、服装、商人、任务、藏身处、仓库与特殊槽，管理预设、检视物品、运行问题扫描；每次写入前自动备份，支持整份替换、结果复核与备份回档。它不是完整的跨版本升降级工具，首次使用请先备份原始存档。永久免费、MIT 开源。
+**中文简介：** Phoenix-DRX 是一款 SPT 本地存档桌面编辑器，支持 **SPT 4.1.x** 与 **SPT 5.0.0BE** 存档的原生编辑。当前 **Phoenix-DRX 0.4.2** 带来暖黑熔橙的 Ember 视觉语言：九套可切换的全应用主题、统一线性图标、全新首页与角色页，以及新的橙色应用图标。你可以编辑角色、技能、健康、服装、商人、任务、藏身处、仓库与特殊槽，管理预设、检视物品、运行问题扫描；专职转生档案支持档内等级、服务器规则门槛与奖励查看，以及在配置支持时按服务器模板重建档内转生；扩展中心可按真实商店目录管理权益草稿并校验保存，跳蚤市场档案只读展示存档内的交易记录与信誉。每次写入前自动备份，支持整份替换、结果复核与备份回档。它不是完整的跨版本升降级工具，首次使用请先备份原始存档。永久免费、MIT 开源。
 
 ---
 

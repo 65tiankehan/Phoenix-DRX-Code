@@ -371,7 +371,7 @@
   }
 
   .btn-primary:hover {
-    background: #24a1ff;
+    filter: brightness(1.08);
   }
 
   .btn-primary:active {

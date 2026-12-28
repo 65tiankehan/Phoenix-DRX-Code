@@ -1439,8 +1439,8 @@
   }
   .ar-thumb svg { width: 104px; height: 52px; display: block; }
   .ar-set.on .ar-thumb { background: linear-gradient(135deg, color-mix(in srgb, var(--phx-accent) 24%, var(--phx-surface)), var(--phx-surface)); }
-  .ar-thumb .l { fill: rgba(0,145,255,.16); stroke: rgba(0,145,255,.6); stroke-width: 2; }
-  .ar-thumb .l2 { fill: none; stroke: rgba(0,145,255,.4); stroke-width: 1.4; }
+  .ar-thumb .l { fill: color-mix(in srgb, var(--phx-accent) 16%, transparent); stroke: color-mix(in srgb, var(--phx-accent) 60%, transparent); stroke-width: 2; }
+  .ar-thumb .l2 { fill: none; stroke: color-mix(in srgb, var(--phx-accent) 40%, transparent); stroke-width: 1.4; }
   .ar-tier {
     position: absolute; top: 8px; left: 8px; font-size: 10.5px; font-weight: 700;
     padding: 2px 8px; border-radius: 5px; background: rgba(0,0,0,.45); color: var(--phx-text-2);
@@ -1458,8 +1458,8 @@
     background: linear-gradient(135deg, color-mix(in srgb, var(--phx-accent) 16%, var(--phx-surface)) 0%, var(--phx-surface) 70%);
   }
   .ar-hero svg { width: 300px; height: 120px; }
-  .ar-hero .l { fill: rgba(0,145,255,.16); stroke: rgba(0,145,255,.62); stroke-width: 2.2; }
-  .ar-hero .l2 { fill: none; stroke: rgba(0,145,255,.42); stroke-width: 1.5; }
+  .ar-hero .l { fill: color-mix(in srgb, var(--phx-accent) 16%, transparent); stroke: color-mix(in srgb, var(--phx-accent) 62%, transparent); stroke-width: 2.2; }
+  .ar-hero .l2 { fill: none; stroke: color-mix(in srgb, var(--phx-accent) 42%, transparent); stroke-width: 1.5; }
   .ar-h { padding: 14px 20px 8px; flex: none; }
   .ar-t { font-size: 18px; font-weight: 700; }
   .ar-sub { font-size: 12px; color: var(--phx-text-2); margin-top: 4px; line-height: 1.6; }

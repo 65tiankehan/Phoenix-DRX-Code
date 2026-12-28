@@ -84,7 +84,7 @@
 </script>
 
 {#if cur}
-  <div class="feed" style="grid-column: span 4" role="button" tabindex="0" onclick={onClick} onkeydown={onKey}>
+  <div class="feed" role="button" tabindex="0" onclick={onClick} onkeydown={onKey}>
     <span class="feed-tag {cur.kind}">{t(tagKey)}</span>
     <span class="feed-text"><b>{cur.title}</b> — {cur.body}</span>
     {#if items.length > 1}
@@ -102,22 +102,24 @@
   .feed {
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 10px;
-    background: var(--phx-surface);
-    box-shadow: inset 0 0 0 0.5px var(--phx-sep);
+    gap: 8px;
+    max-width: 520px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--phx-fill-tertiary) 78%, transparent);
+    box-shadow: inset 0 0 0 1px var(--phx-sep);
     cursor: pointer;
     user-select: none;
   }
   .feed:hover {
-    background: var(--phx-surface-2);
+    background: var(--phx-fill-tertiary);
+    box-shadow: inset 0 0 0 1px var(--phx-sep-strong);
   }
   .feed-tag {
     flex: none;
     height: 18px;
-    padding: 0 7px;
+    padding: 0 6px;
     border-radius: 5px;
     font-size: 10px;
     font-weight: 700;
@@ -125,8 +127,8 @@
     align-items: center;
   }
   .feed-tag.announce {
-    background: var(--phx-accent-dim);
-    color: var(--phx-accent);
+    background: var(--phx-orange-dim);
+    color: var(--phx-orange);
   }
   .feed-tag.tip {
     background: var(--phx-green-dim);
@@ -140,7 +142,7 @@
   .feed-text {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: 11px;
     color: var(--phx-text-2);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -156,18 +158,25 @@
     gap: 4px;
   }
   .feed-dots i {
-    width: 5px;
-    height: 5px;
+    width: 4px;
+    height: 4px;
     border-radius: 50%;
     background: var(--phx-fill-quaternary);
   }
   .feed-dots i.on {
-    background: var(--phx-text-3);
+    background: var(--phx-orange);
+    box-shadow: 0 0 6px var(--phx-orange-dim);
   }
   .feed-arr {
     flex: none;
     color: var(--phx-text-3);
-    font-size: 14px;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    font-size: 13px;
     line-height: 1;
   }
+  .feed-arr:hover { background: var(--phx-fill-quaternary); color: var(--phx-text); }
 </style>

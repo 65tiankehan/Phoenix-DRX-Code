@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phoenix-DRX 稿图 37 · 首页重设计 · 行动简报</title>
+<style>
+  /* 设计稿 37 / 首页重设计「行动简报」— 所有视觉值均消费项目 --phx-* token，无生产代码改动。 */
+  :root {
+    --phx-win-bg:#09090b; --phx-surface:#101013; --phx-surface-2:#16161a;
+    --phx-fill-tertiary:rgba(255,255,255,.05); --phx-fill-quaternary:rgba(255,255,255,.08); --phx-fill-secondary:rgba(255,255,255,.14);
+    --phx-glass:rgba(22,22,26,.72); --phx-glass-float:#191920;
+    --phx-sep:rgba(255,255,255,.08); --phx-sep-strong:rgba(255,255,255,.14);
+    --phx-text:rgba(255,255,255,.92); --phx-text-2:rgba(235,235,245,.6); --phx-text-3:rgba(235,235,245,.3);
+    --phx-accent:#0091ff; --phx-accent-dim:rgba(0,145,255,.16); --phx-accent-mid:rgba(0,145,255,.45);
+    --phx-warn:#ffc860; --phx-warn-bg:rgba(255,159,10,.10); --phx-warn-bd:rgba(255,159,10,.32);
+    --phx-danger:#ff6961; --phx-danger-bg:rgba(196,43,28,.18);
+    --phx-green:#30d158; --phx-green-dim:rgba(48,209,88,.16);
+    --phx-red:#ff453a; --phx-red-dim:rgba(255,69,58,.15);
+    --phx-orange:#a78bfa; --phx-orange-dim:rgba(167,139,250,.16);
+    --phx-yellow:#c4b5fd; --phx-on-accent:#ffffff;
+    --phx-r-win:12px; --phx-r-card:12px; --phx-r-btn:8px;
+    --phx-shadow-win:0 8px 24px rgba(0,0,0,.25), 0 0 0 .5px rgba(255,255,255,.1);
+    --phx-font-sans:-apple-system,"SF Pro Text","Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;
+    --phx-font-mono:ui-monospace,Consolas,monospace;
+    --phx-dur-fast:.14s; --phx-dur-norm:.24s; --phx-ease-out:cubic-bezier(.22,.8,.26,1);
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body { background:var(--phx-win-bg); color:var(--phx-text); font-family:var(--phx-font-sans); -webkit-font-smoothing:antialiased; display:grid; place-items:center; overflow:hidden; }
+  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; }
+  button:focus-visible { outline:none; box-shadow:0 0 0 2px var(--phx-win-bg),0 0 0 4px var(--phx-accent); }
+  svg { display:block; }
+
+  .window {
+    position:relative; width:calc(100vw - 48px); height:calc(100vh - 48px); max-width:1392px; max-height:952px; overflow:hidden;
+    border-radius:var(--phx-r-win); box-shadow:var(--phx-shadow-win);
+    background:
+      radial-gradient(820px 460px at 92% -12%, color-mix(in srgb,var(--phx-orange) 17%, transparent), transparent 70%),
+      radial-gradient(680px 420px at -6% 112%, color-mix(in srgb,var(--phx-warn) 10%, transparent), transparent 72%),
+      linear-gradient(138deg, color-mix(in srgb,var(--phx-surface) 92%, var(--phx-orange) 8%) 0%, var(--phx-win-bg) 50%, color-mix(in srgb,var(--phx-win-bg) 94%, var(--phx-orange) 6%) 100%);
+  }
+  .window::before { content:""; position:absolute; inset:0; pointer-events:none; opacity:.36; background-image:radial-gradient(color-mix(in srgb,var(--phx-text) 20%, transparent) .7px, transparent .8px); background-size:22px 22px; -webkit-mask-image:linear-gradient(128deg,var(--phx-win-bg) 0,transparent 32%,transparent 68%,var(--phx-win-bg)); mask-image:linear-gradient(128deg,var(--phx-win-bg) 0,transparent 32%,transparent 68%,var(--phx-win-bg)); }
+
+  /* 共享标题栏：仅作宿主壳层示意，首页重设计不改全站导航。 */
+  .titlebar { position:absolute; z-index:20; inset:0 0 auto; height:44px; display:flex; align-items:center; padding:0 0 0 20px; }
+  .brand { display:flex; align-items:center; gap:8px; }
+  .brand-dot { width:5px; height:5px; border-radius:1.5px; background:var(--phx-orange); box-shadow:0 0 10px var(--phx-orange-dim); }
+  .brand-word { font-size:11.5px; font-weight:750; letter-spacing:.22em; text-transform:uppercase; color:var(--phx-text); }
+  .brand-sep { width:1px; height:12px; background:var(--phx-sep-strong); margin:0 2px; }
+  .brand-sub { font-size:11px; color:var(--phx-text-2); letter-spacing:.03em; }
+  .tb-right { margin-left:auto; display:flex; align-items:center; gap:4px; height:100%; }
+  .tb-ico { width:36px; height:100%; display:grid; place-items:center; color:var(--phx-text-2); }
+  .tb-ico:hover { color:var(--phx-text); }
+  .caps { display:flex; align-self:stretch; margin-left:8px; }
+  .caps span { width:46px; display:grid; place-items:center; color:var(--phx-text-2); transition:background var(--phx-dur-fast); }
+  .caps span:hover { background:var(--phx-fill-tertiary); color:var(--phx-text); }
+  .caps .close { width:50px; }
+  .caps .close:hover { background:var(--phx-red); color:var(--phx-on-accent); }
+
+  .page { position:relative; z-index:1; margin-top:44px; height:calc(100% - 44px); padding:0 32px 88px; display:flex; flex-direction:column; gap:16px; }
+
+  /* ── 开场：像一份晨报刊头，而不是四块等大统计卡 ── */
+  .head { flex:none; display:flex; align-items:flex-end; justify-content:space-between; gap:24px; padding:0 2px; }
+  .eyebrow { display:flex; align-items:center; gap:8px; color:var(--phx-orange); font-size:10.5px; font-weight:750; letter-spacing:.2em; text-transform:uppercase; line-height:1.2; }
+  .eyebrow i { width:18px; height:1px; background:var(--phx-orange); opacity:.7; }
+  h1 { margin:7px 0 0; font-size:34px; line-height:1.15; letter-spacing:-.7px; font-weight:730; }
+  h1 em { font-family:Georgia,"Times New Roman",serif; font-weight:400; font-style:italic; font-size:39px; letter-spacing:-.4px; color:var(--phx-warn); margin-left:3px; text-shadow:0 0 24px color-mix(in srgb,var(--phx-warn) 24%, transparent); }
+  .sub { margin:7px 0 0; color:var(--phx-text-2); font-size:12.5px; letter-spacing:.15px; }
+  .head-right { display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
+  .feed { display:flex; align-items:center; gap:8px; height:28px; padding:0 10px; border-radius:14px; background:color-mix(in srgb,var(--phx-fill-tertiary) 78%, transparent); border:1px solid var(--phx-sep); color:var(--phx-text-2); font-size:11px; max-width:520px; }
+  .feed-label { color:var(--phx-orange); font-weight:700; font-size:10.5px; letter-spacing:.06em; white-space:nowrap; }
+  .feed-sep { width:1px; height:11px; background:var(--phx-sep-strong); flex:none; }
+  .feed-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .feed-dots { display:flex; gap:4px; margin-left:4px; }
+  .feed-dots i { width:4px; height:4px; border-radius:50%; background:var(--phx-text-3); }
+  .feed-dots i.on { background:var(--phx-orange); box-shadow:0 0 6px var(--phx-orange-dim); }
+  .actions { display:flex; align-items:center; gap:8px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 13px; border-radius:17px; font-size:11.5px; font-weight:650; white-space:nowrap; transition:background var(--phx-dur-fast),border-color var(--phx-dur-fast),transform var(--phx-dur-fast); }
+  .pill:active,.save:active { transform:translateY(1px); }
+  .alert-pill { color:var(--phx-warn); background:var(--phx-warn-bg); border:1px solid var(--phx-warn-bd); }
+  .alert-pill:hover { background:color-mix(in srgb,var(--phx-warn-bg) 76%, var(--phx-warn) 10%); }
+  .pulse { position:relative; width:6px; height:6px; border-radius:50%; background:var(--phx-warn); flex:none; }
+  .pulse::after { content:""; position:absolute; inset:-4px; border-radius:50%; border:1px solid var(--phx-warn); opacity:.55; animation:ping 2.4s var(--phx-ease-out) infinite; }
+  .ghost-btn { height:34px; padding:0 13px; border-radius:9px; display:inline-flex; align-items:center; gap:6px; color:var(--phx-text-2); background:var(--phx-fill-tertiary); border:1px solid var(--phx-sep); font-size:11.5px; font-weight:600; white-space:nowrap; transition:background var(--phx-dur-fast),color var(--phx-dur-fast); }
+  .ghost-btn:hover { color:var(--phx-text); background:var(--phx-fill-quaternary); }
+  .save { height:34px; padding:0 15px; border-radius:9px; display:inline-flex; align-items:center; gap:6px; color:var(--phx-win-bg); background:linear-gradient(180deg,color-mix(in srgb,var(--phx-warn) 86%, var(--phx-on-accent)),var(--phx-warn)); font-size:11.5px; font-weight:750; letter-spacing:.03em; box-shadow:0 6px 18px color-mix(in srgb,var(--phx-warn) 18%, transparent),inset 0 1px 0 color-mix(in srgb,var(--phx-on-accent) 42%, transparent); transition:filter var(--phx-dur-fast),transform var(--phx-dur-fast); }
+  .save:hover { filter:brightness(1.07); }
+
+  /* ── 便当保留，但每块有明确主次：一条战役、一个行动者、四台仪表、两条索引 ── */
+  .board { flex:1; min-height:0; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); grid-template-rows:minmax(0,1.3fr) minmax(0,1fr) minmax(0,.92fr); gap:16px; }
+  .card { position:relative; min-width:0; min-height:0; overflow:hidden; border-radius:var(--phx-r-card); border:1px solid var(--phx-sep); background:linear-gradient(155deg,color-mix(in srgb,var(--phx-surface-2) 94%, var(--phx-surface)) 0%,var(--phx-surface-2) 48%,color-mix(in srgb,var(--phx-surface-2) 88%,var(--phx-win-bg)) 100%); box-shadow:0 10px 28px color-mix(in srgb,var(--phx-win-bg) 34%, transparent),inset 0 1px 0 var(--phx-fill-tertiary); transition:transform var(--phx-dur-norm) var(--phx-ease-out),border-color var(--phx-dur-norm),background var(--phx-dur-norm); }
+  .card.link { cursor:pointer; }
+  .card.link:hover { transform:translateY(-2px); border-color:var(--phx-sep-strong); }
+  .card.link:focus-visible { outline:none; box-shadow:0 0 0 2px var(--phx-win-bg),0 0 0 4px var(--phx-accent); }
+  .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .ico-sm { width:13px; height:13px; }
+  .ico-lg { width:17px; height:17px; }
+  .title-ic { width:28px; height:28px; display:grid; place-items:center; border-radius:8px; flex:none; }
+  .tint-gold { color:var(--phx-warn); background:var(--phx-warn-bg); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-warn) 18%, transparent); }
+  .tint-violet { color:var(--phx-orange); background:var(--phx-orange-dim); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-orange) 20%, transparent); }
+  .tint-blue { color:var(--phx-accent); background:var(--phx-accent-dim); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-accent) 20%, transparent); }
+  .tint-green { color:var(--phx-green); background:var(--phx-green-dim); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-green) 20%, transparent); }
+  .card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .card-title { display:flex; align-items:center; gap:9px; min-width:0; }
+  .card-title h2 { margin:0; font-size:14px; font-weight:680; letter-spacing:.35px; white-space:nowrap; }
+  .code { font:600 9px/1 var(--phx-font-mono); color:var(--phx-text-3); letter-spacing:.15em; white-space:nowrap; }
+  .open-hint { display:inline-flex; align-items:center; gap:5px; color:var(--phx-text-3); font-size:10.5px; transition:color var(--phx-dur-fast),transform var(--phx-dur-fast); }
+  .card.link:hover .open-hint { color:var(--phx-warn); transform:translateX(2px); }
+
+  /* 01 任务推进 */
+  .tasks { grid-column:span 7; padding:20px 24px 17px; display:flex; flex-direction:column; background:radial-gradient(500px 260px at 84% 6%, color-mix(in srgb,var(--phx-warn) 12%, transparent), transparent 72%),linear-gradient(150deg,color-mix(in srgb,var(--phx-surface-2) 92%, var(--phx-warn) 8%) 0%,var(--phx-surface-2) 52%,var(--phx-surface) 100%); border-color:color-mix(in srgb,var(--phx-warn) 16%, var(--phx-sep)); }
+  .tasks::before { content:"42"; position:absolute; right:120px; bottom:-38px; font:800 190px/1 Georgia,"Times New Roman",serif; letter-spacing:-12px; color:var(--phx-fill-tertiary); pointer-events:none; }
+  .tasks .card-head { position:relative; z-index:1; }
+  .task-main { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:5px; }
+  .task-count { display:flex; flex-direction:column; }
+  .task-num { display:flex; align-items:baseline; gap:9px; height:82px; }
+  .task-num b { font:600 76px/82px Georgia,"Times New Roman",serif; letter-spacing:-3px; color:var(--phx-warn); text-shadow:0 0 36px color-mix(in srgb,var(--phx-warn) 16%, transparent); }
+  .task-num span { font:600 16px/1 var(--phx-font-mono); color:var(--phx-text-3); letter-spacing:-.2px; }
+  .task-caption { margin-top:-2px; display:flex; align-items:center; gap:7px; color:var(--phx-text-2); font-size:11.5px; letter-spacing:.15px; }
+  .task-caption i { width:3px; height:3px; border-radius:50%; background:var(--phx-text-3); }
+  .ring-wrap { position:relative; width:98px; height:98px; margin-right:6px; flex:none; display:grid; place-items:center; }
+  .ring-wrap::before { content:""; position:absolute; inset:-7px; border-radius:50%; border:1px dashed color-mix(in srgb,var(--phx-warn) 30%, transparent); animation:turn 30s linear infinite; }
+  .ring-wrap::after { content:""; position:absolute; inset:-7px; border-radius:50%; background:conic-gradient(from 8deg,transparent 0 4%,var(--phx-warn) 4.5% 5%,transparent 5.5% 100%); opacity:.95; }
+  .ring { width:98px; height:98px; border-radius:50%; background:conic-gradient(var(--phx-warn) var(--p),color-mix(in srgb,var(--phx-fill-quaternary) 80%, transparent) 0); display:grid; place-items:center; box-shadow:0 0 28px color-mix(in srgb,var(--phx-warn) 12%, transparent); }
+  .ring-in { width:82px; height:82px; border-radius:50%; display:flex; align-items:baseline; justify-content:center; gap:1px; padding-top:26px; background:radial-gradient(circle at 40% 30%,color-mix(in srgb,var(--phx-surface-2) 88%, var(--phx-warn) 12%),var(--phx-surface) 72%); box-shadow:inset 0 0 0 1px var(--phx-sep); }
+  .ring-in b { font:650 24px/1 var(--phx-font-mono); letter-spacing:-1.2px; color:var(--phx-text); }
+  .ring-in small { font:600 10px/1 var(--phx-font-mono); color:var(--phx-text-2); }
+  .segbar { position:relative; z-index:1; display:flex; gap:3px; height:9px; margin-top:8px; }
+  .segbar i { display:block; height:100%; border-radius:5px; flex:var(--n,1) 1 0; min-width:4px; opacity:.92; }
+  .seg-done { background:var(--phx-green); } .seg-fin { background:var(--phx-warn); box-shadow:0 0 12px color-mix(in srgb,var(--phx-warn) 36%, transparent); animation:breathe 3.2s ease-in-out infinite; }
+  .seg-run { background:var(--phx-accent); } .seg-ava { background:var(--phx-orange); } .seg-lock { background:var(--phx-fill-secondary); }
+  .legend { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:9px; color:var(--phx-text-2); font-size:11px; white-space:nowrap; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .legend i { width:5px; height:5px; border-radius:50%; flex:none; }
+  .legend b { font:600 11px var(--phx-font-mono); color:var(--phx-text); margin-left:1px; }
+  .task-foot { position:relative; z-index:1; margin-top:auto; padding-top:10px; border-top:1px solid var(--phx-sep); display:flex; align-items:center; gap:12px; min-height:42px; }
+  .ready-tag { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 9px; border-radius:7px; background:var(--phx-warn-bg); border:1px solid color-mix(in srgb,var(--phx-warn) 24%, transparent); color:var(--phx-warn); font-size:10.5px; font-weight:650; white-space:nowrap; flex:none; }
+  .next { display:flex; align-items:baseline; gap:9px; min-width:0; flex:1; }
+  .next span { color:var(--phx-text-3); font-size:10.5px; white-space:nowrap; }
+  .next strong { color:var(--phx-text); font-size:12px; font-weight:620; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; letter-spacing:.15px; }
+  .go { width:26px; height:26px; display:grid; place-items:center; border-radius:50%; background:var(--phx-fill-tertiary); border:1px solid var(--phx-sep); color:var(--phx-text-2); flex:none; transition:background var(--phx-dur-fast),color var(--phx-dur-fast); }
+  .tasks:hover .go { background:var(--phx-warn); border-color:var(--phx-warn); color:var(--phx-win-bg); }
+
+  /* 02 行动者档案：把旧版横条头像升级为一张有身份感的角色卡。 */
+  .operator { grid-column:span 5; padding:20px 22px 17px; display:flex; flex-direction:column; background:radial-gradient(360px 260px at 10% 18%, color-mix(in srgb,var(--phx-warn) 13%, transparent), transparent 72%),radial-gradient(360px 260px at 100% 0%, color-mix(in srgb,var(--phx-orange) 15%, transparent), transparent 70%),linear-gradient(150deg,color-mix(in srgb,var(--phx-surface-2) 92%, var(--phx-warn) 8%) 0%,var(--phx-surface-2) 56%,var(--phx-surface) 100%); border-color:color-mix(in srgb,var(--phx-warn) 18%, var(--phx-sep)); }
+  .operator::before { content:"T"; position:absolute; right:-8px; top:8px; font:italic 800 236px/1 Georgia,"Times New Roman",serif; color:var(--phx-fill-tertiary); transform:rotate(5deg); pointer-events:none; }
+  .operator::after { content:""; position:absolute; right:-42px; top:-76px; width:250px; height:250px; border-radius:50%; border:1px solid color-mix(in srgb,var(--phx-orange) 20%, transparent); box-shadow:0 0 0 22px color-mix(in srgb,var(--phx-orange) 3%, transparent),0 0 0 44px color-mix(in srgb,var(--phx-orange) 2%, transparent); pointer-events:none; }
+  .operator .card-head,.op-body,.wallet { position:relative; z-index:1; }
+  .operator .code { color:color-mix(in srgb,var(--phx-warn) 46%, var(--phx-text-3)); }
+  .loaded { display:inline-flex; align-items:center; gap:6px; color:var(--phx-text-3); font-size:10px; white-space:nowrap; }
+  .loaded i { width:5px; height:5px; border-radius:50%; background:var(--phx-green); box-shadow:0 0 8px color-mix(in srgb,var(--phx-green) 48%, transparent); }
+  .op-body { display:flex; align-items:center; gap:18px; flex:1; min-height:0; margin-top:1px; }
+  .medallion { position:relative; width:112px; height:112px; padding:2px; border-radius:50%; flex:none; background:conic-gradient(from 210deg,var(--phx-warn),color-mix(in srgb,var(--phx-warn) 35%, var(--phx-orange)) 28%,color-mix(in srgb,var(--phx-warn) 50%, var(--phx-surface)) 48%,var(--phx-orange) 72%,var(--phx-warn)); box-shadow:0 0 32px color-mix(in srgb,var(--phx-warn) 18%, transparent),0 10px 24px var(--phx-win-bg); transform:rotate(-2deg); }
+  .medallion::before { content:""; position:absolute; inset:-7px; border-radius:50%; border:1px solid color-mix(in srgb,var(--phx-warn) 24%, transparent); }
+  .medallion::after { content:""; position:absolute; inset:6px; border-radius:50%; border:1px solid color-mix(in srgb,var(--phx-warn) 32%, transparent); pointer-events:none; }
+  .medal-in { width:100%; height:100%; border-radius:50%; display:grid; place-items:center; background:radial-gradient(circle at 32% 25%,color-mix(in srgb,var(--phx-warn) 17%, var(--phx-surface-2)) 0%,var(--phx-win-bg) 66%); box-shadow:inset 0 0 24px var(--phx-win-bg); transform:rotate(2deg); overflow:hidden; position:relative; }
+  .medal-in::before { content:""; position:absolute; inset:0; background:repeating-conic-gradient(from 0deg,color-mix(in srgb,var(--phx-warn) 13%, transparent) 0 1deg,transparent 1deg 15deg); -webkit-mask-image:radial-gradient(transparent 0 67%,var(--phx-win-bg) 69%); mask-image:radial-gradient(transparent 0 67%,var(--phx-win-bg) 69%); }
+  .monogram { position:relative; font:italic 400 57px/1 Georgia,"Times New Roman",serif; letter-spacing:-4px; padding-right:3px; background:linear-gradient(180deg,color-mix(in srgb,var(--phx-warn) 54%, var(--phx-on-accent)),var(--phx-warn) 58%,color-mix(in srgb,var(--phx-warn) 68%, var(--phx-orange))); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 5px 8px var(--phx-win-bg)); }
+  .medal-status { position:absolute; right:3px; bottom:5px; width:13px; height:13px; border-radius:50%; background:var(--phx-green); border:3px solid var(--phx-surface-2); box-shadow:0 0 8px color-mix(in srgb,var(--phx-green) 45%, transparent); z-index:2; }
+  .op-info { min-width:0; flex:1; }
+  .op-overline { color:var(--phx-text-3); font-size:10px; letter-spacing:.12em; margin-bottom:1px; }
+  .op-name { display:flex; align-items:center; gap:7px; }
+  .op-name h3 { margin:0; font:600 34px/1.22 Georgia,"Times New Roman",serif; letter-spacing:-.3px; color:var(--phx-text); text-shadow:0 3px 14px var(--phx-win-bg); }
+  .dd-btn { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; color:var(--phx-text-2); background:var(--phx-fill-tertiary); border:1px solid var(--phx-sep); transition:background var(--phx-dur-fast),color var(--phx-dur-fast); }
+  .dd-btn:hover { color:var(--phx-text); background:var(--phx-fill-quaternary); }
+  .tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+  .tag { display:inline-flex; align-items:center; height:22px; padding:0 8px; border-radius:6px; font-size:10px; font-weight:650; letter-spacing:.03em; white-space:nowrap; }
+  .tag.gold { color:var(--phx-warn); background:var(--phx-warn-bg); border:1px solid color-mix(in srgb,var(--phx-warn) 22%, transparent); }
+  .tag.blue { color:var(--phx-accent); background:var(--phx-accent-dim); border:1px solid color-mix(in srgb,var(--phx-accent) 24%, transparent); }
+  .tag.plain { color:var(--phx-text-2); background:var(--phx-fill-tertiary); border:1px solid var(--phx-sep); }
+  .wallet { display:grid; grid-template-columns:1.12fr 1fr 1fr; gap:0; margin-top:2px; padding:9px 4px; border-radius:10px; background:color-mix(in srgb,var(--phx-win-bg) 62%, transparent); border:1px solid var(--phx-sep); box-shadow:inset 0 1px 6px color-mix(in srgb,var(--phx-win-bg) 50%, transparent); }
+  .wallet > div { padding:0 11px; min-width:0; }
+  .wallet > div + div { border-left:1px solid var(--phx-sep); }
+  .wallet small { display:flex; align-items:center; gap:4px; color:var(--phx-text-3); font-size:9.5px; letter-spacing:.08em; line-height:1.2; }
+  .wallet small i { width:4px; height:4px; border-radius:50%; background:var(--phx-text-3); }
+  .wallet b { display:block; margin-top:3px; color:var(--phx-text); font:600 15.5px/1.1 var(--phx-font-mono); letter-spacing:-.45px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .wallet > div:first-child b { color:var(--phx-warn); }
+  .wallet > div:nth-child(2) b { color:var(--phx-green); }
+  .wallet > div:nth-child(3) b { color:var(--phx-orange); }
+
+  /* 03–06 四台仪表 */
+  .mini { padding:16px 17px 14px; display:flex; flex-direction:column; }
+  .mini .code { font-size:8.5px; }
+  .mini-arrow { color:var(--phx-text-3); transition:color var(--phx-dur-fast),transform var(--phx-dur-fast); }
+  .card.link:hover .mini-arrow { color:var(--phx-text); transform:translate(2px,-2px); }
+  .hideout { grid-column:span 3; background:radial-gradient(260px 160px at 96% 0%, color-mix(in srgb,var(--phx-orange) 10%, transparent), transparent 72%),linear-gradient(155deg,var(--phx-surface-2),color-mix(in srgb,var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .focus-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
+  .big-stat { display:flex; align-items:baseline; gap:6px; }
+  .big-stat b { font:600 50px/.92 Georgia,"Times New Roman",serif; letter-spacing:-2px; background:linear-gradient(180deg,color-mix(in srgb,var(--phx-yellow) 65%, var(--phx-on-accent)),var(--phx-orange)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .big-stat span { color:var(--phx-text-2); font:600 14px/1 var(--phx-font-mono); }
+  .big-stat small { color:var(--phx-text-3); font-size:10.5px; margin-left:1px; }
+  .station-lights { display:flex; align-items:flex-end; gap:4px; height:32px; }
+  .station-lights i { width:6px; border-radius:3px; background:var(--phx-fill-quaternary); box-shadow:inset 0 0 0 1px var(--phx-sep); }
+  .station-lights i:nth-child(1){height:16px}.station-lights i:nth-child(2){height:24px}.station-lights i:nth-child(3){height:19px}.station-lights i:nth-child(4){height:30px}.station-lights i:nth-child(5){height:23px}.station-lights i:nth-child(6){height:27px}
+  .station-lights i.lit { background:linear-gradient(180deg,var(--phx-yellow),var(--phx-orange)); box-shadow:0 0 10px color-mix(in srgb,var(--phx-orange) 35%, transparent); border:none; }
+  .track { height:5px; border-radius:3px; background:var(--phx-fill-tertiary); overflow:hidden; margin-top:12px; }
+  .track i { display:block; height:100%; width:33%; border-radius:inherit; background:linear-gradient(90deg,var(--phx-orange),var(--phx-yellow)); box-shadow:0 0 10px color-mix(in srgb,var(--phx-orange) 32%, transparent); }
+  .mini-foot { margin-top:auto; display:flex; align-items:center; gap:6px; min-height:25px; padding-top:8px; border-top:1px solid var(--phx-sep); color:var(--phx-text-3); font-size:10.5px; white-space:nowrap; }
+  .mini-foot b { color:var(--phx-text-2); font-weight:600; margin-left:auto; overflow:hidden; text-overflow:ellipsis; }
+  .mini-foot svg { flex:none; opacity:.7; }
+
+  .traders { grid-column:span 3; background:radial-gradient(250px 150px at 96% 0%, color-mix(in srgb,var(--phx-accent) 10%, transparent), transparent 72%),linear-gradient(155deg,var(--phx-surface-2),color-mix(in srgb,var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .traders .big-stat b { background:linear-gradient(180deg,color-mix(in srgb,var(--phx-accent) 46%, var(--phx-on-accent)),var(--phx-accent)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .crew { display:flex; justify-content:space-between; gap:4px; margin-top:12px; }
+  .member { display:flex; flex-direction:column; align-items:center; gap:5px; width:38px; }
+  .face { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font:650 10.5px/1 var(--phx-font-sans); letter-spacing:.02em; color:var(--phx-text-2); background:var(--phx-fill-tertiary); border:1px solid var(--phx-sep); box-shadow:inset 0 1px 0 var(--phx-fill-tertiary); }
+  .member.full .face { color:var(--phx-green); background:var(--phx-green-dim); border-color:color-mix(in srgb,var(--phx-green) 32%, transparent); box-shadow:0 0 12px color-mix(in srgb,var(--phx-green) 12%, transparent); }
+  .member small { font:500 9.5px/1 var(--phx-font-mono); color:var(--phx-text-3); }
+  .member.full small { color:color-mix(in srgb,var(--phx-green) 72%, var(--phx-text)); }
+  .traders .mini-foot b { color:var(--phx-green); }
+
+  .skills { grid-column:span 3; background:radial-gradient(240px 150px at 96% 0%, color-mix(in srgb,var(--phx-warn) 8%, transparent), transparent 72%),linear-gradient(155deg,var(--phx-surface-2),color-mix(in srgb,var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .skill-rows { display:flex; flex-direction:column; gap:8px; margin-top:11px; }
+  .skill-line { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; align-items:baseline; font-size:11px; }
+  .skill-line span { color:var(--phx-text-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .skill-line b { font:600 10.5px/1 var(--phx-font-mono); color:var(--phx-text); }
+  .skill-line i { grid-column:1/-1; height:4px; border-radius:2px; background:var(--phx-fill-tertiary); overflow:hidden; }
+  .skill-line i::after { content:""; display:block; height:100%; width:var(--w); border-radius:inherit; background:linear-gradient(90deg,color-mix(in srgb,var(--phx-warn) 70%, var(--phx-orange)),var(--phx-warn)); }
+  .skills .mini-foot b { color:var(--phx-warn); font:600 11px var(--phx-font-mono); }
+
+  .health { grid-column:span 3; background:radial-gradient(240px 150px at 96% 0%, color-mix(in srgb,var(--phx-green) 8%, transparent), transparent 72%),linear-gradient(155deg,var(--phx-surface-2),color-mix(in srgb,var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .health .focus-row { margin-top:12px; }
+  .health .big-stat b { font-family:var(--phx-font-sans); font-size:42px; font-weight:610; letter-spacing:-2.4px; background:none; color:var(--phx-warn); text-shadow:0 0 22px color-mix(in srgb,var(--phx-warn) 22%, transparent); }
+  .health .big-stat span { color:var(--phx-text-2); font:500 11px/1.35 var(--phx-font-sans); letter-spacing:0; margin-left:2px; }
+  .health-cells { display:grid; grid-template-columns:repeat(9,1fr); gap:3px; align-items:end; height:34px; }
+  .health-cells i { border-radius:2px; background:var(--phx-fill-secondary); opacity:.55; }
+  .health-cells i.ok { background:var(--phx-green); opacity:.85; }
+  .health-cells i.warn { background:var(--phx-warn); opacity:1; box-shadow:0 0 7px color-mix(in srgb,var(--phx-warn) 38%, transparent); }
+  .health-cells i.bad { background:var(--phx-red); opacity:1; box-shadow:0 0 7px color-mix(in srgb,var(--phx-red) 40%, transparent); }
+  .health-alerts { display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:10px; }
+  .vital-chip { display:inline-flex; align-items:center; gap:5px; height:22px; padding:0 7px; border-radius:6px; background:var(--phx-fill-tertiary); border:1px solid var(--phx-sep); color:var(--phx-text-2); font-size:10px; white-space:nowrap; }
+  .vital-chip i { width:4px; height:4px; border-radius:50%; flex:none; }
+  .vital-chip b { font:600 9.5px var(--phx-font-mono); color:var(--phx-text); }
+  .health .mini-foot b { color:var(--phx-green); font-weight:600; }
+
+  /* 07 仓库：一张小库存封面，数字与五项明细分成左右两栏。 */
+  .stash { grid-column:span 4; padding:15px 18px 13px; background:radial-gradient(280px 180px at 96% 0%, color-mix(in srgb,var(--phx-orange) 9%, transparent), transparent 72%),linear-gradient(155deg,var(--phx-surface-2),color-mix(in srgb,var(--phx-surface-2) 88%, var(--phx-win-bg))); }
+  .stash .title-ic { color:var(--phx-yellow); background:var(--phx-orange-dim); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-orange) 20%, transparent); }
+  .stash-body { display:flex; align-items:center; gap:16px; flex:1; min-height:0; margin-top:5px; }
+  .stash-total { flex:none; width:118px; display:flex; flex-direction:column; }
+  .stash-total b { font:600 52px/.98 Georgia,"Times New Roman",serif; letter-spacing:-2.8px; color:var(--phx-text); }
+  .stash-total span { margin-top:4px; color:var(--phx-text-2); font-size:10.5px; letter-spacing:.2px; }
+  .stash-total span i { font-style:normal; color:var(--phx-orange); margin-right:3px; }
+  .shelf { display:flex; align-items:flex-end; gap:3px; height:15px; margin-top:8px; opacity:.8; }
+  .shelf i { display:block; border-radius:2px; background:var(--phx-fill-secondary); }
+  .shelf i:nth-child(1){width:12px;height:9px;background:color-mix(in srgb,var(--phx-orange) 50%, var(--phx-fill-tertiary));}
+  .shelf i:nth-child(2){width:6px;height:14px;background:color-mix(in srgb,var(--phx-accent) 42%, var(--phx-fill-tertiary));}
+  .shelf i:nth-child(3){width:16px;height:11px;background:var(--phx-fill-secondary);}
+  .shelf i:nth-child(4){width:5px;height:13px;background:color-mix(in srgb,var(--phx-warn) 42%, var(--phx-fill-tertiary));}
+  .shelf i:nth-child(5){width:10px;height:8px;background:var(--phx-fill-secondary);}
+  .shelf i:nth-child(6){width:4px;height:15px;background:color-mix(in srgb,var(--phx-green) 35%, var(--phx-fill-tertiary));}
+  .stash-list { flex:1; min-width:0; padding-left:16px; border-left:1px solid var(--phx-sep); display:flex; flex-direction:column; gap:4px; }
+  .srow { display:flex; align-items:baseline; justify-content:space-between; gap:12px; min-height:16px; font-size:10.5px; }
+  .srow span { color:var(--phx-text-2); white-space:nowrap; }
+  .srow b { color:var(--phx-text); font:600 10.5px/1.35 var(--phx-font-mono); white-space:nowrap; }
+  .srow b.gain { color:var(--phx-green); }
+  .srow b.gold { color:var(--phx-warn); }
+
+  /* 08 快捷入口：保留四组全部落地入口，不再堆成一张大表。 */
+  .shortcuts { grid-column:span 8; padding:15px 18px 12px; }
+  .shortcut-top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .shortcut-top .card-title { gap:8px; }
+  .shortcut-top .title-ic { width:25px; height:25px; color:var(--phx-text-2); background:var(--phx-fill-tertiary); box-shadow:inset 0 0 0 1px var(--phx-sep); }
+  .count-note { color:var(--phx-text-3); font-size:10px; letter-spacing:.04em; white-space:nowrap; }
+  .links { display:grid; grid-template-columns:1.12fr 1.12fr .88fr .92fr; gap:0; margin-top:9px; }
+  .group { min-width:0; padding:0 12px; border-left:1px solid var(--phx-sep); }
+  .group:first-child { padding-left:0; border-left:0; }
+  .group:last-child { padding-right:0; }
+  .group-name { display:flex; align-items:center; gap:5px; color:var(--phx-text-3); font-size:10px; font-weight:650; letter-spacing:.08em; line-height:1.3; margin-bottom:6px; }
+  .group-name i { width:4px; height:4px; border-radius:1px; background:var(--phx-orange); opacity:.8; }
+  .group:nth-child(2) .group-name i { background:var(--phx-warn); }
+  .group:nth-child(3) .group-name i { background:var(--phx-accent); }
+  .group:nth-child(4) .group-name i { background:var(--phx-green); }
+  .chips { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+  .chip { display:flex; align-items:center; gap:5px; height:25px; padding:0 7px; border-radius:6px; color:var(--phx-text-2); background:color-mix(in srgb,var(--phx-fill-tertiary) 84%, transparent); border:1px solid transparent; font-size:10.5px; white-space:nowrap; min-width:0; transition:background var(--phx-dur-fast),color var(--phx-dur-fast),border-color var(--phx-dur-fast); }
+  .chip .ico { width:12px; height:12px; opacity:.72; }
+  .chip:hover { color:var(--phx-text); background:var(--phx-fill-quaternary); border-color:var(--phx-sep); }
+  .chip .soon { margin-left:auto; padding:2px 4px; border-radius:4px; color:var(--phx-text-3); background:var(--phx-fill-tertiary); font-size:8px; transform:scale(.92); }
+  .chip .cnt { margin-left:auto; min-width:16px; height:16px; padding:0 4px; display:inline-grid; place-items:center; border-radius:8px; color:var(--phx-warn); background:var(--phx-warn-bg); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-warn) 24%, transparent); font:650 9px/1 var(--phx-font-mono); }
+
+  /* 共享底部 dock：沿用原站玻璃胶囊，仅首页的选中态改用暖金强调。 */
+  .dock { position:absolute; z-index:30; left:50%; bottom:17px; transform:translateX(-50%); display:flex; align-items:center; gap:1px; height:58px; padding:5px 8px; border-radius:18px; background:var(--phx-glass); border:1px solid var(--phx-sep); box-shadow:0 18px 44px color-mix(in srgb,var(--phx-win-bg) 72%, transparent),inset 0 1px 0 var(--phx-fill-tertiary); -webkit-backdrop-filter:blur(22px); backdrop-filter:blur(22px); }
+  .dock-logo { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; margin:0 6px 0 2px; color:var(--phx-on-accent); background:linear-gradient(145deg,var(--phx-accent),color-mix(in srgb,var(--phx-orange) 58%, var(--phx-accent))); box-shadow:0 4px 12px color-mix(in srgb,var(--phx-accent) 28%, transparent),inset 0 1px 0 color-mix(in srgb,var(--phx-on-accent) 32%, transparent); font:italic 800 15px Georgia,serif; }
+  .dock-sep { width:1px; height:22px; background:var(--phx-sep); margin:0 6px 0 0; flex:none; }
+  .dock a { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; width:56px; height:48px; border-radius:11px; color:var(--phx-text-2); text-decoration:none; transition:background var(--phx-dur-fast),color var(--phx-dur-fast); }
+  .dock a .ico { width:17px; height:17px; stroke-width:1.55; opacity:.82; }
+  .dock a .lbl { font-size:10px; line-height:1; letter-spacing:.2px; }
+  .dock a:hover { color:var(--phx-text); background:var(--phx-fill-tertiary); }
+  .dock a.on { color:var(--phx-text); background:linear-gradient(180deg,color-mix(in srgb,var(--phx-warn) 12%, var(--phx-fill-quaternary)),color-mix(in srgb,var(--phx-warn) 6%, var(--phx-fill-tertiary))); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-warn) 20%, var(--phx-sep)); }
+  .dock a.on .ico { color:var(--phx-warn); opacity:1; filter:drop-shadow(0 0 6px color-mix(in srgb,var(--phx-warn) 34%, transparent)); }
+  .dock a.on::after { content:""; position:absolute; bottom:3px; width:3px; height:3px; border-radius:50%; background:var(--phx-warn); box-shadow:0 0 6px var(--phx-warn); }
+  .dock .more { width:24px; }
+  .dock .back { width:26px; opacity:.55; }
+
+  @keyframes ping { 0% { transform:scale(.55); opacity:.75; } 70%,100% { transform:scale(1.6); opacity:0; } }
+  @keyframes turn { to { transform:rotate(360deg); } }
+  @keyframes breathe { 0%,100% { opacity:.72; } 50% { opacity:1; } }
+  @keyframes enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  .head { animation:enter .36s var(--phx-ease-out) both; }
+  .card { animation:enter .42s var(--phx-ease-out) both; }
+  .tasks,.operator { animation-delay:.04s; } .hideout,.traders,.skills,.health { animation-delay:.1s; } .stash,.shortcuts { animation-delay:.16s; }
+  @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
+  @media (max-width:1220px) {
+    .page { padding-left:24px; padding-right:24px; }
+    .code { display:none; }
+    .links { grid-template-columns:1.1fr 1.1fr .9fr .95fr; }
+    .group { padding-left:8px; padding-right:8px; }
+    .dock a { width:48px; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.2"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c1.4-3.6 4-5.2 7-5.2s5.6 1.6 7 5.2"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11 12 3.7l8.5 7.3M5.5 9.7V20h13V9.7M9.5 20v-5.4h5V20"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="17" height="12.5" rx="1"/><path d="M3.5 11.5h17M9 7.5V4h6v3.5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.2l2.2 6.4 6.4 2.2-6.4 2.2L12 20.4l-2.2-6.4-6.4-2.2 6.4-2.2z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.6-4.4-7.6-10A4.2 4.2 0 0 1 12 7.5 4.2 4.2 0 0 1 19.6 10c0 5.6-7.6 10-7.6 10z"/><path d="M7.8 12h2.1l1.2-2.2 1.9 4.3 1.2-2.1h2.1"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 13.8v6.4M13.8 17h6.4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.5 15.5l4.2 4.2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17h12l-1.6-2.2V10a4.4 4.4 0 0 0-8.8 0v4.8L6 17z"/><path d="M10 20h4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4L19 6.8"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-ne" viewBox="0 0 24 24"><path d="M7 17L17 7M8 7h9v9"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-crosshair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 3.5v5M12 15.5v5M3.5 12h5M15.5 12h5"/></symbol>
+    <symbol id="i-shirt" viewBox="0 0 24 24"><path d="M8 4l4 2 4-2 3.2 3.2-2.4 2.5-1.8-1.2V20H7V8.5L5.2 9.7 2.8 7.2z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 2.5v5.7c0 4.3-2.6 7.2-7 9.3-4.4-2.1-7-5-7-9.3V5.5z"/><path d="M9 12l2.1 2.1L15 10"/></symbol>
+    <symbol id="i-pocket" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 12h16M8 8.5h3"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.2c3-1 5.8-.7 8 .9 2.2-1.6 5-1.9 8-.9v13.4c-3-1-5.8-.7-8 .9-2.2-1.6-5-1.9-8-.9z"/><path d="M12 6.1v13.4"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4.5h11l-2 4 2 4H6"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5L21 19H3z"/><path d="M12 9.3v4.6M12 16.7v.2"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.4 14a8.2 8.2 0 1 0 2.1-7.6L4 9"/><path d="M12 7.7v4.8l3.2 1.8"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.7M12 18.5v2.7M2.8 12h2.7M18.5 12h2.7M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l9 4.7-9 4.7-9-4.7z"/><path d="M3 12l9 4.7 9-4.7M3 15.8l9 4.7 9-4.7"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 4h8l9 9-7.5 7.5-9-9z"/><circle cx="8.1" cy="8.1" r="1.3"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M12 4v4.2M12 15.8V20M4 12h4.2M15.8 12H20"/><circle cx="12" cy="12" r="7.8"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="brand">
+      <span class="brand-dot"></span><span class="brand-word">Phoenix</span><span class="brand-sep"></span><span class="brand-sub">SPT 存档编辑器</span>
+    </div>
+    <div class="tb-right">
+      <span class="tb-ico"><svg class="ico"><use href="#i-search"/></svg></span>
+      <span class="tb-ico"><svg class="ico"><use href="#i-bell"/></svg></span>
+      <div class="caps">
+        <span><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></span>
+        <span><svg width="9" height="9" viewBox="0 0 10 10"><rect x=".5" y="1.5" width="9" height="7" fill="none" stroke="currentColor"/></svg></span>
+        <span class="close"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" fill="none"/></svg></span>
+      </div>
+    </div>
+  </div>
+
+  <main class="page">
+    <header class="head">
+      <div>
+        <div class="eyebrow"><i></i>行动简报 · Field Briefing</div>
+        <h1>欢迎回来，<em>T55</em>。</h1>
+        <p class="sub">这里是你的行动总览。从下一场任务，到下一处升级。</p>
+      </div>
+      <div class="head-right">
+        <div class="feed">
+          <span class="feed-label">公告</span><span class="feed-sep"></span>
+          <span class="feed-text">SPT 4.1 兼容已更新，迁移向导可从设置进入。</span>
+          <span class="feed-dots"><i class="on"></i><i></i><i></i></span>
+        </div>
+        <div class="actions">
+          <button type="button" class="pill alert-pill" aria-label="查看问题检测，3 项待处理"><span class="pulse"></span>3 项待处理<svg class="ico ico-sm"><use href="#i-arrow"/></svg></button>
+          <button type="button" class="ghost-btn"><svg class="ico ico-sm"><use href="#i-layers"/></svg>切换存档</button>
+          <button type="button" class="save"><svg class="ico ico-sm"><use href="#i-check"/></svg>保存修改</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="board">
+      <!-- 主舞台 01｜任务推进：大数字 + 进度环 + 五态分段条 -->
+      <article class="card link tasks" role="link" tabindex="0" aria-label="进入任务页，已完成 42 项，共 85 项">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic tint-gold"><svg class="ico ico-lg"><use href="#i-target"/></svg></span><h2>任务推进</h2><span class="code">01 / CAMPAIGN</span></div>
+          <span class="open-hint">战役总览<svg class="ico ico-sm"><use href="#i-arrow"/></svg></span>
+        </div>
+        <div class="task-main">
+          <div class="task-count">
+            <div class="task-num"><b>42</b><span>/ 85</span></div>
+            <div class="task-caption">已完成任务<i></i>超过半数，战局正向前推进</div>
+          </div>
+          <div class="ring-wrap" aria-hidden="true"><div class="ring" style="--p:49%"><div class="ring-in"><b>49</b><small>%</small></div></div></div>
+        </div>
+        <div class="segbar" role="img" aria-label="任务状态分布：已完成42，可交付3，进行中12，可开始18，未解锁10">
+          <i class="seg-done" style="--n:42"></i><i class="seg-fin" style="--n:3"></i><i class="seg-run" style="--n:12"></i><i class="seg-ava" style="--n:18"></i><i class="seg-lock" style="--n:10"></i>
+        </div>
+        <div class="legend">
+          <span><i class="seg-done"></i>已完成 <b>42</b></span><span><i class="seg-fin"></i>可交付 <b>3</b></span><span><i class="seg-run"></i>进行中 <b>12</b></span><span><i class="seg-ava"></i>可开始 <b>18</b></span><span><i class="seg-lock"></i>未解锁 <b>10</b></span>
+        </div>
+        <div class="task-foot">
+          <span class="ready-tag"><svg class="ico ico-sm"><use href="#i-check"/></svg>3 项待交付</span>
+          <div class="next"><span>下一项可推进</span><strong>供应商——第一部分</strong></div>
+          <span class="go" aria-hidden="true"><svg class="ico ico-sm"><use href="#i-ne"/></svg></span>
+        </div>
+      </article>
+
+      <!-- 主舞台 02｜行动者档案：暗金徽章 + 身份 + 三种货币 -->
+      <article class="card operator">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic tint-violet"><svg class="ico ico-lg"><use href="#i-user"/></svg></span><h2>行动者档案</h2></div>
+          <span class="loaded"><i></i>档案已载入</span>
+        </div>
+        <div class="op-body">
+          <div class="medallion" aria-hidden="true"><div class="medal-in"><span class="monogram">T</span></div><span class="medal-status"></span></div>
+          <div class="op-info">
+            <div class="op-overline">当前行动者</div>
+            <div class="op-name"><h3>T55</h3><button type="button" class="dd-btn" aria-label="切换档案"><svg class="ico ico-sm"><use href="#i-chev"/></svg></button></div>
+            <div class="tags"><span class="tag gold">等级 42</span><span class="tag blue">USEC</span><span class="tag plain">常规模式</span></div>
+          </div>
+        </div>
+        <div class="wallet">
+          <div><small><i></i>卢布</small><b>₽ 8,240,000</b></div>
+          <div><small><i></i>美元</small><b>$ 17,750</b></div>
+          <div><small><i></i>欧元</small><b>€ 3,200</b></div>
+        </div>
+      </article>
+
+      <!-- 四台仪表｜每块只回答一个“现在怎么样” -->
+      <article class="card link mini hideout" role="link" tabindex="0" aria-label="进入藏身处，已满级 2 处，共 6 处，下一处可升级情报中心">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic tint-violet"><svg class="ico"><use href="#i-home"/></svg></span><h2>藏身处</h2></div>
+          <svg class="ico ico-sm mini-arrow"><use href="#i-ne"/></svg>
+        </div>
+        <div class="focus-row">
+          <div class="big-stat"><b>2</b><span>/ 6</span><small>已满级</small></div>
+          <div class="station-lights" aria-hidden="true"><i class="lit"></i><i class="lit"></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="track" aria-hidden="true"><i></i></div>
+        <div class="mini-foot"><span>下一处可升级</span><b>情报中心</b></div>
+      </article>
+
+      <article class="card link mini traders" role="link" tabindex="0" aria-label="进入商人页，1 位满级，共 5 位">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic tint-blue"><svg class="ico"><use href="#i-bag"/></svg></span><h2>核心商人</h2></div>
+          <svg class="ico ico-sm mini-arrow"><use href="#i-ne"/></svg>
+        </div>
+        <div class="focus-row">
+          <div class="big-stat"><b>1</b><span>/ 5</span><small>已满级</small></div>
+          <span class="code">LOYALTY</span>
+        </div>
+        <div class="crew" aria-label="Prapor 3/4，Therapist 4/4，Skier 2/4，Mechanic 3/4，Ragman 2/4">
+          <div class="member"><span class="face">Pr</span><small>3/4</small></div>
+          <div class="member full"><span class="face">Th</span><small>4/4</small></div>
+          <div class="member"><span class="face">Sk</span><small>2/4</small></div>
+          <div class="member"><span class="face">Me</span><small>3/4</small></div>
+          <div class="member"><span class="face">Ra</span><small>2/4</small></div>
+        </div>
+      </article>
+
+      <article class="card link mini skills" role="link" tabindex="0" aria-label="进入技能页，平均进度 38%">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic tint-gold"><svg class="ico"><use href="#i-spark"/></svg></span><h2>技能</h2></div>
+          <svg class="ico ico-sm mini-arrow"><use href="#i-ne"/></svg>
+        </div>
+        <div class="skill-rows">
+          <div class="skill-line"><span>搜索</span><b>82%</b><i style="--w:82%"></i></div>
+          <div class="skill-line"><span>活力</span><b>64%</b><i style="--w:64%"></i></div>
+          <div class="skill-line"><span>压力管理</span><b>47%</b><i style="--w:47%"></i></div>
+        </div>
+        <div class="mini-foot"><span>平均进度</span><b>38%</b></div>
+      </article>
+
+      <article class="card link mini health" role="link" tabindex="0" aria-label="进入健康页，2 项指标偏低：左臂 7/60，胸腔 51/85">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic tint-green"><svg class="ico"><use href="#i-heart"/></svg></span><h2>健康</h2></div>
+          <svg class="ico ico-sm mini-arrow"><use href="#i-ne"/></svg>
+        </div>
+        <div class="focus-row">
+          <div class="big-stat"><b>2</b><span>项指标<br>需要关注</span></div>
+          <div class="health-cells" aria-hidden="true"><i class="ok" style="height:19px"></i><i class="ok" style="height:29px"></i><i class="ok" style="height:22px"></i><i class="ok" style="height:32px"></i><i class="ok" style="height:17px"></i><i class="warn" style="height:25px"></i><i class="bad" style="height:15px"></i><i class="ok" style="height:28px"></i><i class="ok" style="height:21px"></i></div>
+        </div>
+        <div class="health-alerts">
+          <span class="vital-chip"><i style="background:var(--phx-red)"></i>左臂 <b>7/60</b></span>
+          <span class="vital-chip"><i style="background:var(--phx-warn)"></i>胸腔 <b>51/85</b></span>
+        </div>
+        <div class="mini-foot"><b>其余 7 项状态正常</b></div>
+      </article>
+
+      <!-- 07 仓库：保留全部六项原始统计口径 -->
+      <article class="card link stash" role="link" tabindex="0" aria-label="进入仓库，共 213 件物品">
+        <div class="card-head">
+          <div class="card-title"><span class="title-ic"><svg class="ico"><use href="#i-box"/></svg></span><h2>仓库库存</h2></div>
+          <svg class="ico ico-sm mini-arrow"><use href="#i-ne"/></svg>
+        </div>
+        <div class="stash-body">
+          <div class="stash-total">
+            <b>213</b>
+            <span><i>件</i>物品在库</span>
+            <div class="shelf" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="stash-list">
+            <div class="srow"><span>额外格数</span><b class="gain">+9</b></div>
+            <div class="srow"><span>武器</span><b>41</b></div>
+            <div class="srow"><span>非原版改件</span><b class="gold">3</b></div>
+            <div class="srow"><span>身上装备</span><b>8 / 10</b></div>
+            <div class="srow"><span>口袋</span><b>4 件</b></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 08 快捷入口：原有四组全部保留，层级从“按钮堆”改为“索引区” -->
+      <section class="card shortcuts" aria-label="快捷入口">
+        <div class="shortcut-top">
+          <div class="card-title"><span class="title-ic"><svg class="ico"><use href="#i-grid"/></svg></span><h2>快捷入口</h2></div>
+          <span class="count-note">四组 · 18 项直达</span>
+        </div>
+        <div class="links">
+          <div class="group">
+            <div class="group-name"><i></i>角色数据</div>
+            <div class="chips">
+              <button type="button" class="chip"><svg class="ico"><use href="#i-user"/></svg><span>角色信息</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-spark"/></svg><span>角色技能</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-crosshair"/></svg><span>武器熟练度</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-heart"/></svg><span>健康状态</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-shirt"/></svg><span>角色衣着</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-shield"/></svg><span>Scav 信息</span></button>
+            </div>
+          </div>
+          <div class="group">
+            <div class="group-name"><i></i>物品与经济</div>
+            <div class="chips">
+              <button type="button" class="chip"><svg class="ico"><use href="#i-bag"/></svg><span>商人信息</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-box"/></svg><span>仓库库存</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-pocket"/></svg><span>口袋管理</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-book"/></svg><span>物品图鉴</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-scan"/></svg><span>检视物品</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-folder"/></svg><span>打开数据目录</span></button>
+            </div>
+          </div>
+          <div class="group">
+            <div class="group-name"><i></i>进度与任务</div>
+            <div class="chips">
+              <button type="button" class="chip"><svg class="ico"><use href="#i-flag"/></svg><span>任务</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-home"/></svg><span>藏身处</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-star"/></svg><span>预设</span></button>
+            </div>
+          </div>
+          <div class="group">
+            <div class="group-name"><i></i>维护</div>
+            <div class="chips">
+              <button type="button" class="chip"><svg class="ico"><use href="#i-alert"/></svg><span>问题检测</span><span class="cnt">3</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-history"/></svg><span>备份</span></button>
+              <button type="button" class="chip"><svg class="ico"><use href="#i-gear"/></svg><span>设置</span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <nav class="dock" aria-label="主导航">
+    <div class="dock-logo">P</div><div class="dock-sep"></div>
+    <a class="back" href="#" aria-label="后退"><svg class="ico"><use href="#i-arrow-left"/></svg></a>
+    <a class="on" href="#"><svg class="ico"><use href="#i-home"/></svg><span class="lbl">首页</span></a>
+    <a href="#"><svg class="ico"><use href="#i-user"/></svg><span class="lbl">角色</span></a>
+    <a href="#"><svg class="ico"><use href="#i-fork"/></svg><span class="lbl">转生</span></a>
+    <a href="#"><svg class="ico"><use href="#i-tag"/></svg><span class="lbl">跳蚤</span></a>
+    <a href="#"><svg class="ico"><use href="#i-flag"/></svg><span class="lbl">任务</span></a>
+    <a href="#"><svg class="ico"><use href="#i-bag"/></svg><span class="lbl">商人</span></a>
+    <a href="#"><svg class="ico"><use href="#i-home"/></svg><span class="lbl">藏身处</span></a>
+    <a href="#"><svg class="ico"><use href="#i-box"/></svg><span class="lbl">仓库</span></a>
+    <a href="#"><svg class="ico"><use href="#i-layers"/></svg><span class="lbl">扩展</span></a>
+    <a href="#"><svg class="ico"><use href="#i-star"/></svg><span class="lbl">预设</span></a>
+    <a href="#"><svg class="ico"><use href="#i-history"/></svg><span class="lbl">备份</span></a>
+    <a href="#"><svg class="ico"><use href="#i-user"/></svg><span class="lbl">账号</span></a>
+    <a href="#"><svg class="ico"><use href="#i-gear"/></svg><span class="lbl">设置</span></a>
+    <a class="more" href="#" aria-label="更多"><svg class="ico"><use href="#i-more"/></svg></a>
+  </nav>
+</div>
+</body>
+</html>

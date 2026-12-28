@@ -273,6 +273,7 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    padding-top: 44px;
     color: var(--phx-text);
     font: 14px/1.45 var(--phx-font-sans);
     -webkit-font-smoothing: antialiased;
