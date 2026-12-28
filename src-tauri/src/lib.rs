@@ -16,6 +16,7 @@ mod download;
 mod examine;
 mod expansion;
 mod archives;
+mod prestige_run;
 mod icons;
 mod modclean;
 mod migrate;
@@ -780,6 +781,7 @@ pub fn run() {
         expansion::expansions_set_owned, expansion::expansions_set_pieces,
         expansion::expansions_art,
         archives::prestige_load, archives::prestige_set_level, archives::flea_load,
+        prestige_run::prestige_execute,
     modclean::mods_scan, modclean::mods_clean,
     icons::icons_cached, icons::icons_ensure, icons::icons_stat,
             arsenal::arsenal_load, arsenal::arsenal_apply,

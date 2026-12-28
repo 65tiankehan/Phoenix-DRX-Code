@@ -97,7 +97,7 @@ pub struct PrestigeOverview {
     pub prestige_max: Option<i64>,
 }
 
-fn unsupported_prestige(version: String) -> PrestigeOverview {
+pub(crate) fn unsupported_prestige(version: String) -> PrestigeOverview {
     PrestigeOverview {
         supported: false,
         version,

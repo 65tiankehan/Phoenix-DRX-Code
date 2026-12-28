@@ -640,13 +640,13 @@
     },
     {
       "id": "prestige-level-edit-wired",
-      "say": "专职转生档案页已接入档内转生等级编辑，经真实窄写命令保存",
+      "say": "专职转生档案页改接真实转生执行：模板重建 PMC、写晋升记录与结算奖励，写前整档备份",
       "doc": "docs/guides/交接-下一批-转生等级与导航箭头.md",
-      "anchor": "专职转生档案页已接入档内转生等级编辑（2026-12-28，工作树增量，尚未发版）",
+      "anchor": "当前正常入口保存改为 `prestige_execute`：不再调用 `prestige_set_level`。",
       "probe": {
         "kind": "grep",
         "path": "src/routes/prestige/+page.svelte",
-        "pattern": "phxPrestige\\.setLevel\\(",
+        "pattern": "phxPrestige\\.execute\\(",
         "expect": "present"
       }
     }

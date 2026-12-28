@@ -1364,12 +1364,26 @@ export interface PhxPrestigeLevelSaved {
   backupPath: string
   overview: PhxPrestigeOverview
 }
+export interface PhxPrestigeRunResult {
+  level: number
+  backupPath: string
+  overview: PhxPrestigeOverview
+  tarcoinGained: number
+  skillPointsGained: number
+  itemStacksGranted: number
+  unlocksGranted: number
+  dailyQuestsGranted: number
+  achievementsGranted: number
+}
 export const phxPrestige = {
   /** 读取当前存档的转生记录与 PMC 档内等级。 */
   load: (): Promise<PhxPrestigeOverview> => invoke('prestige_load'),
   /** 只改 PMC 档内等级；expectedLevel 是用户看到的已存值，落盘前会先备份并核对是否被别处改动。 */
   setLevel: (expectedLevel: number, targetLevel: number): Promise<PhxPrestigeLevelSaved> =>
-    invoke('prestige_set_level', { expectedLevel, targetLevel })
+    invoke('prestige_set_level', { expectedLevel, targetLevel }),
+  /** 按 SPT 5 官方模板执行一次真实转生：备份、重建 PMC、转移技能、发奖并写回。 */
+  execute: (expectedLevel: number, targetLevel: number): Promise<PhxPrestigeRunResult> =>
+    invoke('prestige_execute', { expectedLevel, targetLevel })
 }
 
 export interface PhxFleaOffer {

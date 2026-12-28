@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 转生档案：展示官方六阶记录；本页只允许调整当前 PMC 的档内转生等级，不执行转生。
+  // 转生档案：展示官方六阶记录；确认后在隔离备份保护下真实重建 PMC 并结算转生奖励。
   import { onMount, tick } from 'svelte'
   import { beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
@@ -48,8 +48,8 @@
   const editable = $derived(capability.editable && !busy)
   const dirty = $derived(isPrestigeDirty(capability.phase, saved, draft))
   const dialogOpen = $derived(saveModalOpen || leaveModalOpen)
-  const canDecrease = $derived(editable && draft > 0)
-  const canIncrease = $derived(editable && capability.max !== null && draft < capability.max)
+  const canDecrease = $derived(editable && draft > (saved ?? 0))
+  const canIncrease = $derived(editable && saved !== null && capability.max !== null && draft < capability.max && draft === saved)
   const pipCount = $derived(capability.max ?? 6)
 
   function errorText(e: unknown): string {
@@ -123,7 +123,7 @@
     saveError = ''
     feedback = null
     try {
-      const result = await phxPrestige.setLevel(expected, target)
+      const result = await phxPrestige.execute(expected, target)
       if (!alive || id !== requestId) return
       overview = result.overview
       draft = result.level
@@ -535,7 +535,7 @@
         <div class="dialog-head">
           <span class="dialog-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M8 1.5l5.5 2v4.2c0 3.1-2.1 5.6-5.5 6.8-3.4-1.2-5.5-3.7-5.5-6.8V3.5z"/><path d="M5.5 8l1.7 1.7 3.3-3.4"/></svg></span>
           <div>
-            <h3 id="saveDlgTitle">{t('pre.edit.confirmTitle')}</h3>
+            <h3 id="saveDlgTitle">{t('pre.edit.confirmTitle', { n: draft })}</h3>
             <p id="saveDlgDesc">{t('pre.edit.confirmDesc')}</p>
           </div>
         </div>
