@@ -168,6 +168,42 @@ fn grant_reward(raw: &mut Value, r: &Value, db_dir: &str, db: &crate::stash::Ite
     Ok(())
 }
 
+/// 按 SPT `TraderHelper.ResetTrader` 的口径，为所有商人建立新档状态。
+/// 官方角色模板的 `TradersInfo` 是空对象，商人列表由创建角色流程逐项补齐。
+fn reset_traders(new_pmc: &mut Value, edition_tpl: &Value, side: &str, db_dir: &str) -> Result<(), String> {
+    let cfg = edition_tpl.get(side).and_then(|x| x.get("trader")).ok_or("服务器模板缺少商人初始配置")?;
+    let dir = Path::new(db_dir).join("traders");
+    let mut ids = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|e| format!("读取商人配置失败：{e}"))? {
+        let entry = entry.map_err(|e| format!("读取商人配置失败：{e}"))?;
+        if entry.path().join("base.json").is_file() { ids.push(entry.file_name().to_string_lossy().into_owned()); }
+    }
+    ids.sort();
+    if ids.is_empty() { return Err("服务器没有可用的商人配置".into()); }
+    let overrides = cfg.get("lockedByDefaultOverride").and_then(Value::as_array);
+    let mut out = serde_json::Map::new();
+    for id in ids {
+        let text = fs::read_to_string(dir.join(&id).join("base.json")).map_err(|e| format!("读取商人 {id} 配置失败：{e}"))?;
+        let base: Value = serde_json::from_str(&text).map_err(|e| format!("解析商人 {id} 配置失败：{e}"))?;
+        let loyalty = cfg.pointer(&format!("/initialLoyaltyLevel/{id}")).and_then(Value::as_i64).unwrap_or(1);
+        let standing = cfg.pointer(&format!("/initialStanding/{id}")).or_else(|| cfg.pointer("/initialStanding/default")).cloned().unwrap_or(json!(0));
+        let sales = cfg.get("initialSalesSum").cloned().unwrap_or(json!(0));
+        let mut unlocked = base.get("unlockedByDefault").and_then(Value::as_bool).unwrap_or(false)
+            || overrides.map(|a| a.iter().any(|x| x.as_str() == Some(id.as_str()))).unwrap_or(false);
+        // 耶格在官方初始化中单独按版本开关覆盖。
+        if id == "5a7c2eca46aef81a7ca2145d" {
+            if let Some(v) = cfg.get("jaegerUnlocked").and_then(Value::as_bool) { unlocked = v; }
+        }
+        let next = base.get("nextResupply").cloned().unwrap_or(json!(0));
+        out.insert(id, json!({
+            "loyaltyLevel": loyalty, "salesSum": sales, "standing": standing,
+            "nextResupply": next, "unlocked": unlocked, "disabled": false
+        }));
+    }
+    new_pmc["TradersInfo"] = Value::Object(out);
+    Ok(())
+}
+
 pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: i64, db_dir: &str, db: &crate::stash::ItemsDb, now: i64) -> Result<(Value, PrestigeRunResult), String> {
     let old_pmc = old.pointer("/characters/pmc").ok_or("旧存档缺少 PMC 数据")?;
     let old_info = old_pmc.get("Info").ok_or("旧存档缺少角色身份")?;
@@ -176,6 +212,10 @@ pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: 
     let side = if side_raw.eq_ignore_ascii_case("bear") { "bear" } else { "usec" };
     let edition_tpl = templates.get(edition).ok_or_else(|| format!("服务器模板没有此版本：{edition}"))?;
     let mut new_pmc = edition_tpl.get(side).and_then(|x| x.get("character")).cloned().ok_or("服务器模板缺少对应阵营的角色")?;
+    // 转生后的角色从 1 级、0 经验重新开始。SPT Developer / SPT Easy start
+    // 等特殊版本模板自带较高等级，不能把这个预设当成转生后的起点。
+    new_pmc["Info"]["Level"] = json!(1);
+    new_pmc["Info"]["Experience"] = json!(0);
     // 身份沿用，其他进度全部来自官方新档模板。
     new_pmc["_id"] = old_pmc.get("_id").cloned().unwrap_or(Value::Null);
     new_pmc["aid"] = old_pmc.get("aid").cloned().unwrap_or(Value::Null);
@@ -222,6 +262,7 @@ pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: 
     new_pmc["Info"]["SelectedPrestigeGameMode"] = json!("pve");
     new_pmc["RepeatableQuests"] = json!([]);
     new_pmc["Hideout"]["Seed"] = json!(fresh_seed(now));
+    reset_traders(&mut new_pmc, edition_tpl, side, db_dir)?;
 
     let mut raw = old.clone();
     raw["characters"]["pmc"] = new_pmc;

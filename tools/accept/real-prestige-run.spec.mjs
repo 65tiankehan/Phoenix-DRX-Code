@@ -35,7 +35,11 @@ export default {
   const raw1=fs.readFileSync(PROFILE); const next=JSON.parse(raw1.toString()); const p=next.characters.pmc; const ids=['6aad4b9ebe4ab598ffc34517']
   assert(p.Info.PrestigeLevel===1 && p.Info.PrestigeLevels.pve===1 && p.Info.PrestigeLevels.regular===0 && p.Info.SelectedPrestigeGameMode==='pve','当前显示档位与 PvE 档位写为 1，常规档保持 0')
   assert(typeof p.Prestige[ids[0]]==='number' && Object.keys(p.Prestige).length===1,'晋升记录写入官方第一阶 ID 与时间')
-  assert(p.Info.Nickname==='T55' && p.Info.LowerNickname==='t55' && p._id===old.characters.pmc._id && p.aid===old.characters.pmc.aid,'人物身份沿用')
+ assert(p.Info.Level===1 && p.Info.Experience===0,'转生后角色从 1 级、0 经验重新开始，不继承特殊版本模板的预设等级')
+ const tcfg=profilesTpl[old.info.edition][p.Info.Side.toLowerCase()].trader; const tids=Object.keys(tcfg.initialLoyaltyLevel)
+ assert(Object.keys(p.TradersInfo).length===tids.length && tids.length>=10,'所有商人都按服务器初始配置重新建立')
+ for(const id of tids){const baseTrader=JSON.parse(fs.readFileSync(path.join(TEMPLATES,'..','traders',id,'base.json'))).base??JSON.parse(fs.readFileSync(path.join(TEMPLATES,'..','traders',id,'base.json')));const got=p.TradersInfo[id];const lvl=tcfg.initialLoyaltyLevel[id]??1;const standing=tcfg.initialStanding?.[id]??tcfg.initialStanding?.default??0;let unlocked=baseTrader.unlockedByDefault??false;if(tcfg.lockedByDefaultOverride?.includes(id))unlocked=true;if(id==='5a7c2eca46aef81a7ca2145d')unlocked=tcfg.jaegerUnlocked??unlocked;assert(got&&got.loyaltyLevel===lvl&&got.standing===standing&&got.salesSum===(tcfg.initialSalesSum??0)&&got.unlocked===unlocked&&got.disabled===false&&got.nextResupply===baseTrader.nextResupply,`商人 ${id} 的等级、声望、销售、解锁与补货时间符合官方重置口径`)}
+ assert(p.Info.Nickname==='T55' && p.Info.LowerNickname==='t55' && p._id===old.characters.pmc._id && p.aid===old.characters.pmc.aid,'人物身份沿用')
   assert(Array.isArray(p.Quests) && p.Quests.length<old.characters.pmc.Quests.length && p.TradersInfo && typeof p.TradersInfo==='object','任务按官方模板重置，商人表保持可序列化对象')
   assert(p.Inventory.items.length===base.Inventory.items.length+2 && p.Inventory.items.length<old.characters.pmc.Inventory.items.length,'旧仓库替换为官方初始仓库并多出两件转生奖励')
   assert(p.RepeatableQuests.length===0 && p.Hideout.Seed!==old.characters.pmc.Hideout.Seed && /^[0-9a-f]{32}$/.test(p.Hideout.Seed),'新档重复任务清空，藏身处生成新的 32 位十六进制种子')

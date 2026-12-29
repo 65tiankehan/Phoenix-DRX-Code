@@ -6,7 +6,7 @@
   import { i18n, t } from '$lib/i18n/i18n.svelte'
   import { phxPrestige, type PhxPrestigeOverview } from '$lib/ipc'
   import { PRESTIGE_TIERS, formatClaimDate, tierFor, type PrestigeIcon, type PrestigeMode } from '$lib/prestige-data'
-  import { classifyPrestigeLevel, isPrestigeDirty, stepPrestigeLevel } from '$lib/prestige-level'
+  import { classifyPrestigeLevel, isPrestigeDirty } from '$lib/prestige-level'
   import { toast } from '$lib/toast.svelte'
 
   let overview = $state<PhxPrestigeOverview | null>(null)
@@ -16,7 +16,7 @@
   let mode = $state<PrestigeMode>('regular')
   let requestId = 0
 
-  // 档内转生等级：已存值只认后端读回；草稿单独保存，保存成功前绝不改已存基线。
+  // 转生是编辑器在本机直接执行的整档重建；draft 只保存“下一次要执行的目标阶位”，读完仍以后端实际值为准。
   let draft = $state(0)
   let saving = $state(false)
   let recovering = $state(false)
@@ -48,8 +48,7 @@
   const editable = $derived(capability.editable && !busy)
   const dirty = $derived(isPrestigeDirty(capability.phase, saved, draft))
   const dialogOpen = $derived(saveModalOpen || leaveModalOpen)
-  const canDecrease = $derived(editable && draft > (saved ?? 0))
-  const canIncrease = $derived(editable && saved !== null && capability.max !== null && draft < capability.max && draft === saved)
+  const nextTarget = $derived(saved !== null && capability.max !== null && saved < capability.max ? saved + 1 : null)
   const pipCount = $derived(capability.max ?? 6)
 
   function errorText(e: unknown): string {
@@ -94,13 +93,6 @@
     }
   })
 
-  function step(delta: -1 | 1): void {
-    if (!editable || capability.max === null) return
-    draft = stepPrestigeLevel(draft, capability.max, delta)
-    saveError = ''
-    feedback = null
-  }
-
   function requestSave(): void {
     if (!editable || !dirty || saving) return
     saveError = ''
@@ -108,9 +100,22 @@
     void tick().then(() => confirmBtn?.focus())
   }
 
+  /** 正常入口只提供“执行下一次转生”。目标阶位只能是已记录值 + 1，不能在界面上预支或手改。 */
+  function requestNextPrestige(): void {
+    if (!editable || saving || nextTarget === null) return
+    draft = nextTarget
+    saveError = ''
+    feedback = null
+    saveModalOpen = true
+    void tick().then(() => confirmBtn?.focus())
+  }
+
   function cancelSave(): void {
     if (saving) return
     saveModalOpen = false
+    // 确认框里的目标不是已发生的转生；取消后界面继续显示后端已记录的真实值。
+    draft = saved ?? draft
+    saveError = ''
     void tick().then(() => saveBtn?.focus())
   }
 
@@ -392,28 +397,25 @@
                 <button bind:this={saveBtn} type="button" class="btn btn-primary" onclick={requestSave}>{t('pre.edit.save')}</button>
               {:else if feedback === 'saved'}
                 <span class="level-status-pill saved"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.2l3 3L12.8 4.6"/></svg>{t('pre.edit.savedPill')}</span>
+              {:else if nextTarget === null}
+                <span class="level-status-pill clean"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.2l3 3L12.8 4.6"/></svg>{t('pre.edit.maxed')}</span>
               {:else}
                 <span class="level-status-pill clean"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.2l3 3L12.8 4.6"/></svg>{t('pre.edit.synced')}</span>
+                <button bind:this={saveBtn} type="button" class="btn btn-primary" onclick={requestNextPrestige}>{t('pre.edit.action')}</button>
               {/if}
             </div>
           </div>
           <div class="level-body">
-            <div class="level-stepper" role="group" aria-label={t('pre.edit.group')}>
-              <button type="button" class="step-btn" aria-label={t('pre.edit.decrease')} disabled={!canDecrease} onclick={() => step(-1)}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h13"/></svg>
-              </button>
-              <div class="level-value" aria-live="polite" aria-atomic="true" aria-label={capability.phase === 'ready' ? t('pre.edit.valueAria', { n: draft, max: capability.max ?? 0 }) : undefined}>
-                <b>{capability.phase === 'unsupported' || capability.phase === 'unavailable' ? '—' : draft}</b>
+            <div class="level-readout">
+              <div class="level-value" aria-live="polite" aria-atomic="true" aria-label={capability.phase === 'ready' ? t('pre.edit.valueAria', { n: saved ?? 0, max: capability.max ?? 0 }) : undefined}>
+                <b>{capability.phase === 'ready' && saved !== null ? saved : '—'}</b>
                 <span class="level-of">/ {capability.phase === 'ready' ? capability.max : '—'}</span>
               </div>
-              <button type="button" class="step-btn" aria-label={t('pre.edit.increase')} disabled={!canIncrease} onclick={() => step(1)}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>
-              </button>
             </div>
             <div class="level-guide">
               <div class="level-pips" aria-hidden="true">
                 {#each Array.from({ length: pipCount }, (_, index) => index) as pip (pip)}
-                  <span class="pip" class:on={capability.phase === 'ready' && pip < draft}></span>
+                  <span class="pip" class:on={capability.phase === 'ready' && saved !== null && pip < saved}></span>
                 {/each}
               </div>
               <div class="level-copy">
@@ -432,8 +434,10 @@
                     {t('pre.edit.dirtyLead', { n: draft })}
                   {:else if feedback === 'saved'}
                     {t('pre.edit.savedLead', { n: draft })}
+                  {:else if nextTarget === null}
+                    {t('pre.edit.maxedLead', { n: saved ?? 0 })}
                   {:else}
-                    {t('pre.edit.syncedLead')}
+                    {t('pre.edit.syncedLead', { n: saved ?? 0 })}
                   {/if}
                 </p>
                 {#if saveError && dirty}
@@ -452,6 +456,8 @@
                       {t('pre.edit.unavailableNote')}
                     {:else if capability.phase === 'nomax'}
                       {t('pre.edit.nomaxNote')}
+                    {:else if feedback === 'saved'}
+                      {t('pre.edit.savedNote')}
                     {:else}
                       {t('pre.edit.note')}
                     {/if}
@@ -543,10 +549,10 @@
           <div class="change-col"><small>{t('pre.edit.confirmWas')}</small><b>{saved ?? '—'}</b></div>
           <span class="change-arrow" aria-hidden="true"><svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h13M10.5 2.5L15 7l-4.5 4.5"/></svg></span>
           <div class="change-col new"><small>{t('pre.edit.confirmTo')}</small><b>{draft}</b></div>
-          <div class="change-target"><span>{t('pre.edit.confirmTarget')}</span><strong>{t('pre.edit.scope')}</strong><em>{t('pre.edit.confirmField')}</em></div>
+          <div class="change-target"><span>{t('pre.edit.confirmTarget')}</span><strong>{t('pre.edit.confirmField')}</strong><em>{t('pre.edit.scope')}</em></div>
         </div>
         <ul class="dialog-list">
-          <li><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.2l3 3L12.8 4.6"/></svg>{t('pre.edit.confirmYes')}</li>
+          <li><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.2l3 3L12.8 4.6"/></svg>{t('pre.edit.confirmYes', { n: draft })}</li>
           <li class="no"><svg width="12" height="12" viewBox="0 0 16 16" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"/></svg>{t('pre.edit.confirmNo1')}</li>
           <li class="no"><svg width="12" height="12" viewBox="0 0 16 16" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"/></svg>{t('pre.edit.confirmNo2')}</li>
           <li class="no"><svg width="12" height="12" viewBox="0 0 16 16" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"/></svg>{t('pre.edit.confirmNo3')}</li>
@@ -740,11 +746,7 @@
   .btn-danger { background: var(--phx-red-dim); border-color: color-mix(in srgb, var(--phx-red) 40%, transparent); color: var(--phx-red); }
   .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--phx-red) 24%, transparent); }
   .level-body { display: flex; align-items: center; gap: 20px; margin-top: 5px; }
-  .level-stepper { display: flex; align-items: center; gap: 9px; flex: none; }
-  .step-btn { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--phx-fill-tertiary); border: 1px solid var(--line-strong); color: var(--gold); transition: background .15s, border-color .15s, transform .12s, opacity .15s; }
-  .step-btn:hover:not(:disabled) { background: var(--gold-dim); border-color: var(--gold-line); }
-  .step-btn:active:not(:disabled) { transform: scale(.94); }
-  .step-btn:disabled { opacity: .28; color: var(--phx-text-3); cursor: default; }
+  .level-readout { display: flex; align-items: center; flex: none; }
   .level-value { display: flex; align-items: baseline; justify-content: center; gap: 4px; min-width: 92px; height: 40px; line-height: 40px; }
   .level-value b { font: 650 34px/40px var(--phx-font-mono); letter-spacing: -1.5px; color: var(--gold); font-variant-numeric: tabular-nums; }
   .level-of { font: 600 12px var(--phx-font-mono); color: var(--phx-text-3); letter-spacing: -.2px; }
