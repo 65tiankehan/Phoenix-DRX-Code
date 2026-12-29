@@ -88,34 +88,15 @@ pub(crate) fn parse_mastering(txt: &str) -> HashMap<String, MasteringEntry> {
     let Ok(v) = serde_json::from_str::<Value>(txt) else {
         return table;
     };
-    // 4.1.6 真实键名是 `config.Mastering`（大写 M）；旧档/设想的小写形式一并兼容。
-    let mastering = v
-        .pointer("/config/Mastering")
-        .or_else(|| v.pointer("/config/mastering"));
-    if let Some(arr) = mastering.and_then(|m| m.as_array()) {
-        for m in arr {
-            let Some(name) = m.get("Name").and_then(|n| n.as_str()) else {
-                continue;
-            };
-            let l2 = m.get("Level2").and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
-            let l3 = m.get("Level3").and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
-            let tpls = m
-                .get("Templates")
-                .and_then(|t| t.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            table.insert(
-                name.to_string(),
-                MasteringEntry {
-                    cap: l2 + l3,
-                    tpls,
-                },
-            );
-        }
+    // 键名大小写是版本形状差异，由纯适配器读取；上限口径仍在本领域计算。
+    for row in crate::adapter::skills_wire::mastering_rows(&v) {
+        table.insert(
+            row.name,
+            MasteringEntry {
+                cap: row.level2 as i64 + row.level3 as i64,
+                tpls: row.templates,
+            },
+        );
     }
     table
 }
@@ -403,6 +384,27 @@ mod tests {
     #[test]
     fn mastering_missing_gives_empty_table() {
         assert!(parse_mastering(r#"{"config":{}}"#).is_empty());
+    }
+
+    #[test]
+    fn mastering_domain_rules_keep_truncation_override_and_missing_name_skip() {
+        let txt = r#"{"config":{"Mastering":[
+            {"Name":"Trunc","Level2":100.9,"Level3":20.9,"Templates":["old"]},
+            {"Level2":9999},
+            {"Name":"X","Level2":1,"Level3":2,"Templates":["first"]},
+            {"Name":"X","Level2":300,"Level3":400,"Templates":["new"]},
+            {"Name":"Y","Level2":-5,"Level3":2}
+        ]}}"#;
+        let t = parse_mastering(txt);
+        assert_eq!(t.len(), 3);
+        // 与旧实现一致：先各字段截断再相加（100 + 20），不是先加再截断。
+        let trunc = t.get("Trunc").unwrap();
+        assert_eq!((trunc.cap, trunc.tpls.clone()), (120, vec!["old".to_string()]));
+        // 重名由领域层后项覆盖前项。
+        let x = t.get("X").unwrap();
+        assert_eq!((x.cap, x.tpls.clone()), (700, vec!["new".to_string()]));
+        let y = t.get("Y").unwrap();
+        assert_eq!(y.cap, -3);
     }
 
     /// 本机真实库自检（默认忽略）：4.1.6 的熟练表在 config.Mastering（大写），79 条；

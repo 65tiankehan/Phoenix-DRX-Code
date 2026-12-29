@@ -14,3 +14,4 @@ pub(crate) mod item_grid;
 pub(crate) mod layout;
 pub(crate) mod preset_wire;
 pub(crate) mod quest_wire;
+pub(crate) mod skills_wire;
