@@ -135,7 +135,7 @@
       "id": "release-history-has-latest",
       "say": "发版流程历史表最后一行就是当前版本",
       "doc": "docs/guides/发版流程.md",
-      "anchor": "| v0.4.1 |",
+      "anchor": "| v0.4.3 |",
       "probe": {
         "kind": "release-history",
         "doc": "docs/guides/发版流程.md"
@@ -618,7 +618,7 @@
       "id": "expansion-center-real-write",
       "say": "扩展中心已接入正式导航，权益调整经正式页面与真实写入保存",
       "doc": "docs/guides/交接-新对话必读.md",
-      "anchor": "扩展中心已接入正式导航（2026-12-28，工作树增量，尚未发版）",
+      "anchor": "扩展中心已接入正式导航（2026-12-28，已随 0.4.3 入包）",
       "probe": {
         "kind": "grep",
         "path": "src/routes/expansions/+page.svelte",

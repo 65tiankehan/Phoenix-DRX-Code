@@ -6,7 +6,7 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 # **_SPT's save files have been a wasteland: no standard, no safety net, no one to answer for what breaks. Phoenix-DRX is the fire that ends that — and the first thing it promises is that whatever it burns, it can bring back._**
 
-**Phoenix-DRX is a desktop editor for SPT save files.** It natively edits profiles for **SPT 4.1.x, SPT 5.0.0BE, SPT 5.0.0 and SPT 5.0.1** — all four have been tested — in one complete interface. Version **0.4.2** brings the Ember visual language: nine switchable whole-app themes, a unified line-icon system, redesigned Home and Character pages, and a new orange Phoenix icon. The editor reads and writes the profile JSON directly on your own machine — no server mod, no game injection, and no account needed to edit.
+**Phoenix-DRX is a desktop editor for SPT save files.** It natively edits profiles for **SPT 4.1.x, SPT 5.0.0BE, SPT 5.0.0 and SPT 5.0.1** — all four have been tested — in one complete interface. Version **0.4.3** adds a dedicated Map Unlock page with backup-first, reversible map access changes. It also completes the real next-tier Prestige flow with level 1 / 0 XP character setup and reset traders, protects SPT 5 story quests from direct editing, and improves save fidelity. The editor runs on your own machine — no server mod, no game injection, and no account needed to edit.
 
 [Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Data safety](#data-safety) · [Notes](#notes) · [Disclaimer](#disclaimer)
 
@@ -46,19 +46,19 @@ SPT Forge「Mod Description」的长期介绍源文件。
 
 The release also includes `.msi` and `-setup.exe` packages if you prefer a standard Windows installer.
 
-**Supported and tested: SPT 4.1.x, SPT 5.0.0BE, SPT 5.0.0 and SPT 5.0.1.** Version **0.4.2** is recommended for new installs and includes the latest features and fixes. It requires Windows 10/11 x64 and Microsoft Edge WebView2; the installer handles a missing runtime. If you need to return to an earlier release, **0.4.1** remains available from the Releases page.
+**Supported and tested: SPT 4.1.x, SPT 5.0.0BE, SPT 5.0.0 and SPT 5.0.1.** Version **0.4.3** is recommended for new installs and includes the latest features and fixes. It requires Windows 10/11 x64 and Microsoft Edge WebView2; the installer handles a missing runtime. Earlier releases remain available from the Releases page.
 
 ## Data safety
 
-Every write to your profile is preceded by an automatic backup:
+Every write to a profile or a map access setting is preceded by an automatic backup:
 
 `%APPDATA%\com.phoenix.drx\backups\`
 
 Backups are kept per profile, keyed by the profile file name plus a short hash of its full path. The most recent 10 are kept. Restore one at any time from the **Backups** page.
 
-Writes replace the profile as a whole using a temporary file and atomic replacement, so a failed save does not leave a half-written profile. Results are read back for verification, and rapid autosaves are serialized so an older save cannot overwrite a newer edit.
+Writes use a temporary file and atomic replacement, so a failed save does not leave a half-written file. Results are read back for verification, and supported saves avoid rewriting unchanged data. Unchanged health, trader and Scav saves do not create backup copies.
 
-The editor changes profile files on disk. It does not edit the server's database or modify game executables. **Close SPT and the game before editing.** The server keeps the profile in memory and may overwrite disk changes on its next save; Phoenix-DRX cannot guarantee that it will detect a running server.
+Most pages edit profile files only. **Map Unlock** is the exception: its current-profile scope changes only that profile's access list, while its server-wide scope changes the map gate condition in the installed SPT server's configuration, affecting every profile on that server. Restart the server after applying map changes. It does not change quests, loot, bosses or difficulty and does not modify game executables. Restore only reverses unlocks recorded by Phoenix-DRX and backs up the files first. **Close SPT and the game before editing.** Key write paths now refuse to write when a running SPT server process is detected, but this protection is not universal.
 
 Profile editing is local by default and requires no account. Phoenix-DRX does not automatically upload your save. App features use the network separately from profile editing: item icons are fetched from `assets.tarkov.dev`; update and announcement feeds and private GitHub preference sync also use the network when enabled. Item icons can be switched off in Settings. Any online feature may send the data needed to provide that feature.
 
@@ -66,7 +66,7 @@ Profile editing is local by default and requires no account. Phoenix-DRX does no
 
 - **Not a server mod.** Nothing is installed into `user\mods\`. Phoenix-DRX is a standalone desktop application.
 - **Native editing, not a version converter.** Phoenix-DRX edits **SPT 4.1.x, SPT 5.0.0BE, SPT 5.0.0 and SPT 5.0.1** profiles in their own structures. Complete cross-version upgrading, compliant downgrading and merging edits made after switching versions are not yet delivered. The migration page is an early, limited entry. Keep independent backups before editing.
-- **Close the server while editing.** If the game or server has the profile open, its in-memory state may overwrite your edits on the next save.
+- **Close the server while editing.** Some entry points check for a running SPT server first, but the protection is not universal; in-memory server state may overwrite edits on its next save.
 - **SPT updates can change rules.** Phoenix-DRX validates edits against the installed server's templates and data and preserves fields it does not understand, but a new SPT version may still introduce behavior that requires an editor update. Check the release notes for the supported SPT version.
 - **Free and open source.** MIT licensed. No activation, no VIP tier, no expiry.
 
@@ -83,7 +83,7 @@ Not affiliated with Battlestate Games or the SPT team. Back up your profile befo
 
 ---
 
-**中文简介：** Phoenix-DRX 是一款 SPT 本地存档桌面编辑器，经测试支持 **SPT 4.1.x、SPT 5.0.0BE、SPT 5.0.0 与 SPT 5.0.1** 存档的原生编辑，全部使用同一套完整界面。当前 **Phoenix-DRX 0.4.2** 带来暖黑熔橙的 Ember 视觉语言：九套可切换的全应用主题、统一线性图标、全新首页与角色页，以及新的橙色应用图标。你可以编辑角色、技能、健康、服装、商人、任务、藏身处、仓库与特殊槽，管理预设、检视物品、运行问题扫描；专职转生档案支持档内等级、服务器规则门槛与奖励查看，以及在配置支持时按服务器模板重建档内转生；扩展中心可按真实商店目录管理权益草稿并校验保存，跳蚤市场档案只读展示存档内的交易记录与信誉。每次写入前自动备份，支持整份替换、结果复核与备份回档。它不是完整的跨版本升降级工具，首次使用请先备份原始存档。永久免费、MIT 开源。
+**中文简介：** Phoenix-DRX 是一款 SPT 本地存档桌面编辑器，经测试支持 **SPT 4.1.x、SPT 5.0.0BE、SPT 5.0.0 与 SPT 5.0.1** 存档的原生编辑，全部使用同一套完整界面。当前 **Phoenix-DRX 0.4.3** 新增「地图解锁」页面：区分当前存档与全服务器范围，解锁前自动备份，恢复只撤销本工具登记的地图门禁改动。真实转生收口为仅执行下一次晋升，新角色重置为 1 级、0 经验并按服务器规则重建全部商人初始状态；同时保护 SPT 5 主线剧情任务不被直接改写，改善角色、健康、商人、Scav 与仓库的保存保真。你可以继续使用 Ember 九套主题编辑角色、技能、健康、服装、商人、普通任务、藏身处、仓库与特殊槽，管理扩展中心权益、只读查看跳蚤市场记录，并运行问题扫描。地图解锁目前不改变任务、物资或难度；它不是完整的跨版本升降级工具，首次使用请先备份原始存档。永久免费、MIT 开源。
 
 ---
 
