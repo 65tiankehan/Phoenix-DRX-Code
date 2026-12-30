@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::AppHandle;
 
+use crate::adapter::traders_wire::{pmc_traders, ragfair_rating, trader_base};
 use crate::backup::backup_before_write;
 use crate::character::database_dir;
 use crate::character::spt_data_dir;
@@ -205,31 +206,17 @@ fn base_info(
             None,
         );
     };
-    let raw_nickname = base
-        .get("nickname")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let nickname = readable_trader_name(trader_id, &base, names, &raw_nickname);
-    let english_name = readable_trader_name(trader_id, &base, english_names, &raw_nickname);
-    let avatar = avatar_data_url(app, base.get("avatar").and_then(|v| v.as_str()), festive);
-    let segs = base
-        .get("loyaltyLevels")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let max_level = (segs.len() as i64).max(current_level).max(1);
-    let levels = segs
-        .iter()
+    let parsed = trader_base(&base);
+    let nickname = readable_trader_name(trader_id, &base, names, &parsed.nickname);
+    let english_name = readable_trader_name(trader_id, &base, english_names, &parsed.nickname);
+    let avatar = avatar_data_url(app, parsed.avatar.as_deref(), festive);
+    let max_level = (parsed.levels.len() as i64).max(current_level).max(1);
+    let levels = parsed
+        .levels
+        .into_iter()
         .map(|seg| TraderLevel {
-            min_sales_sum: seg
-                .get("minSalesSum")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-            min_standing: seg
-                .get("minStanding")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
+            min_sales_sum: seg.min_sales_sum,
+            min_standing: seg.min_standing,
         })
         .collect();
     (nickname, english_name, max_level, levels, avatar)
@@ -298,46 +285,31 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
     let raw: Value =
         serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
             .ok()?;
-    let pmc = raw.pointer("/characters/pmc");
     let festive = crate::settings::get(app).festive_avatars;
     let language = crate::server::data_language(app, Some(&raw));
     let names = trader_locale_names(app, &language);
     let english_names = trader_locale_names(app, "en");
 
     let mut traders = Vec::new();
-    if let Some(map) = pmc.and_then(|p| p.get("TradersInfo")).and_then(|t| t.as_object()) {
-        for (trader_id, info) in map {
-            let level = info
-                .get("loyaltyLevel")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0) as i64;
+    for info in pmc_traders(&raw) {
+            let level = info.loyalty_level;
             let (nickname, english_name, max_level, levels, avatar) =
-                base_info(app, trader_id, level, festive, &names, &english_names);
+                base_info(app, &info.id, level, festive, &names, &english_names);
             traders.push(TraderRow {
-                id: trader_id.clone(),
+                id: info.id,
                 nickname,
                 english_name,
                 avatar,
                 loyalty_level: level,
-                sales_sum: info
-                    .get("salesSum")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as i64,
-                standing: info.get("standing").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                unlocked: info
-                    .get("unlocked")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
+                sales_sum: info.sales_sum,
+                standing: info.standing,
+                unlocked: info.unlocked,
                 max_level,
                 levels,
             });
-        }
     }
 
-    let ragfair_rating = pmc
-        .and_then(|p| p.pointer("/RagfairInfo/rating"))
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0);
+    let ragfair_rating = ragfair_rating(&raw).unwrap_or(0.0);
 
     Some(TradersData {
         traders,
@@ -347,8 +319,23 @@ pub fn load_traders(app: &AppHandle, id: &str) -> Option<TradersData> {
     })
 }
 
-/// 商人页写回：先备份，后定点替换。
-/// 只写档案已有的商人 token；Fence 同步 scav 同 ID 的 standing。
+fn put_int_if_changed(field: &mut Value, wanted: i64) -> bool {
+    if field.as_f64().map(|v| v as i64) == Some(wanted) {
+        return false;
+    }
+    *field = Value::from(wanted);
+    true
+}
+
+fn put_f64_if_changed(field: &mut Value, wanted: f64) -> bool {
+    if field.as_f64().map(round2) == Some(wanted) {
+        return false;
+    }
+    *field = Value::from(wanted);
+    true
+}
+
+/// 商人页写回：只写已有 token/字段；同值保存零备份零重写，Fence 同步 scav standing。
 pub fn save_traders(app: &AppHandle, id: &str, data: &TradersSaveData) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
@@ -356,46 +343,54 @@ pub fn save_traders(app: &AppHandle, id: &str, data: &TradersSaveData) -> Result
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    let backup_path = backup_before_write(app, &path)?;
+    let raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    let mut updated = raw.clone();
 
     for row in &data.traders {
         // PMC 侧：仅写已有 token 的四字段
-        let Some(trader) = raw.pointer_mut(&format!("/characters/pmc/TradersInfo/{}", row.id))
+        let Some(trader) = updated.pointer_mut(&format!("/characters/pmc/TradersInfo/{}", row.id))
         else {
             continue;
         };
+        let Some(trader) = trader.as_object_mut() else { continue };
         if let Some(v) = trader.get_mut("loyaltyLevel") {
-            *v = Value::from(row.loyalty_level);
+            put_int_if_changed(v, row.loyalty_level);
         }
         if let Some(v) = trader.get_mut("salesSum") {
-            *v = Value::from(row.sales_sum);
+            put_int_if_changed(v, row.sales_sum);
         }
         if let Some(v) = trader.get_mut("standing") {
-            *v = Value::from(round2(row.standing));
+            put_f64_if_changed(v, round2(row.standing));
         }
         if let Some(v) = trader.get_mut("unlocked") {
-            *v = Value::from(row.unlocked);
+            if v.as_bool() != Some(row.unlocked) {
+                *v = Value::from(row.unlocked);
+            }
         }
 
         // Fence 同步：scav.TradersInfo 同 ID 仅同步 standing
         if row.id == FENCE_ID {
             if let Some(scav_trader) =
-                raw.pointer_mut(&format!("/characters/scav/TradersInfo/{}", row.id))
+                updated.pointer_mut(&format!("/characters/scav/TradersInfo/{}", row.id))
             {
                 if let Some(v) = scav_trader.get_mut("standing") {
-                    *v = Value::from(round2(row.standing));
+                    put_f64_if_changed(v, round2(row.standing));
                 }
             }
         }
     }
 
     // 跳蚤评分：仅写已有 RagfairInfo.rating
-    if let Some(rating) = raw.pointer_mut("/characters/pmc/RagfairInfo/rating") {
-        *rating = Value::from(round2(data.ragfair));
+    if let Some(rating) = updated.pointer_mut("/characters/pmc/RagfairInfo/rating") {
+        put_f64_if_changed(rating, round2(data.ragfair));
     }
 
-    let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+    if updated == raw {
+        return Ok(SaveResult { backup_path: None });
+    }
+
+    let backup_path = backup_before_write(app, &path)?;
+    let out = serde_json::to_string(&updated).map_err(|e| e.to_string())?;
     crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
     Ok(SaveResult {
         backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
@@ -550,5 +545,24 @@ mod tests {
         );
         let hidden = json!({ "nickname": "trader_story", "location": "" });
         assert!(readable_trader_name("story", &hidden, &names, "trader_story").is_empty());
+    }
+
+    #[test]
+    fn same_projected_trader_values_do_not_rewrite_or_round_untouched_numbers() {
+        let mut trader = json!({
+            "loyaltyLevel": 2.9, "salesSum": 123.8, "standing": 1.2300000000000002,
+            "unlocked": true, "nextResupply": 99, "extra": {"keep": [1, 2, 3]}
+        });
+        let before = trader.clone();
+        assert!(!put_int_if_changed(&mut trader["loyaltyLevel"], 2));
+        assert!(!put_int_if_changed(&mut trader["salesSum"], 123));
+        assert!(!put_f64_if_changed(&mut trader["standing"], round2(1.2300000000000002)));
+        assert_eq!(trader, before, "同值保存保留原始数字投影与未知字段");
+
+        assert!(put_f64_if_changed(&mut trader["standing"], round2(1.236)));
+        assert_eq!(trader["standing"], json!(1.24));
+        assert_eq!(trader["loyaltyLevel"], json!(2.9));
+        assert_eq!(trader["nextResupply"], json!(99));
+        assert_eq!(trader["extra"], before["extra"]);
     }
 }

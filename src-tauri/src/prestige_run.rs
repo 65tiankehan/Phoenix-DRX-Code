@@ -1,10 +1,13 @@
 //! 一次真实的 SPT 5 转生：备份原档 → 从官方模板重建 PMC → 继承技能 →
 //! 写入晋升记录并结算奖励 → 原子写回 → 读回复核。全部在内存完成，失败不落盘。
 use crate::character::database_dir;
-use crate::profile::{get_current_profile_id, is_safe_id, profiles_dir};
+use crate::profile::{
+    carry_unmodeled_pmc_fields, ensure_pmc_extract_counts, get_current_profile_id, is_safe_id,
+    profiles_dir,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,6 +25,93 @@ pub struct PrestigeRunResult {
     pub unlocks_granted: i64,
     pub daily_quests_granted: i64,
     pub achievements_granted: i64,
+}
+
+/// 旧版把所有转生外观奖励都写成无效的 `type: "customization"`。
+/// 这个哨兵只用于识别并修复旧版写出的条目，不再作为新写入类型。
+const LEGACY_BAD_UNLOCK_TYPE: &str = "customization";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrestigeRepairResult {
+    pub repaired: usize,
+    pub backup_path: Option<String>,
+}
+
+type CustomisationParents = HashMap<String, String>;
+
+/// 官方模板的父类 id → 存档要求的解锁类型（对齐 SPT 5 `AddHideoutCustomisationUnlock`）。
+fn unlock_type_for_parent(parent: &str) -> Option<&'static str> {
+    match parent {
+        "675ff48ce8d2356707079617" => Some("mannequinPose"),
+        "6751848eba5968fd800a01d6" => Some("gesture"),
+        "67373f170eca6e03ab0d5391" => Some("floor"),
+        "6746fafabafff8500804880e" => Some("dogTag"),
+        "673b3f595bf6b605c90fcdc2" => Some("ceiling"),
+        "67373f1e5a5ee73f2a081baf" => Some("wall"),
+        "67584ea0ff58ff0e7909e435" => Some("environment"),
+        "67373f330eca6e03ab0d5394" => Some("shootingRangeMark"),
+        "5fc100cf95572123ae738483" => Some("voice"),
+        "67373f286cadad262309e862" => Some("light"),
+        "5cd944ca1388ce03a44dc2a4" | "5cd944d01388ce000a659df9" => Some("suite"),
+        "5cc085e214c02e000c6bea67" => Some("head"),
+        _ => None,
+    }
+}
+
+fn load_customisation_parents(db_dir: &str) -> Result<CustomisationParents, String> {
+    let path = Path::new(db_dir).join("templates").join("customization.json");
+    let text = fs::read_to_string(&path).map_err(|e| format!("读取服务器外观模板 {} 失败：{e}", path.display()))?;
+    let doc: Value = serde_json::from_str(&text).map_err(|e| format!("解析服务器外观模板失败：{e}"))?;
+    let map = doc.as_object().ok_or("服务器外观模板格式异常")?;
+    let mut parents = HashMap::new();
+    for (key, item) in map {
+        let id = item.get("_id").and_then(Value::as_str).unwrap_or(key.as_str());
+        if let Some(parent) = item.get("_parent").and_then(Value::as_str) {
+            parents.insert(id.to_string(), parent.to_string());
+        }
+    }
+    Ok(parents)
+}
+
+fn unlock_type_for_id<'a>(parents: &'a CustomisationParents, id: &str) -> Result<&'static str, String> {
+    let parent = parents.get(id).ok_or_else(|| format!("外观奖励模板 {id} 不存在，未写入存档"))?;
+    unlock_type_for_parent(parent).ok_or_else(|| format!("外观奖励模板 {id} 的父类 {parent} 不受官方转生结算支持，未写入存档"))
+}
+
+/// 只修旧版写出的无效类型，保留已有有效解锁、来源与未知条目；返回实际修正的条数。
+fn repair_unlock_types(raw: &mut Value, parents: &CustomisationParents) -> usize {
+    let Some(list) = raw.get_mut("customisationUnlocks").and_then(Value::as_array_mut) else {
+        return 0;
+    };
+    let mut repaired = 0;
+    for entry in list {
+        let legacy_prestige = entry.get("source").and_then(Value::as_str) == Some("prestige")
+            && entry.get("type").and_then(Value::as_str) == Some(LEGACY_BAD_UNLOCK_TYPE);
+        if !legacy_prestige {
+            continue;
+        }
+        let Some(id) = entry.get("id").and_then(Value::as_str) else { continue };
+        let Some(parent) = parents.get(id) else { continue };
+        let Some(kind) = unlock_type_for_parent(parent) else { continue };
+        entry["type"] = json!(kind);
+        repaired += 1;
+    }
+    repaired
+}
+
+pub fn repairable_prestige_unlocks(raw: &Value) -> usize {
+    raw.get("customisationUnlocks")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter(|entry| {
+                    entry.get("source").and_then(Value::as_str) == Some("prestige")
+                        && entry.get("type").and_then(Value::as_str) == Some(LEGACY_BAD_UNLOCK_TYPE)
+                })
+                .count()
+        })
+        .unwrap_or(0)
 }
 
 const ACHIEVEMENTS: [&str; 6] = [
@@ -48,10 +138,18 @@ fn read_template(db: &Path, name: &str) -> Result<Value, String> {
 
 fn remap_inventory_ids(inv: &mut Value) {
     let Some(items) = inv.pointer("/items").and_then(Value::as_array) else { return };
+    // 藏身处展示容器由游戏按固定模板 ID 查找，不能当成普通物品实例换号。
+    // 这些根容器及其子物品的 parentId 必须一起保持原值；只换其余库存实例。
+    let protected: HashSet<String> = inv
+        .pointer("/hideoutAreaStashes")
+        .and_then(Value::as_object)
+        .map(|m| m.values().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
     let mut map: HashMap<String, String> = HashMap::new();
     let mut n = 0u32;
     for it in items {
         if let Some(id) = it.get("_id").and_then(Value::as_str) {
+            if protected.contains(id) { continue; }
             map.insert(id.to_string(), crate::stash::new_item_id(n));
             n += 1;
         }
@@ -85,15 +183,24 @@ fn progress(old_skills: &Value, key: &str, factor: f64, new_pmc: &mut Value) {
     }
 }
 
-fn grant_reward(raw: &mut Value, r: &Value, db_dir: &str, db: &crate::stash::ItemsDb, seq: &mut u32, res: &mut PrestigeRunResult, source: &str) -> Result<(), String> {
+fn grant_reward(raw: &mut Value, r: &Value, db_dir: &str, db: &crate::stash::ItemsDb, unlocks: &CustomisationParents, seq: &mut u32, res: &mut PrestigeRunResult, source: &str) -> Result<(), String> {
     match r.get("type").and_then(Value::as_str).unwrap_or("") {
         "CustomizationDirect" => {
             let Some(id) = r.get("target").and_then(Value::as_str) else { return Ok(()) };
+            let kind = unlock_type_for_id(unlocks, id)?;
             let arr = raw.pointer_mut("/customisationUnlocks").and_then(Value::as_array_mut).ok_or("新存档缺少外观解锁表")?;
-            if !arr.iter().any(|x| x.get("id").and_then(Value::as_str) == Some(id)) {
-                arr.push(json!({"id": id, "source": "prestige", "type": "customization"}));
+            if let Some(existing) = arr.iter_mut().find(|x| x.get("id").and_then(Value::as_str) == Some(id)) {
+                // 已是有效类型则遵循官方行为跳过；仅修复旧版写坏的条目。
+                if existing.get("source").and_then(Value::as_str) == Some("prestige")
+                    && existing.get("type").and_then(Value::as_str) == Some(LEGACY_BAD_UNLOCK_TYPE)
+                {
+                    existing["type"] = json!(kind);
+                    res.unlocks_granted += 1;
+                }
+            } else {
+                arr.push(json!({"id": id, "source": "prestige", "type": kind}));
+                res.unlocks_granted += 1;
             }
-            res.unlocks_granted += 1;
         }
         "Skill" => {
             let Some(id) = r.get("target").and_then(Value::as_str) else { return Ok(()) };
@@ -205,6 +312,7 @@ fn reset_traders(new_pmc: &mut Value, edition_tpl: &Value, side: &str, db_dir: &
 }
 
 pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: i64, db_dir: &str, db: &crate::stash::ItemsDb, now: i64) -> Result<(Value, PrestigeRunResult), String> {
+    let unlock_parents = load_customisation_parents(db_dir)?;
     let old_pmc = old.pointer("/characters/pmc").ok_or("旧存档缺少 PMC 数据")?;
     let old_info = old_pmc.get("Info").ok_or("旧存档缺少角色身份")?;
     let edition = old.pointer("/info/edition").and_then(Value::as_str).ok_or("旧存档缺少版本信息")?;
@@ -263,9 +371,13 @@ pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: 
     new_pmc["RepeatableQuests"] = json!([]);
     new_pmc["Hideout"]["Seed"] = json!(fresh_seed(now));
     reset_traders(&mut new_pmc, edition_tpl, side, db_dir)?;
+    // SPT 5 新角色运行期字段不由旧版 templates/profiles.json 提供。只给 PMC 补两计数，
+    // 并保留旧角色上模板未建模的字段；Scav 原样留在 raw 中，不参与这次重建。
+    carry_unmodeled_pmc_fields(old_pmc, &mut new_pmc)?;
 
     let mut raw = old.clone();
     raw["characters"]["pmc"] = new_pmc;
+    ensure_pmc_extract_counts(&mut raw)?;
     raw["dialogues"] = edition_tpl.get(side).and_then(|x| x.get("dialogues")).cloned().unwrap_or_else(|| json!({}));
     if let Some(s) = edition_tpl.get(side).and_then(|x| x.get("suits")) { raw["suits"] = s.clone(); }
     raw["insurance"] = json!([]);
@@ -293,7 +405,7 @@ pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: 
             for r in rs {
                 // 官方 ProcessPendingPrestige 只把当前阶的 Tarcoin 计入余额；其余奖励逐阶累加。
                 if r.get("type").and_then(Value::as_str) != Some("Tarcoin") || i + 1 == target as usize {
-                    grant_reward(&mut raw, r, db_dir, db, &mut seq, &mut res, id)?;
+                    grant_reward(&mut raw, r, db_dir, db, &unlock_parents, &mut seq, &mut res, id)?;
                 }
             }
         }
@@ -304,7 +416,7 @@ pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: 
         if newly_granted {
             // 官方 AddAchievementToProfile 会立刻应用成就自身奖励；第五阶含一个配方解锁。
             if let Some(rewards) = ach_doc.as_array().and_then(|a| a.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(aid))).and_then(|a| a.get("rewards")).and_then(Value::as_array) {
-                for r in rewards { grant_reward(&mut raw, r, db_dir, db, &mut seq, &mut res, aid)?; }
+                for r in rewards { grant_reward(&mut raw, r, db_dir, db, &unlock_parents, &mut seq, &mut res, aid)?; }
             }
         }
     }
@@ -312,6 +424,7 @@ pub fn build_prestige(old: &Value, templates: &Value, tier_doc: &Value, target: 
 }
 
 pub fn execute_sync(app: &AppHandle, expected: i64, target: i64) -> Result<PrestigeRunResult, String> {
+    crate::runtime_guard::ensure_spt_stopped()?;
     if expected < 0 || target != expected + 1 { return Err("真实转生每次只能晋升到下一阶，未写入任何改动。".into()); }
     let id = get_current_profile_id(app).ok_or("未选择存档")?;
     let dir = profiles_dir(app).ok_or("未选择 SPT 服务器")?;
@@ -348,9 +461,203 @@ pub fn execute_sync(app: &AppHandle, expected: i64, target: i64) -> Result<Prest
     Ok(res)
 }
 
+/// 修复旧版转生已写入的无效外观解锁类型。仅在检测到哨兵条目时备份并写回；
+/// 可重复调用，有效条目、来源与未知条目原样保留。SPT 运行时拒绝写入。
+pub fn repair_rewards_sync(app: &AppHandle) -> Result<PrestigeRepairResult, String> {
+    crate::runtime_guard::ensure_spt_stopped()?;
+    let id = get_current_profile_id(app).ok_or("未选择存档")?;
+    let dir = profiles_dir(app).ok_or("未选择 SPT 服务器")?;
+    if !is_safe_id(&id) { return Err("存档编号格式异常，未写入任何改动。".into()); }
+    let path = Path::new(&dir).join(format!("{id}.json"));
+    let original = fs::read(&path).map_err(|e| format!("读取当前存档失败：{e}；未写入任何改动。"))?;
+    let mut raw: Value = serde_json::from_slice(&original).map_err(|e| format!("解析当前存档失败：{e}；未写入任何改动。"))?;
+    let legacy_before = repairable_prestige_unlocks(&raw);
+    if legacy_before == 0 {
+        return Ok(PrestigeRepairResult { repaired: 0, backup_path: None });
+    }
+    let db_dir = database_dir(app).ok_or("未找到服务器数据库，未写入任何改动。")?;
+    let parents = load_customisation_parents(&db_dir)?;
+    let repaired = repair_unlock_types(&mut raw, &parents);
+    if repaired == 0 { return Ok(PrestigeRepairResult { repaired: 0, backup_path: None }); }
+    let output = serde_json::to_vec(&raw).map_err(|e| format!("生成修复后的存档失败：{e}；未写入任何改动。"))?;
+    let backup = crate::backup::backup_before_write(app, &path).map_err(|e| format!("{e}；未写入任何改动。"))?.ok_or("当前存档不存在，无法备份，未写入任何改动。")?;
+    if fs::read(&backup).map_err(|e| format!("无法核对备份：{e}；未写入任何改动。"))? != original {
+        return Err("备份时原档已变化，本次未写入。".into());
+    }
+    if fs::read(&path).map_err(|e| format!("写入前复核失败：{e}；未写入任何改动。"))? != original {
+        return Err("准备写入时原档已被其他程序改动，本次未写入。".into());
+    }
+    crate::atomic::write_atomic(&path, &output).map_err(|e| format!("写入修复后的存档失败：{e}；备份位于 {}", backup.display()))?;
+    let readback: Value = serde_json::from_slice(&fs::read(&path).map_err(|e| format!("已写入，但读回失败：{e}"))?)
+        .map_err(|e| format!("已写入，但读回解析失败：{e}"))?;
+    if repairable_prestige_unlocks(&readback) != legacy_before - repaired {
+        return Err("已写入，但读回修正数量不符，请使用写前备份核对。".into());
+    }
+    Ok(PrestigeRepairResult { repaired, backup_path: Some(backup.to_string_lossy().into_owned()) })
+}
+
+#[tauri::command]
+pub async fn prestige_repair_rewards(app: AppHandle) -> Result<PrestigeRepairResult, String> {
+    tauri::async_runtime::spawn_blocking(move || repair_rewards_sync(&app))
+        .await
+        .map_err(|e| format!("修复转生奖励失败：{e}"))?
+}
+
 #[tauri::command]
 pub async fn prestige_execute(app: AppHandle, expected_level: i64, target_level: i64) -> Result<PrestigeRunResult, String> {
     tauri::async_runtime::spawn_blocking(move || execute_sync(&app, expected_level, target_level))
         .await
         .map_err(|e| format!("执行转生失败：{e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remap_inventory_keeps_hideout_container_ids_and_their_child_links() {
+        let mut inv = json!({
+            "items": [
+                {"_id": "hall-of-fame", "_tpl": "root-16"},
+                {"_id": "fame-child", "_tpl": "item-a", "parentId": "hall-of-fame", "slotId": "hideout"},
+                {"_id": "weapon-rack", "_tpl": "root-24"},
+                {"_id": "ordinary-item", "_tpl": "item-b"},
+                {"_id": "ordinary-child", "_tpl": "item-c", "parentId": "ordinary-item", "slotId": "main"}
+            ],
+            "hideoutAreaStashes": {"16": "hall-of-fame", "24": "weapon-rack"},
+            "stash": "ordinary-item",
+            "fastPanel": {"p1": ["ordinary-item", "fame-child"]}
+        });
+
+        remap_inventory_ids(&mut inv);
+
+        let items = inv["items"].as_array().unwrap();
+        let by_tpl = |tpl: &str| items.iter().find(|it| it["_tpl"] == tpl).unwrap();
+        // 固定展示容器与指向它的子物品关联原样保留。
+        assert_eq!(by_tpl("root-16")["_id"], json!("hall-of-fame"));
+        assert_eq!(by_tpl("root-24")["_id"], json!("weapon-rack"));
+        assert_eq!(by_tpl("item-a")["parentId"], json!("hall-of-fame"));
+        let new_fame_child = by_tpl("item-a")["_id"].as_str().unwrap().to_string();
+        assert_ne!(new_fame_child, "fame-child");
+        assert_eq!(inv["hideoutAreaStashes"], json!({"16": "hall-of-fame", "24": "weapon-rack"}));
+        // 普通库存实例仍然全部换成新号，引用与 API 字段也一起指向新号。
+        let new_item = by_tpl("item-b")["_id"].as_str().unwrap().to_string();
+        let new_child = by_tpl("item-c")["_id"].as_str().unwrap().to_string();
+        assert_ne!(new_item, "ordinary-item");
+        assert_ne!(new_child, "ordinary-child");
+        assert_eq!(by_tpl("item-c")["parentId"], json!(new_item));
+        assert_eq!(inv["stash"], json!(new_item));
+        assert_eq!(inv["fastPanel"]["p1"], json!([new_item, new_fame_child]));
+        assert_eq!(items.len(), 5, "重映射不能遗失物品");
+    }
+
+    #[test]
+    fn prestige_unlock_types_match_official_parent_categories() {
+        for (parent, kind) in [
+            ("675ff48ce8d2356707079617", "mannequinPose"),
+            ("6751848eba5968fd800a01d6", "gesture"),
+            ("67373f170eca6e03ab0d5391", "floor"),
+            ("6746fafabafff8500804880e", "dogTag"),
+            ("673b3f595bf6b605c90fcdc2", "ceiling"),
+            ("67373f1e5a5ee73f2a081baf", "wall"),
+            ("67584ea0ff58ff0e7909e435", "environment"),
+            ("67373f330eca6e03ab0d5394", "shootingRangeMark"),
+            ("5fc100cf95572123ae738483", "voice"),
+            ("67373f286cadad262309e862", "light"),
+            ("5cd944ca1388ce03a44dc2a4", "suite"),
+            ("5cd944d01388ce000a659df9", "suite"),
+            ("5cc085e214c02e000c6bea67", "head"),
+        ] {
+            assert_eq!(unlock_type_for_parent(parent), Some(kind));
+        }
+        assert_eq!(unlock_type_for_parent("unknown-parent"), None);
+    }
+
+    #[test]
+    fn unlock_repair_only_touches_legacy_prestige_entries_and_is_idempotent() {
+        let parents: CustomisationParents = [
+            ("legacy-dogtag", "6746fafabafff8500804880e"),
+            ("legacy-voice", "5fc100cf95572123ae738483"),
+            ("legacy-unknown", "not-supported"),
+        ]
+        .into_iter()
+        .map(|(id, parent)| (id.to_string(), parent.to_string()))
+        .collect();
+        let mut raw = json!({"customisationUnlocks": [
+            {"id": "legacy-dogtag", "source": "prestige", "type": "customization"},
+            {"id": "legacy-voice", "source": "prestige", "type": "customization"},
+            {"id": "legacy-unknown", "source": "prestige", "type": "customization"},
+            {"id": "valid-wall", "source": "prestige", "type": "wall"},
+            {"id": "mod-entry", "source": "mod", "type": "customization"},
+            {"id": "legacy-dogtag", "source": "mod", "type": "customization"}
+        ]});
+        // 先确认哨兵计数只统计所有来源为 prestige 的旧条；未知模板不会被猜测或写入。
+        assert_eq!(repairable_prestige_unlocks(&raw), 3);
+        assert_eq!(repair_unlock_types(&mut raw, &parents), 2);
+        let entries = raw["customisationUnlocks"].as_array().unwrap();
+        assert_eq!(entries[0]["type"], json!("dogTag"));
+        assert_eq!(entries[1]["type"], json!("voice"));
+        assert_eq!(entries[2]["type"], json!("customization"));
+        assert_eq!(entries[3]["type"], json!("wall"));
+        assert_eq!(entries[4]["type"], json!("customization"));
+        assert_eq!(entries[5]["type"], json!("customization"));
+        assert_eq!(repair_unlock_types(&mut raw, &parents), 0, "再次运行必须无改动");
+    }
+
+    /// 用本机真实 SPT 5.0 数据库与真实存档在内存里重建一阶，不写任何文件。
+    /// 人工从副本移除两计数，重现旧版重建会生成损坏 PMC 的输入。
+    #[test]
+    #[ignore = "需要本机 E:\\EFT-5.0BE 的真实 SPT 5.0 数据库与存档"]
+    fn real_spt5_rebuild_repairs_pmc_without_touching_scav() {
+        let db_dir = r"E:\EFT-5.0BE\SPT_Runtime\SPT_Data\database";
+        let profile_path =
+            r"E:\EFT-5.0BE\SPT_Runtime\user\profiles\6b238731e798324858b36026.json";
+        let mut old: Value = serde_json::from_str(
+            &fs::read_to_string(profile_path).expect("读真实存档失败"),
+        )
+        .expect("解析真实存档失败");
+        let pmc = old["characters"]["pmc"].as_object_mut().expect("PMC 不是对象");
+        pmc.remove("CarExtractCounts");
+        pmc.remove("CoopExtractCounts");
+        pmc.insert("modPrecise".into(), json!({"value": 123.45}));
+        let old_before = old.clone();
+
+        let db_path = Path::new(db_dir);
+        let templates = read_template(db_path, "profiles.json").expect("读 profiles.json 失败");
+        let tiers = read_template(db_path, "prestige.json").expect("读 prestige.json 失败");
+        let items = crate::stash::ItemsDb::load_from(db_path, None);
+        let (next, _) =
+            build_prestige(&old, &templates, &tiers, 1, db_dir, &items, 1_767_110_000)
+                .expect("真实 SPT 5 模板重建失败");
+
+        let next_pmc = &next["characters"]["pmc"];
+        assert_eq!(next_pmc["CarExtractCounts"], json!({}));
+        assert_eq!(next_pmc["CoopExtractCounts"], json!({}));
+        assert_eq!(next_pmc["modPrecise"], json!({"value": 123.45}));
+        assert_eq!(next_pmc["Info"]["Level"], json!(1));
+        assert_eq!(next_pmc["Info"]["Experience"], json!(0));
+        assert_eq!(next_pmc["Info"]["PrestigeLevel"], json!(1));
+        let next_inv = &next_pmc["Inventory"];
+        for (area, fixed_id) in [
+            ("16", "5d494a295b56502f18c98a08"),
+            ("24", "63db64cbf9963741dc0d741f"),
+            ("25", "640b2d867f4185aa520d08ba"),
+            ("26", "65e5bb1713227bb7690cea0a"),
+        ] {
+            assert_eq!(next_inv["hideoutAreaStashes"][area], json!(fixed_id), "区域 {area} 的展示容器 ID 被误换");
+            assert_eq!(
+                next_inv["items"].as_array().unwrap().iter().filter(|it| it["_id"] == json!(fixed_id)).count(),
+                1,
+                "区域 {area} 的展示容器根物品必须保留且唯一"
+            );
+        }
+        for key in old.pointer("/characters/pmc").unwrap().as_object().unwrap().keys() {
+            assert!(next_pmc.get(key).is_some(), "旧 PMC 字段 {key} 在重建后消失");
+        }
+        assert_eq!(
+            next["characters"]["scav"], old_before["characters"]["scav"],
+            "Scav 必须原样保留"
+        );
+        assert_eq!(old, old_before, "内存重建不得改写旧存档");
+    }
 }

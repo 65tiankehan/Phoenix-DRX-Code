@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Phoenix · 地图解锁</title>
+<style>
+  :root{
+    --phx-void:#050505; --phx-win-bg:#0c0b0a; --phx-surface:#141210; --phx-surface-2:#181512;
+    --phx-panel:#1c1917; --phx-panel-hi:#231e1a; --phx-hover:#26221f;
+    --phx-border:#2a2522; --phx-border-strong:#433b35;
+    --phx-text:#f5f2ee; --phx-text-2:#a89f96; --phx-text-3:#736a62;
+    --phx-accent:#f97316; --phx-accent-hi:#fb923c; --phx-on-accent:#1b0c03;
+    --phx-warn:#fbbf24; --phx-ok:#4ade80; --phx-danger:#f87171;
+    --phx-font:-apple-system,'Segoe UI Variable','Segoe UI','Microsoft YaHei UI',sans-serif;
+    --phx-mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
+    --phx-num:Georgia,'Times New Roman',serif;
+    --phx-r-card:16px;
+    --phx-shadow-panel:0 20px 54px rgba(0,0,0,.30),inset 0 0 0 .5px rgba(255,244,230,.035);
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{margin:0;min-height:100%;background:var(--phx-void);color:var(--phx-text);font-family:var(--phx-font);-webkit-font-smoothing:antialiased}
+  body{display:flex;justify-content:center;min-height:1024px}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+  button:focus-visible{outline:2px solid var(--phx-accent);outline-offset:2px}
+  svg{display:block}
+  .sprite{position:absolute;width:0;height:0;overflow:hidden}
+  .ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  /* 画布与顶栏 */
+  .app{position:relative;isolation:isolate;width:1800px;height:1024px;padding:20px 34px 0;overflow:hidden;
+    background:
+      radial-gradient(1050px 600px at 91% -16%,color-mix(in srgb,var(--phx-accent) 15%,transparent),transparent 68%),
+      radial-gradient(760px 520px at -3% 108%,color-mix(in srgb,var(--phx-warn) 5%,transparent),transparent 72%),
+      linear-gradient(180deg,var(--phx-win-bg),var(--phx-surface) 155%)}
+  .app::before{content:'ACCESS';position:absolute;z-index:-1;right:-24px;top:55px;font:italic 900 228px/1 var(--phx-font);letter-spacing:-.085em;color:var(--phx-text);opacity:.018;pointer-events:none}
+  .app::after{content:'';position:absolute;z-index:-1;inset:0;pointer-events:none;opacity:.26;
+    background-image:linear-gradient(color-mix(in srgb,var(--phx-text) 4%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--phx-text) 4%,transparent) 1px,transparent 1px);
+    background-size:64px 64px;mask-image:linear-gradient(180deg,transparent,black 18%,black 68%,transparent)}
+  .topbar{height:44px;display:flex;align-items:center;justify-content:space-between;gap:24px}
+  .brand{display:flex;align-items:center;gap:10px;white-space:nowrap}
+  .brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--phx-accent);color:var(--phx-on-accent);font:italic 900 22px/1 var(--phx-font);padding-right:2px;box-shadow:0 4px 16px color-mix(in srgb,var(--phx-accent) 28%,transparent)}
+  .brand-name{font-size:12px;font-weight:850;letter-spacing:.21em;color:var(--phx-text)}
+  .brand-divider{width:1px;height:17px;margin:0 2px;background:var(--phx-border-strong)}
+  .brand-sub{font-size:11px;font-weight:650;color:var(--phx-text-2);letter-spacing:.06em}
+  .top-switch{display:flex;align-items:center;gap:2px;height:44px;padding:4px;border-radius:13px;border:1px solid var(--phx-border);background:color-mix(in srgb,var(--phx-surface) 82%,transparent);box-shadow:inset 0 1px rgba(255,255,255,.025)}
+  .top-tab{display:flex;align-items:center;gap:7px;height:34px;padding:0 15px;border-radius:9px;color:var(--phx-text-2);font-size:12px;font-weight:700;white-space:nowrap;transition:color .15s ease-out,background .15s ease-out}
+  .top-tab .ico{width:16px;height:16px;stroke-width:1.9}
+  .top-tab:hover{color:var(--phx-text);background:var(--phx-hover)}
+  .top-tab.on{color:var(--phx-accent);background:color-mix(in srgb,var(--phx-accent) 11%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-accent) 30%,transparent)}
+  .win-tools{display:flex;align-items:center;gap:5px;color:var(--phx-text-2)}
+  .tool{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;transition:color .15s,background .15s}
+  .tool:hover{color:var(--phx-text);background:var(--phx-hover)}
+  .tool .ico{width:18px;height:18px}
+  .tool-sep{width:1px;height:18px;margin:0 5px;background:var(--phx-border)}
+  .win-btn{display:grid;place-items:center;width:30px;height:32px;border-radius:7px;color:var(--phx-text-2)}
+  .win-btn:hover{background:var(--phx-hover);color:var(--phx-text)}
+  .win-btn.close:hover{background:color-mix(in srgb,var(--phx-danger) 18%,transparent);color:var(--phx-danger)}
+  .win-btn .ico{width:15px;height:15px;stroke-width:1.6}
+
+  /* 页头 */
+  .intro{height:88px;margin-top:24px;display:flex;align-items:flex-end;justify-content:space-between;gap:30px}
+  .kicker{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--phx-accent);font:800 10px/1 var(--phx-font);letter-spacing:.19em}
+  .kicker::before{content:'';width:17px;height:1px;background:var(--phx-accent);box-shadow:0 0 10px var(--phx-accent)}
+  h1{margin:0;font-size:42px;line-height:1;letter-spacing:-1.1px;font-weight:850}
+  h1 span{color:var(--phx-accent);background:linear-gradient(180deg,var(--phx-accent-hi),var(--phx-accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .lead{margin:9px 0 0;color:var(--phx-text-2);font-size:12.5px;line-height:1.45;letter-spacing:.12px}
+  .intro-side{display:flex;align-items:center;gap:9px;padding-bottom:4px}
+  .draft-summary{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--phx-accent) 27%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 7%,var(--phx-surface));font-size:11.5px;font-weight:650;color:color-mix(in srgb,var(--phx-accent-hi) 42%,var(--phx-text));white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
+  .draft-summary i{width:6px;height:6px;border-radius:50%;background:var(--phx-accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--phx-accent) 13%,transparent)}
+  .draft-summary.neutral{border-color:var(--phx-border);background:var(--phx-surface);color:var(--phx-text-2)}
+  .draft-summary.neutral i{background:var(--phx-text-3);box-shadow:none}
+  .draft-summary.done{border-color:color-mix(in srgb,var(--phx-ok) 26%,var(--phx-border));background:color-mix(in srgb,var(--phx-ok) 7%,var(--phx-surface));color:var(--phx-ok)}
+  .draft-summary.done i{background:var(--phx-ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--phx-ok) 12%,transparent)}
+  .btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 13px;border-radius:10px;border:1px solid var(--phx-border-strong);background:color-mix(in srgb,var(--phx-panel) 88%,transparent);color:var(--phx-text);font-size:11.5px;font-weight:700;white-space:nowrap;transition:transform .15s ease-out,border-color .15s,background .15s,opacity .15s}
+  .btn-ghost .ico{width:15px;height:15px;stroke-width:1.9}
+  .btn-ghost:hover:not(:disabled){background:var(--phx-hover);border-color:color-mix(in srgb,var(--phx-text-3) 68%,var(--phx-border));transform:translateY(-1px)}
+  .btn-ghost:active:not(:disabled){transform:translateY(0)}
+  .btn-ghost:disabled{opacity:.38;cursor:not-allowed}
+
+  /* 主便当区 */
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr) 446px;gap:16px;height:708px;margin-top:16px}
+  .board{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;padding:20px 22px 15px;border-radius:18px;border:1px solid var(--phx-border);background:linear-gradient(180deg,color-mix(in srgb,var(--phx-panel) 84%,transparent),color-mix(in srgb,var(--phx-surface) 94%,transparent));box-shadow:var(--phx-shadow-panel)}
+  .board-head{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:34px}
+  .board-title{display:flex;align-items:center;gap:10px;white-space:nowrap}
+  .title-icon{display:grid;place-items:center;width:31px;height:31px;border-radius:9px;border:1px solid color-mix(in srgb,var(--phx-accent) 30%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 11%,transparent);color:var(--phx-accent)}
+  .title-icon .ico{width:17px;height:17px}
+  .board-title h2{margin:0;font-size:16px;line-height:1;font-weight:800;letter-spacing:-.1px}
+  .board-title small{font:700 9px/1 var(--phx-mono);letter-spacing:.14em;color:var(--phx-text-3);margin-left:3px}
+  .filters{display:flex;align-items:center;gap:5px}
+  .filter{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:8px;border:1px solid transparent;color:var(--phx-text-2);font-size:11.5px;font-weight:650;white-space:nowrap;transition:color .15s,background .15s,border-color .15s}
+  .filter b{font:700 10px/1 var(--phx-mono);color:var(--phx-text-3);font-weight:650}
+  .filter:hover{color:var(--phx-text);background:var(--phx-hover)}
+  .filter.on{color:var(--phx-accent);background:color-mix(in srgb,var(--phx-accent) 10%,transparent);border-color:color-mix(in srgb,var(--phx-accent) 28%,transparent)}
+  .filter.on b{color:var(--phx-accent)}
+  .map-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:10px;flex:1;min-height:0;margin-top:14px}
+  .map-tile{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;min-width:0;padding:13px 15px 12px;text-align:left;border-radius:13px;border:1px solid var(--phx-border);background:var(--phx-surface-2);overflow:hidden;transition:transform .15s ease-out,border-color .15s,background .15s,box-shadow .15s}
+  .map-tile[hidden]{display:none}
+  .map-tile:not(.open):hover{transform:translateY(-1px);border-color:var(--phx-border-strong);background:var(--phx-panel);box-shadow:0 12px 26px rgba(0,0,0,.22)}
+  .map-tile:not(.open):active{transform:translateY(0)}
+  .map-tile.open{cursor:default;background:linear-gradient(145deg,color-mix(in srgb,var(--phx-ok) 3.6%,var(--phx-surface-2)),var(--phx-surface-2))}
+  .map-tile.selected{border-color:color-mix(in srgb,var(--phx-accent) 56%,var(--phx-border-strong));background:radial-gradient(290px 160px at 102% -8%,color-mix(in srgb,var(--phx-accent) 18%,transparent),transparent 72%),linear-gradient(140deg,color-mix(in srgb,var(--phx-panel) 90%,var(--phx-accent) 3%),var(--phx-surface-2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--phx-accent) 9%,transparent),0 10px 28px color-mix(in srgb,var(--phx-accent) 7%,transparent)}
+  .map-tile.selected:hover{border-color:color-mix(in srgb,var(--phx-accent) 74%,var(--phx-border-strong));background:radial-gradient(290px 160px at 102% -8%,color-mix(in srgb,var(--phx-accent) 21%,transparent),transparent 72%),linear-gradient(140deg,var(--phx-panel-hi),var(--phx-surface-2))}
+  .tile-art{position:absolute;z-index:-1;right:-10px;bottom:-18px;width:132px;height:132px;color:var(--phx-text);opacity:.045;pointer-events:none;transition:opacity .15s,color .15s,transform .15s ease-out}
+  .tile-art svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+  .map-tile.open .tile-art{color:var(--phx-ok);opacity:.06}
+  .map-tile.selected .tile-art{color:var(--phx-accent-hi);opacity:.17;transform:rotate(-4deg) scale(1.04)}
+  .tile-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .tile-code{font:700 9px/1 var(--phx-mono);letter-spacing:.14em;color:var(--phx-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile-badge{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 8px;border-radius:999px;border:1px solid var(--phx-border);background:color-mix(in srgb,var(--phx-surface) 72%,transparent);color:var(--phx-text-2);font-size:10px;font-weight:700;line-height:1;white-space:nowrap;flex:none}
+  .tile-badge .ico{width:10px;height:10px;stroke-width:2.1}
+  .tile-badge.open{color:var(--phx-ok);border-color:color-mix(in srgb,var(--phx-ok) 20%,var(--phx-border));background:color-mix(in srgb,var(--phx-ok) 7%,transparent)}
+  .tile-badge.open i{width:5px;height:5px;border-radius:50%;background:var(--phx-ok);box-shadow:0 0 7px color-mix(in srgb,var(--phx-ok) 55%,transparent)}
+  .tile-badge.restricted{color:var(--phx-text-2)}
+  .map-tile.selected .tile-badge{color:var(--phx-on-accent);border-color:var(--phx-accent);background:linear-gradient(180deg,var(--phx-accent-hi),var(--phx-accent));box-shadow:0 4px 12px color-mix(in srgb,var(--phx-accent) 18%,transparent)}
+  .tile-body{display:flex;align-items:baseline;gap:9px;margin-top:2px}
+  .tile-name{font-size:23px;line-height:1.15;font-weight:800;letter-spacing:-.3px;color:var(--phx-text)}
+  .tile-extra{font-size:10px;font-weight:650;color:var(--phx-text-3);letter-spacing:.03em;white-space:nowrap}
+  .tile-foot{display:flex;align-items:center;gap:7px;min-width:0}
+  .scope-pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;border:1px solid var(--phx-border);background:color-mix(in srgb,var(--phx-surface) 65%,transparent);color:var(--phx-text-2);font-size:9.5px;font-weight:700;white-space:nowrap}
+  .scope-pill.save{color:var(--phx-warn);border-color:color-mix(in srgb,var(--phx-warn) 24%,var(--phx-border));background:color-mix(in srgb,var(--phx-warn) 6%,transparent)}
+  .selected .scope-pill.server{color:var(--phx-text);border-color:var(--phx-border-strong)}
+  .selected .scope-pill.save{color:var(--phx-warn);border-color:color-mix(in srgb,var(--phx-warn) 34%,var(--phx-border))}
+  .tile-reason{font-size:10px;color:var(--phx-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile-open-note{display:inline-flex;align-items:center;gap:5px;color:color-mix(in srgb,var(--phx-ok) 64%,var(--phx-text-2));font-size:10px;font-weight:650}
+  .tile-open-note .ico{width:11px;height:11px;stroke-width:2.1}
+  .all-tile{display:flex;align-items:center;gap:12px;min-width:0;padding:0 16px;text-align:left;border-radius:13px;border:1px dashed color-mix(in srgb,var(--phx-accent) 38%,var(--phx-border-strong));background:linear-gradient(135deg,color-mix(in srgb,var(--phx-accent) 5%,transparent),transparent);color:var(--phx-text);transition:transform .15s ease-out,border-color .15s,background .15s}
+  .all-tile:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--phx-accent) 68%,var(--phx-border-strong));background:color-mix(in srgb,var(--phx-accent) 8%,transparent)}
+  .all-tile:active{transform:translateY(0)}
+  .all-ico{display:grid;place-items:center;width:37px;height:37px;flex:none;border-radius:10px;border:1px solid color-mix(in srgb,var(--phx-accent) 30%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 10%,transparent);color:var(--phx-accent)}
+  .all-ico .ico{width:18px;height:18px}
+  .all-copy{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .all-copy b{font-size:13px;line-height:1.15;font-weight:780;white-space:nowrap}
+  .all-copy small{font-size:10.5px;line-height:1.2;color:var(--phx-text-2);white-space:nowrap}
+  .all-arrow{width:16px;height:16px;margin-left:auto;flex:none;color:var(--phx-accent);transition:transform .15s ease-out}
+  .all-tile:hover .all-arrow{transform:translateX(2px)}
+  .all-tile.complete{border-style:solid;border-color:var(--phx-border);background:color-mix(in srgb,var(--phx-surface-2) 72%,transparent);cursor:default}
+  .all-tile.complete:hover{transform:none;border-color:var(--phx-border);background:color-mix(in srgb,var(--phx-surface-2) 72%,transparent)}
+  .all-tile.complete .all-ico{color:var(--phx-text-2);border-color:var(--phx-border);background:var(--phx-surface)}
+  .all-tile.complete .all-arrow{color:var(--phx-text-3);transform:none}
+  .board-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:20px;margin-top:11px;color:var(--phx-text-3);font-size:10px;line-height:1}
+  .legend{display:flex;align-items:center;gap:15px}
+  .legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .legend i{width:6px;height:6px;border-radius:50%;background:var(--phx-text-3)}
+  .legend .open i{background:var(--phx-ok)}
+  .legend .staged i{background:var(--phx-accent)}
+  .legend .locked i{background:var(--phx-text-3)}
+  .prototype-note{white-space:nowrap;letter-spacing:.02em}
+
+  /* 解锁方案 */
+  .plan-panel{position:relative;display:flex;flex-direction:column;min-width:0;padding:20px 21px 19px;border-radius:18px;border:1px solid color-mix(in srgb,var(--phx-accent) 24%,var(--phx-border));overflow:hidden;background:radial-gradient(350px 230px at 102% -4%,color-mix(in srgb,var(--phx-accent) 11%,transparent),transparent 72%),linear-gradient(180deg,var(--phx-panel),var(--phx-surface));box-shadow:var(--phx-shadow-panel)}
+  .plan-panel::before{content:'';position:absolute;left:28px;right:28px;top:0;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--phx-accent) 72%,transparent),transparent);pointer-events:none}
+  .plan-head{display:flex;align-items:center;gap:11px}
+  .plan-mark{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;border:1px solid color-mix(in srgb,var(--phx-accent) 34%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 12%,transparent);color:var(--phx-accent);box-shadow:inset 0 0 14px color-mix(in srgb,var(--phx-accent) 6%,transparent)}
+  .plan-mark .ico{width:19px;height:19px;stroke-width:1.9}
+  .plan-head h2{margin:0 0 4px;font-size:16px;line-height:1;font-weight:800;letter-spacing:-.1px}
+  .plan-head p{margin:0;font-size:10.5px;line-height:1.1;color:var(--phx-text-3)}
+  .draft-chip{display:inline-flex;align-items:center;gap:5px;height:23px;margin-left:auto;padding:0 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--phx-accent) 26%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 7%,transparent);font-size:9.5px;font-weight:700;color:var(--phx-accent-hi);white-space:nowrap}
+  .draft-chip i{width:5px;height:5px;border-radius:50%;background:currentColor}
+  .draft-chip.neutral{color:var(--phx-text-2);border-color:var(--phx-border);background:var(--phx-surface-2)}
+  .draft-chip.done{color:var(--phx-ok);border-color:color-mix(in srgb,var(--phx-ok) 25%,var(--phx-border));background:color-mix(in srgb,var(--phx-ok) 7%,transparent)}
+  .plan-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:15px}
+  .count-copy{display:flex;align-items:center;gap:11px;min-width:0}
+  .count-copy strong{font:700 58px/.82 var(--phx-num);letter-spacing:-.055em;color:var(--phx-accent);text-shadow:0 8px 30px color-mix(in srgb,var(--phx-accent) 20%,transparent);min-width:37px;text-align:right}
+  .count-copy div{display:flex;flex-direction:column;gap:6px;padding-top:4px}
+  .count-copy span{font-size:15px;font-weight:780;letter-spacing:.02em;color:var(--phx-text);white-space:nowrap}
+  .count-copy small{font-size:10.5px;color:var(--phx-text-2);white-space:nowrap}
+  .ring{position:relative;width:78px;height:78px;flex:none}
+  .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .ring-track{fill:none;stroke:var(--phx-border-strong);stroke-width:5}
+  .ring-value{fill:none;stroke:var(--phx-accent);stroke-width:5;stroke-linecap:round;transition:stroke-dashoffset .3s ease-out}
+  .ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+  .ring-center b{font:700 15px/1 var(--phx-mono);letter-spacing:-.03em;color:var(--phx-text)}
+  .ring-center small{font-size:8px;line-height:1;color:var(--phx-text-3);letter-spacing:.04em}
+  .seg-track{display:flex;gap:3px;height:5px;margin-top:15px;overflow:hidden;border-radius:999px}
+  .seg-part{display:block;height:100%;min-width:0;border-radius:999px;transition:flex-basis .3s ease-out,opacity .3s ease-out}
+  .seg-part.open{background:color-mix(in srgb,var(--phx-ok) 84%,var(--phx-surface));opacity:.9}
+  .seg-part.staged{background:linear-gradient(90deg,var(--phx-accent),var(--phx-accent-hi))}
+  .seg-part.rest{background:var(--phx-border-strong);opacity:.64}
+  .plan-legend{display:flex;align-items:center;gap:15px;margin-top:9px;color:var(--phx-text-3);font-size:10px;line-height:1}
+  .plan-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .plan-legend i{width:5px;height:5px;border-radius:50%;background:currentColor}
+  .plan-legend b{font-weight:700;color:var(--phx-text-2);font-family:var(--phx-mono);font-size:9.5px}
+  .plan-legend .open{color:var(--phx-ok)}
+  .plan-legend .staged{color:var(--phx-accent)}
+  .plan-legend .rest{color:var(--phx-text-3)}
+  .rule{height:1px;margin:15px 0 13px;background:linear-gradient(90deg,var(--phx-border-strong),var(--phx-border) 45%,transparent)}
+  .section-cap{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .section-cap h3{margin:0;font-size:11px;line-height:1;font-weight:780;letter-spacing:.05em;color:var(--phx-text-2)}
+  .section-cap span{font-size:9.5px;color:var(--phx-text-3)}
+  .scope-box{display:flex;gap:10px;padding:10px 11px;border-radius:12px;border:1px solid var(--phx-border);background:color-mix(in srgb,var(--phx-surface-2) 88%,transparent)}
+  .scope-box + .scope-box{margin-top:8px}
+  .scope-box.save{border-color:color-mix(in srgb,var(--phx-accent) 21%,var(--phx-border))}
+  .scope-box.server{border-color:color-mix(in srgb,var(--phx-warn) 16%,var(--phx-border))}
+  .scope-mark{display:grid;place-items:center;width:29px;height:29px;flex:none;border-radius:8px;background:var(--phx-surface);border:1px solid var(--phx-border);color:var(--phx-text-2)}
+  .scope-box.save .scope-mark{color:var(--phx-accent);border-color:color-mix(in srgb,var(--phx-accent) 25%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 7%,var(--phx-surface))}
+  .scope-box.server .scope-mark{color:var(--phx-warn);border-color:color-mix(in srgb,var(--phx-warn) 22%,var(--phx-border));background:color-mix(in srgb,var(--phx-warn) 6%,var(--phx-surface))}
+  .scope-mark .ico{width:15px;height:15px}
+  .scope-content{flex:1;min-width:0}
+  .scope-title{display:flex;align-items:center;gap:6px;min-height:19px}
+  .scope-title b{font-size:12px;line-height:1;font-weight:750;color:var(--phx-text);white-space:nowrap}
+  .scope-title em{font-style:normal;display:inline-flex;align-items:center;height:17px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--phx-warn) 11%,transparent);color:var(--phx-warn);font-size:8.5px;font-weight:700;line-height:1;white-space:nowrap}
+  .scope-title span{margin-left:auto;color:var(--phx-text-3);font-size:9.5px;white-space:nowrap}
+  .scope-desc{margin:4px 0 0;font-size:10px;line-height:1.25;color:var(--phx-text-3)}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;min-height:20px}
+  .chip{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;border:1px solid var(--phx-border-strong);background:var(--phx-surface);color:var(--phx-text);font-size:10px;font-weight:650;line-height:1;white-space:nowrap}
+  .scope-box.save .chip{border-color:color-mix(in srgb,var(--phx-accent) 27%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 8%,var(--phx-surface));color:var(--phx-accent-hi)}
+  .scope-box.server .chip{border-color:color-mix(in srgb,var(--phx-warn) 18%,var(--phx-border-strong));color:var(--phx-text)}
+  .chips.empty::before{content:'本次不改动';font-size:10px;line-height:20px;color:var(--phx-text-3)}
+  .boundary{display:flex;align-items:flex-start;gap:8px;margin-top:11px;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--phx-warn) 5%,transparent);border:1px solid color-mix(in srgb,var(--phx-warn) 13%,var(--phx-border))}
+  .boundary .ico{width:13px;height:13px;flex:none;margin-top:1px;color:var(--phx-warn);stroke-width:1.9}
+  .boundary p{margin:0;font-size:10px;line-height:1.5;color:color-mix(in srgb,var(--phx-text-2) 88%,var(--phx-warn))}
+  .assurances{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .assurance{display:flex;align-items:center;gap:7px;min-width:0}
+  .assurance .ico{width:15px;height:15px;flex:none;color:var(--phx-accent);stroke-width:1.9}
+  .assurance div{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .assurance b{font-size:10px;line-height:1.2;font-weight:700;color:var(--phx-text);white-space:nowrap}
+  .assurance small{font-size:8.5px;line-height:1.2;color:var(--phx-text-3);white-space:nowrap}
+  .plan-actions{margin-top:auto;padding-top:14px}
+  .btn-apply{display:flex;align-items:center;justify-content:center;gap:8px;position:relative;width:100%;height:48px;padding:0 46px 0 16px;border-radius:11px;border:1px solid color-mix(in srgb,var(--phx-accent-hi) 72%,var(--phx-warn));background:linear-gradient(180deg,var(--phx-accent-hi),var(--phx-accent));color:var(--phx-on-accent);font-size:14px;font-weight:850;letter-spacing:.02em;box-shadow:0 9px 24px color-mix(in srgb,var(--phx-accent) 23%,transparent),inset 0 1px rgba(255,255,255,.25);transition:transform .15s ease-out,filter .15s,box-shadow .15s}
+  .btn-apply > .ico{width:17px;height:17px;stroke-width:2}
+  .btn-apply:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.055);box-shadow:0 12px 30px color-mix(in srgb,var(--phx-accent) 29%,transparent),inset 0 1px rgba(255,255,255,.25)}
+  .btn-apply:active:not(:disabled){transform:translateY(0);filter:brightness(.98)}
+  .btn-apply:disabled{cursor:not-allowed;color:var(--phx-text-3);border-color:var(--phx-border);background:var(--phx-surface-2);box-shadow:none;filter:none}
+  .apply-count{position:absolute;right:11px;display:inline-flex;align-items:center;justify-content:center;min-width:37px;height:24px;padding:0 8px;border-radius:6px;background:color-mix(in srgb,var(--phx-on-accent) 14%,transparent);color:var(--phx-on-accent);font:800 10px/1 var(--phx-mono);letter-spacing:.01em}
+  .btn-apply:disabled .apply-count{background:color-mix(in srgb,var(--phx-text) 5%,transparent);color:var(--phx-text-3)}
+
+  /* 底部导航：新增“地图解锁” */
+  .dock{position:absolute;z-index:10;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;height:70px;padding:7px 10px;border-radius:19px;border:1px solid var(--phx-border-strong);background:linear-gradient(180deg,var(--phx-panel-hi),var(--phx-panel));box-shadow:0 20px 44px rgba(0,0,0,.55),0 2px 0 rgba(255,255,255,.03) inset}
+  .dock-brand{display:grid;place-items:center;width:36px;height:36px;flex:none;margin:0 5px 0 2px;border-radius:9px;background:var(--phx-accent);color:var(--phx-on-accent);font:italic 900 27px/1 var(--phx-font);padding-right:2px;box-shadow:0 5px 16px color-mix(in srgb,var(--phx-accent) 30%,transparent)}
+  .dock-sep{width:1px;height:28px;flex:none;margin:0 3px 0 2px;background:var(--phx-border-strong)}
+  .dock-arrow{display:grid;place-items:center;width:22px;height:38px;flex:none;color:var(--phx-text-3)}
+  .dock-arrow .ico{width:15px;height:15px;stroke-width:1.9}
+  .nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;width:61px;height:54px;flex:none;border-radius:11px;color:var(--phx-text-2);font-size:10px;font-weight:650;line-height:1;white-space:nowrap;transition:color .15s,background .15s,transform .15s ease-out}
+  .nav-item .ico{width:20px;height:20px;stroke-width:1.75}
+  .nav-item:hover{color:var(--phx-text);background:var(--phx-hover)}
+  .nav-item.on{color:var(--phx-on-accent);font-weight:800;background:linear-gradient(180deg,var(--phx-accent-hi),var(--phx-accent));box-shadow:0 7px 18px color-mix(in srgb,var(--phx-accent) 27%,transparent),inset 0 1px rgba(255,255,255,.22)}
+  .nav-item.on:hover{color:var(--phx-on-accent);background:linear-gradient(180deg,var(--phx-accent-hi),var(--phx-accent));transform:translateY(-1px)}
+  .nav-item.on .ico{stroke-width:2}
+
+  /* 确认层与提示 */
+  .modal-layer{position:absolute;z-index:200;inset:0;display:none;place-items:center;padding:24px;background:color-mix(in srgb,var(--phx-void) 77%,transparent);backdrop-filter:blur(9px)}
+  .modal-layer.on{display:grid;animation:fade-in .15s ease-out}
+  .modal{position:relative;width:520px;max-width:100%;border-radius:17px;border:1px solid var(--phx-border-strong);background:radial-gradient(340px 180px at 100% 0%,color-mix(in srgb,var(--phx-accent) 10%,transparent),transparent 75%),linear-gradient(180deg,var(--phx-panel-hi),var(--phx-panel));box-shadow:0 30px 90px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.04);padding:23px 23px 20px;animation:modal-up .18s ease-out}
+  .modal::before{content:'';position:absolute;left:26px;right:26px;top:0;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--phx-accent) 78%,transparent),transparent)}
+  .modal-head{display:flex;align-items:flex-start;gap:12px}
+  .modal-mark{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:11px;border:1px solid color-mix(in srgb,var(--phx-accent) 34%,var(--phx-border));background:color-mix(in srgb,var(--phx-accent) 11%,transparent);color:var(--phx-accent)}
+  .modal-mark .ico{width:19px;height:19px}
+  .modal-head h2{margin:1px 0 5px;font-size:20px;line-height:1.2;font-weight:820;letter-spacing:-.25px}
+  .modal-head p{margin:0;color:var(--phx-text-2);font-size:11.5px;line-height:1.5}
+  .modal-close{display:grid;place-items:center;width:30px;height:30px;flex:none;margin:-3px -4px 0 auto;border-radius:8px;color:var(--phx-text-3);transition:color .15s,background .15s}
+  .modal-close:hover{color:var(--phx-text);background:var(--phx-hover)}
+  .modal-close .ico{width:16px;height:16px}
+  .modal-summary{display:grid;gap:8px;margin-top:17px}
+  .modal-restore{margin-top:17px}
+  .modal-scope{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:11px;border:1px solid var(--phx-border);background:color-mix(in srgb,var(--phx-surface-2) 86%,transparent)}
+  .modal-scope.global{border-color:color-mix(in srgb,var(--phx-warn) 22%,var(--phx-border));background:color-mix(in srgb,var(--phx-warn) 4%,var(--phx-surface-2))}
+  .modal-scope > .ico{width:17px;height:17px;flex:none;margin-top:1px;color:var(--phx-accent)}
+  .modal-scope.global > .ico{color:var(--phx-warn)}
+  .modal-scope b{display:block;font-size:11.5px;line-height:1.25;font-weight:750;color:var(--phx-text)}
+  .modal-scope p{margin:3px 0 0;font-size:10.5px;line-height:1.5;color:var(--phx-text-2)}
+  .modal-scope p strong{font-weight:700;color:var(--phx-text)}
+  .modal-backup{display:flex;align-items:center;gap:8px;margin-top:11px;padding:0 2px;color:var(--phx-text-2);font-size:10.5px;line-height:1.5}
+  .modal-backup .ico{width:15px;height:15px;flex:none;color:var(--phx-ok)}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+  .modal-btn{display:inline-flex;align-items:center;justify-content:center;height:38px;padding:0 16px;border-radius:9px;border:1px solid var(--phx-border-strong);background:var(--phx-surface);color:var(--phx-text);font-size:11.5px;font-weight:700;transition:transform .15s ease-out,filter .15s,background .15s}
+  .modal-btn:hover{background:var(--phx-hover);transform:translateY(-1px)}
+  .modal-btn.primary{min-width:142px;border-color:var(--phx-accent-hi);background:linear-gradient(180deg,var(--phx-accent-hi),var(--phx-accent));color:var(--phx-on-accent);font-weight:820;box-shadow:0 6px 18px color-mix(in srgb,var(--phx-accent) 20%,transparent)}
+  .modal-btn.primary:hover{filter:brightness(1.055)}
+  .toast{position:absolute;z-index:300;left:50%;bottom:98px;display:flex;align-items:center;gap:8px;max-width:720px;padding:10px 14px;border-radius:10px;border:1px solid var(--phx-border-strong);background:var(--phx-panel-hi);color:var(--phx-text);font-size:11.5px;line-height:1.3;box-shadow:0 14px 36px rgba(0,0,0,.48);opacity:0;pointer-events:none;transform:translate(-50%,10px);transition:opacity .2s ease-out,transform .2s ease-out}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  .toast .ico{width:16px;height:16px;flex:none;color:var(--phx-ok);stroke-width:2}
+  @keyframes fade-in{from{opacity:0}to{opacity:1}}
+  @keyframes modal-up{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.001ms !important;transition-duration:.001ms !important}
+    .map-tile:hover,.btn-ghost:hover,.btn-apply:hover,.nav-item:hover,.all-tile:hover,.modal-btn:hover{transform:none}
+  }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true"><defs>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M9 20.5v-7h6v7"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c.4-4.2 3.3-6.5 7.5-6.5s7.1 2.3 7.5 6.5"/></symbol>
+  <symbol id="i-prestige" viewBox="0 0 24 24"><path d="M20 8a8.5 8.5 0 0 0-15.8-1M4 3v4h4M4 16a8.5 8.5 0 0 0 15.8 1M20 21v-4h-4"/><path d="m12 8 1.5 2.9 3.1.4-2.3 2.2.6 3.1-2.9-1.6-2.9 1.6.6-3.1-2.3-2.2 3.1-.4z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20"/><circle cx="12" cy="12" r="1.6"/></symbol>
+  <symbol id="i-flea" viewBox="0 0 24 24"><path d="M20.5 13.2 13.2 20.5a1.7 1.7 0 0 1-2.4 0L3.5 13.2V3.5h9.7l7.3 7.3a1.7 1.7 0 0 1 0 2.4Z"/><circle cx="8" cy="8" r="1.25"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M3.5 6l1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8M3.5 18l1.2 1.2L7 16.8"/></symbol>
+  <symbol id="i-traders" viewBox="0 0 24 24"><path d="M5.5 8h13l1.3 12H4.2zM9 8V6.2a3 3 0 0 1 6 0V8"/></symbol>
+  <symbol id="i-hideout" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M8 20.5v-8h8v8M12 15.5v2"/></symbol>
+  <symbol id="i-stash" viewBox="0 0 24 24"><path d="M3.5 8 12 3l8.5 5v10L12 21l-8.5-3zM3.5 8l8.5 3 8.5-3M12 11v10M7.8 5.5l8.4 3"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-backup" viewBox="0 0 24 24"><path d="M4 10a8.2 8.2 0 1 1 2.3 8.4M4 4v6h6M12 7.5v5l3.2 2"/></symbol>
+  <symbol id="i-account" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.4-1.8 1.4-2.5 3-2.5s2.6.7 3 2.5M14 10h4M14 14h3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h7M16 7h4M4 17h3M12 17h8"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.7-3.7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 6-2.5 7.5h17C20.5 15 18 15 18 9ZM9.5 20h5"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11.2 11.8 8.3-8.3M16 7l3 3M13.5 9.5l2 2"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 7 4 11.5 8.5 16M4 11.5h9.5a5 5 0 0 1 5 5V18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 6.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3 7.8 7.5 9.5 4.5-1.7 7.5-4.9 7.5-9.5V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.3v.3"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01M12 7.5h4M12 16.5h4"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+  <symbol id="art-ground" viewBox="0 0 120 120"><path d="M22 38V24h14M84 24h14v14M98 82v14H84M36 96H22V82"/><circle cx="60" cy="60" r="18"/><path d="M60 34v12M60 74v12M34 60h12M74 60h12"/><circle cx="60" cy="60" r="3"/></symbol>
+  <symbol id="art-interchange" viewBox="0 0 120 120"><path d="M60 60c-24 0-24-28 0-28s24 28 0 28Zm0 0c0-24 28-24 28 0s-28 24-28 0Zm0 0c24 0 24 28 0 28s-24-28 0-28Zm0 0c0 24-28 24-28 0s28-24 28 0Z"/><path d="M12 60h20M88 60h20M60 12v20M60 88v20"/></symbol>
+  <symbol id="art-customs" viewBox="0 0 120 120"><path d="M18 72h84v22H18zM26 58h68v14H26z"/><path d="M32 72v22M44 72v22M56 72v22M68 72v22M80 72v22M92 72v22M38 58v14M52 58v14M66 58v14M80 58v14M92 58v14"/><path d="M10 106c18-10 34 10 52 0s34 10 48 0"/></symbol>
+  <symbol id="art-factory" viewBox="0 0 120 120"><path d="M14 98h92M24 98V58l23 13V58l23 13V58l23 13v27M88 58V24h12v47M100 36h8v10"/><path d="M38 80h10v18M60 80h10v18"/></symbol>
+  <symbol id="art-woods" viewBox="0 0 120 120"><path d="M28 76 44 36l16 40M20 76h48M44 84v14M62 88V52l18 36M54 88h44M80 92v12M92 64 105 92M82 92h42"/><path d="M14 108c18-8 34 8 52 0s28 6 42-2"/></symbol>
+  <symbol id="art-shoreline" viewBox="0 0 120 120"><circle cx="82" cy="38" r="13"/><path d="M82 14v6M82 56v5M106 38h-6M64 38h-6M99 21l-5 5M65 55l5-5M99 55l-5-5M10 72c12-8 22 8 34 0s22 8 34 0 22 8 32 0M10 89c12-8 22 8 34 0s22 8 34 0 22 8 32 0M10 106c12-8 22 8 34 0s22 8 34 0 22 8 32 0"/></symbol>
+  <symbol id="art-lighthouse" viewBox="0 0 120 120"><path d="M48 96h28l-5-52H53zM54 70h16M57 56h10M46 44h32M60 44V22M52 30l-12-8M68 30l12-8M46 100c8-7 16 7 24 0s16 5 26-1"/></symbol>
+  <symbol id="art-reserve" viewBox="0 0 120 120"><path d="M20 96V72a14 14 0 0 1 28 0v24zM56 96V72a14 14 0 0 1 28 0v24zM26 80h16M62 80h16M16 96h72"/><circle cx="92" cy="38" r="14"/><path d="M92 18v-6M104 26l6-6M108 38h6M92 52v4"/></symbol>
+  <symbol id="art-lab" viewBox="0 0 120 120"><path d="M60 18 96 39v42L60 102 24 81V39z"/><circle cx="60" cy="60" r="11"/><path d="M60 49V34M69 55l14-8M69 65l14 8M60 71v15M51 65l-14 8M51 55l-14-8"/></symbol>
+  <symbol id="art-streets" viewBox="0 0 120 120"><path d="M14 98h92M24 98V48h28v50M30 58h16M30 70h16M30 82h16M62 98V26h30v72M69 38h16M69 52h16M69 66h16M69 80h16M14 98h16M52 98h10"/></symbol>
+  <symbol id="art-icebreaker" viewBox="0 0 120 120"><path d="M14 80h92l-12 20H28zM24 80V68h70v12M60 68V24M60 30l28 14H60M60 42l-22 10"/><path d="M8 108c14-8 26 8 40 0s26 8 40 0 20 6 28 1"/></symbol>
+</defs></svg>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">P</span><span class="brand-name">PHOENIX</span><i class="brand-divider"></i><span class="brand-sub">SPT 存档编辑器</span>
+    </div>
+    <nav class="top-switch" aria-label="页面快捷导航">
+      <button type="button" class="top-tab"><svg class="ico"><use href="#i-home"/></svg>首页</button>
+      <button type="button" class="top-tab"><svg class="ico"><use href="#i-user"/></svg>角色</button>
+      <button type="button" class="top-tab"><svg class="ico"><use href="#i-prestige"/></svg>转生</button>
+      <button type="button" class="top-tab on" aria-current="page"><svg class="ico"><use href="#i-map"/></svg>地图解锁</button>
+    </nav>
+    <div class="win-tools">
+      <button type="button" class="tool" aria-label="搜索"><svg class="ico"><use href="#i-search"/></svg></button>
+      <button type="button" class="tool" aria-label="公告"><svg class="ico"><use href="#i-bell"/></svg></button>
+      <i class="tool-sep"></i>
+      <button type="button" class="win-btn" aria-label="最小化"><svg class="ico"><use href="#i-minus"/></svg></button>
+      <button type="button" class="win-btn" aria-label="最大化"><svg class="ico"><use href="#i-square"/></svg></button>
+      <button type="button" class="win-btn close" aria-label="关闭"><svg class="ico"><use href="#i-x"/></svg></button>
+    </div>
+  </header>
+
+  <section class="intro">
+    <div>
+      <div class="kicker">战区通行 · DEPLOYMENT ACCESS</div>
+      <h1>地图<span>解锁</span></h1>
+      <p class="lead">选择想开放的战区。写入前会自动备份，任何改动都能恢复。</p>
+    </div>
+    <div class="intro-side">
+      <div class="draft-summary" id="headerState"><i></i><span id="headerStateText">4 张地图待解锁 · 尚未应用</span></div>
+      <button type="button" class="btn-ghost" id="restoreTop" disabled><svg class="ico"><use href="#i-undo"/></svg>恢复原始地图</button>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <section class="board" aria-labelledby="mapBoardTitle">
+      <div class="board-head">
+        <div class="board-title"><span class="title-icon"><svg class="ico"><use href="#i-map"/></svg></span><h2 id="mapBoardTitle">战区地图</h2><small>DEPLOYMENT ZONES</small></div>
+        <div class="filters" role="group" aria-label="筛选地图">
+          <button type="button" class="filter on" data-filter="all" aria-pressed="true">全部 <b id="countAll">11</b></button>
+          <button type="button" class="filter" data-filter="open" aria-pressed="false">可进入 <b id="countOpen">2</b></button>
+          <button type="button" class="filter" data-filter="locked" aria-pressed="false">受限 <b id="countLocked">9</b></button>
+        </div>
+      </div>
+      <div class="map-grid" id="mapGrid">
+        <button type="button" class="map-tile open" data-id="ground" data-state="open" data-name="中心区" data-en="GROUND ZERO" data-scope="none" data-reason="当前可直接进入" data-art="art-ground" disabled>
+          <span class="tile-art"><svg><use href="#art-ground"/></svg></span>
+          <span class="tile-top"><span class="tile-code">01 · GROUND ZERO</span><span class="tile-badge open"><i></i>已开放</span></span>
+          <span class="tile-body"><span class="tile-name">中心区</span></span>
+          <span class="tile-foot"><span class="tile-open-note"><svg class="ico"><use href="#i-check"/></svg>可直接进入</span></span>
+        </button>
+        <button type="button" class="map-tile open" data-id="interchange" data-state="open" data-name="立交桥" data-en="INTERCHANGE" data-scope="none" data-reason="当前可直接进入" data-art="art-interchange" disabled>
+          <span class="tile-art"><svg><use href="#art-interchange"/></svg></span>
+          <span class="tile-top"><span class="tile-code">02 · INTERCHANGE</span><span class="tile-badge open"><i></i>已开放</span></span>
+          <span class="tile-body"><span class="tile-name">立交桥</span></span>
+          <span class="tile-foot"><span class="tile-open-note"><svg class="ico"><use href="#i-check"/></svg>可直接进入</span></span>
+        </button>
+        <button type="button" class="map-tile" data-id="customs" data-state="locked" data-name="海关" data-en="CUSTOMS" data-scope="server" data-reason="剧情推进解锁" data-art="art-customs" aria-pressed="false">
+          <span class="tile-art"><svg><use href="#art-customs"/></svg></span>
+          <span class="tile-top"><span class="tile-code">03 · CUSTOMS</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-lock"/></svg>受限</span></span>
+          <span class="tile-body"><span class="tile-name">海关</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile" data-id="factory" data-state="locked" data-name="工厂" data-en="FACTORY" data-scope="server" data-reason="剧情推进解锁" data-art="art-factory" aria-pressed="false">
+          <span class="tile-art"><svg><use href="#art-factory"/></svg></span>
+          <span class="tile-top"><span class="tile-code">04 · FACTORY</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-lock"/></svg>受限</span></span>
+          <span class="tile-body"><span class="tile-name">工厂</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile selected" data-id="woods" data-state="locked" data-name="森林" data-en="WOODS" data-scope="server" data-reason="剧情推进解锁" data-art="art-woods" aria-pressed="true">
+          <span class="tile-art"><svg><use href="#art-woods"/></svg></span>
+          <span class="tile-top"><span class="tile-code">05 · WOODS</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-check"/></svg>待解锁</span></span>
+          <span class="tile-body"><span class="tile-name">森林</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile selected" data-id="shoreline" data-state="locked" data-name="海岸线" data-en="SHORELINE" data-scope="server" data-reason="剧情推进解锁" data-art="art-shoreline" aria-pressed="true">
+          <span class="tile-art"><svg><use href="#art-shoreline"/></svg></span>
+          <span class="tile-top"><span class="tile-code">06 · SHORELINE</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-check"/></svg>待解锁</span></span>
+          <span class="tile-body"><span class="tile-name">海岸线</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile" data-id="lighthouse" data-state="locked" data-name="灯塔" data-en="LIGHTHOUSE" data-scope="server" data-reason="剧情推进解锁" data-art="art-lighthouse" aria-pressed="false">
+          <span class="tile-art"><svg><use href="#art-lighthouse"/></svg></span>
+          <span class="tile-top"><span class="tile-code">07 · LIGHTHOUSE</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-lock"/></svg>受限</span></span>
+          <span class="tile-body"><span class="tile-name">灯塔</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile selected" data-id="reserve" data-state="locked" data-name="储备站" data-en="RESERVE" data-scope="server" data-reason="剧情推进解锁" data-art="art-reserve" aria-pressed="true">
+          <span class="tile-art"><svg><use href="#art-reserve"/></svg></span>
+          <span class="tile-top"><span class="tile-code">08 · RESERVE</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-check"/></svg>待解锁</span></span>
+          <span class="tile-body"><span class="tile-name">储备站</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile" data-id="lab" data-state="locked" data-name="实验室" data-en="THE LAB" data-scope="server" data-reason="剧情推进解锁" data-art="art-lab" aria-pressed="false">
+          <span class="tile-art"><svg><use href="#art-lab"/></svg></span>
+          <span class="tile-top"><span class="tile-code">09 · THE LAB</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-lock"/></svg>受限</span></span>
+          <span class="tile-body"><span class="tile-name">实验室</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile" data-id="streets" data-state="locked" data-name="塔科夫街区" data-en="STREETS" data-scope="server" data-reason="剧情推进解锁" data-art="art-streets" aria-pressed="false">
+          <span class="tile-art"><svg><use href="#art-streets"/></svg></span>
+          <span class="tile-top"><span class="tile-code">10 · STREETS</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-lock"/></svg>受限</span></span>
+          <span class="tile-body"><span class="tile-name">塔科夫街区</span></span>
+          <span class="tile-foot"><span class="scope-pill server">全服务器</span><span class="tile-reason">剧情推进解锁</span></span>
+        </button>
+        <button type="button" class="map-tile selected" data-id="icebreaker" data-state="locked" data-name="破冰船" data-en="ICEBREAKER" data-scope="save" data-reason="任务解锁 · 隐藏地点" data-art="art-icebreaker" aria-pressed="true">
+          <span class="tile-art"><svg><use href="#art-icebreaker"/></svg></span>
+          <span class="tile-top"><span class="tile-code">11 · ICEBREAKER</span><span class="tile-badge restricted"><svg class="ico"><use href="#i-check"/></svg>待解锁</span></span>
+          <span class="tile-body"><span class="tile-name">破冰船</span></span>
+          <span class="tile-foot"><span class="scope-pill save">仅当前存档</span><span class="tile-reason">任务解锁 · 隐藏地点</span></span>
+        </button>
+        <button type="button" class="all-tile" id="selectAll">
+          <span class="all-ico"><svg class="ico"><use href="#i-expand"/></svg></span>
+          <span class="all-copy"><b id="allTitle">全部加入方案</b><small id="allNote">其余 5 张受限地图</small></span>
+          <svg class="ico all-arrow"><use href="#i-arrow-right"/></svg>
+        </button>
+      </div>
+      <div class="board-foot">
+        <div class="legend"><span class="open"><i></i>已开放</span><span class="staged"><i></i>方案内</span><span class="locked"><i></i>受限</span></div>
+        <span class="prototype-note">原型稿 · 地图状态为演示数据</span>
+      </div>
+    </section>
+
+    <aside class="plan-panel" aria-labelledby="planTitle">
+      <div class="plan-head">
+        <span class="plan-mark"><svg class="ico"><use href="#i-key"/></svg></span>
+        <div><h2 id="planTitle">解锁方案</h2><p>本次准备放开的地图</p></div>
+        <span class="draft-chip" id="draftChip"><i></i><span id="draftChipText">待应用</span></span>
+      </div>
+      <div class="plan-hero">
+        <div class="count-copy"><strong id="pendingCount">4</strong><div><span id="countCaption">张受限地图已加入方案</span><small>确认前不会改动当前存档或服务器</small></div></div>
+        <div class="ring" aria-label="方案占全部地图的比例">
+          <svg viewBox="0 0 80 80" aria-hidden="true"><circle class="ring-track" cx="40" cy="40" r="30"/><circle class="ring-value" id="ringValue" cx="40" cy="40" r="30" stroke-dasharray="188.50" stroke-dashoffset="119.95"/></svg>
+          <div class="ring-center"><b id="ringPct">36%</b><small>已选择</small></div>
+        </div>
+      </div>
+      <div class="seg-track" aria-hidden="true"><i class="seg-part open" id="segOpen" style="flex:2 1 0"></i><i class="seg-part staged" id="segStaged" style="flex:4 1 0"></i><i class="seg-part rest" id="segRest" style="flex:5 1 0"></i></div>
+      <div class="plan-legend"><span class="open"><i></i>已开放 <b id="legendOpen">2</b></span><span class="staged"><i></i>方案内 <b id="legendStaged">4</b></span><span class="rest"><i></i>暂不改动 <b id="legendRest">5</b></span></div>
+      <div class="rule"></div>
+      <div class="section-cap"><h3>生效范围</h3><span>越往下，影响越大</span></div>
+      <div class="scope-box save">
+        <span class="scope-mark"><svg class="ico"><use href="#i-user"/></svg></span>
+        <div class="scope-content">
+          <div class="scope-title"><b>仅当前存档</b><span id="saveCount">1 张</span></div>
+          <p class="scope-desc">只给正在编辑的这一份存档放行。</p>
+          <div class="chips" id="saveChips"><span class="chip">破冰船</span></div>
+        </div>
+      </div>
+      <div class="scope-box server">
+        <span class="scope-mark"><svg class="ico"><use href="#i-server"/></svg></span>
+        <div class="scope-content">
+          <div class="scope-title"><b>全服务器地图规则</b><em>全局生效</em><span id="serverCount">3 张</span></div>
+          <p class="scope-desc">解除剧情封锁，这台服务器的所有存档都能进入。</p>
+          <div class="chips" id="serverChips"><span class="chip">森林</span><span class="chip">海岸线</span><span class="chip">储备站</span></div>
+        </div>
+      </div>
+      <div class="boundary"><svg class="ico"><use href="#i-info"/></svg><p>只解除进入地图的门禁，不改变任务、物资、首领与难度。</p></div>
+      <div class="assurances">
+        <div class="assurance"><svg class="ico"><use href="#i-shield"/></svg><div><b>写入前自动备份</b><small>保留原始文件，可恢复</small></div></div>
+        <div class="assurance"><svg class="ico"><use href="#i-restart"/></svg><div><b>重启服务器后生效</b><small>再进入游戏即可检查</small></div></div>
+      </div>
+      <div class="plan-actions">
+        <button type="button" class="btn-apply" id="applyBtn"><svg class="ico"><use href="#i-key"/></svg><span id="applyLabel">应用解锁</span><span class="apply-count" id="applyCount">4 张</span></button>
+      </div>
+    </aside>
+  </main>
+
+  <nav class="dock" aria-label="主导航">
+    <span class="dock-brand">P</span><i class="dock-sep"></i>
+    <span class="dock-arrow" aria-hidden="true"><svg class="ico"><use href="#i-chevron-left"/></svg></span>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-home"/></svg><span>首页</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-user"/></svg><span>角色</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-prestige"/></svg><span>转生</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-flea"/></svg><span>跳蚤</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-tasks"/></svg><span>任务</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-traders"/></svg><span>商人</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-hideout"/></svg><span>藏身处</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-stash"/></svg><span>仓库</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-expand"/></svg><span>扩展</span></button>
+    <button type="button" class="nav-item on" aria-current="page"><svg class="ico"><use href="#i-map"/></svg><span>地图解锁</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-star"/></svg><span>预设</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-backup"/></svg><span>备份</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-account"/></svg><span>账号</span></button>
+    <button type="button" class="nav-item"><svg class="ico"><use href="#i-settings"/></svg><span>设置</span></button>
+    <span class="dock-arrow" aria-hidden="true"><svg class="ico"><use href="#i-chevron-right"/></svg></span>
+  </nav>
+
+  <div class="modal-layer" id="modalLayer" aria-hidden="true">
+    <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalLead" tabindex="-1">
+      <div class="modal-head">
+        <span class="modal-mark"><svg class="ico"><use href="#i-key"/></svg></span>
+        <div><h2 id="modalTitle">确认解锁 4 张地图？</h2><p id="modalLead">Phoenix 会先备份原始配置，再应用以下改动。</p></div>
+        <button type="button" class="modal-close" id="modalClose" aria-label="关闭确认窗口"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="modal-summary" id="modalSummary">
+        <div class="modal-scope" id="modalSaveScope">
+          <svg class="ico"><use href="#i-user"/></svg>
+          <div><b>仅当前存档</b><p>为当前存档加入 <strong id="modalSaveNames">破冰船</strong> 的部署许可。</p></div>
+        </div>
+        <div class="modal-scope global" id="modalGlobalScope">
+          <svg class="ico"><use href="#i-server"/></svg>
+          <div><b>全服务器地图规则 · 全局生效</b><p>解除 <strong id="modalGlobalNames">森林、海岸线、储备站</strong> 的剧情封锁。这台服务器上的所有存档都会生效。</p></div>
+        </div>
+      </div>
+      <div class="modal-restore" id="modalRestore" hidden>
+        <div class="modal-scope">
+          <svg class="ico"><use href="#i-undo"/></svg>
+          <div><b>回到应用解锁之前</b><p>本次由 Phoenix 解锁的地图会重新受限。恢复后会立即重新读取地图状态。</p></div>
+        </div>
+      </div>
+      <div class="modal-backup"><svg class="ico"><use href="#i-shield"/></svg><span id="modalBackupText">写入前自动备份原始配置，随时可以恢复。</span></div>
+      <div class="modal-foot">
+        <button type="button" class="modal-btn" id="modalCancel">再检查一下</button>
+        <button type="button" class="modal-btn primary" id="modalConfirm">备份并解锁</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><svg class="ico"><use href="#i-check"/></svg><span id="toastText"></span></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (selector) => document.querySelector(selector);
+  const $$ = (selector) => [...document.querySelectorAll(selector)];
+  const tiles = $$('.map-tile').map((el) => ({
+    el, id: el.dataset.id, name: el.dataset.name, scope: el.dataset.scope,
+    reason: el.dataset.reason, art: el.dataset.art,
+    state: el.dataset.state, baseline: el.dataset.state,
+    pending: el.dataset.state === 'locked' && el.classList.contains('selected')
+  }));
+  const lockedTiles = () => tiles.filter((t) => t.state === 'locked');
+  const pendingTiles = () => tiles.filter((t) => t.pending);
+  let filter = 'all';
+  let appliedOnce = false;
+  let lastApplied = 0;
+  let modalMode = 'apply';
+  let lastFocus = null;
+  let toastTimer = 0;
+  const ringCircumference = 2 * Math.PI * 30;
+
+  function paintTile(t) {
+    const el = t.el;
+    const badge = el.querySelector('.tile-badge');
+    const foot = el.querySelector('.tile-foot');
+    el.dataset.state = t.state;
+    if (t.state === 'open') {
+      el.classList.remove('selected');
+      el.classList.add('open');
+      el.disabled = true;
+      el.setAttribute('aria-pressed', 'false');
+      badge.className = 'tile-badge open';
+      badge.innerHTML = '<i></i>已开放';
+      foot.innerHTML = '<span class="tile-open-note"><svg class="ico"><use href="#i-check"/></svg>可直接进入</span>';
+    } else {
+      el.classList.remove('open');
+      el.disabled = false;
+      el.classList.toggle('selected', t.pending);
+      el.setAttribute('aria-pressed', String(t.pending));
+      badge.className = 'tile-badge restricted';
+      badge.innerHTML = t.pending ? '<svg class="ico"><use href="#i-check"/></svg>待解锁' : '<svg class="ico"><use href="#i-lock"/></svg>受限';
+      const scopeLabel = t.scope === 'save' ? '仅当前存档' : '全服务器';
+      foot.innerHTML = `<span class="scope-pill ${t.scope}">${scopeLabel}</span><span class="tile-reason">${t.reason}</span>`;
+    }
+    const show = filter === 'all' || (filter === 'open' && t.state === 'open') || (filter === 'locked' && t.state === 'locked');
+    el.hidden = !show;
+  }
+
+  function renderChips(container, items) {
+    container.classList.toggle('empty', items.length === 0);
+    container.innerHTML = items.map((t) => `<span class="chip">${t.name}</span>`).join('');
+  }
+
+  function render() {
+    tiles.forEach(paintTile);
+    const pending = pendingTiles();
+    const pendingCount = pending.length;
+    const openCount = tiles.filter((t) => t.state === 'open').length;
+    const lockedCount = lockedTiles().length;
+    const restCount = lockedCount - pendingCount;
+    const savePending = pending.filter((t) => t.scope === 'save');
+    const serverPending = pending.filter((t) => t.scope === 'server');
+    const remaining = lockedTiles().filter((t) => !t.pending);
+
+    $('#countAll').textContent = String(tiles.length);
+    $('#countOpen').textContent = String(openCount);
+    $('#countLocked').textContent = String(lockedCount);
+
+    const headerState = $('#headerState');
+    headerState.classList.remove('neutral', 'done');
+    if (pendingCount > 0) {
+      $('#headerStateText').textContent = `${pendingCount} 张地图待解锁 · 尚未应用`;
+    } else if (appliedOnce) {
+      headerState.classList.add('done');
+      $('#headerStateText').textContent = `已应用 · 解锁 ${lastApplied} 张地图`;
+    } else {
+      headerState.classList.add('neutral');
+      $('#headerStateText').textContent = lastApplied > 0 ? '已恢复原始地图' : '尚未选择要解锁的地图';
+    }
+
+    const chip = $('#draftChip');
+    chip.classList.remove('neutral', 'done');
+    if (pendingCount > 0) {
+      $('#draftChipText').textContent = '待应用';
+    } else if (appliedOnce) {
+      chip.classList.add('done');
+      $('#draftChipText').textContent = '已应用';
+    } else {
+      chip.classList.add('neutral');
+      $('#draftChipText').textContent = '未选择';
+    }
+
+    $('#pendingCount').textContent = String(pendingCount);
+    $('#countCaption').textContent = pendingCount > 0 ? '张受限地图已加入方案'
+      : appliedOnce ? '张地图待解锁 · 本次已全部应用' : '从左侧选择要放开的受限地图';
+    const pct = Math.round((pendingCount / tiles.length) * 100);
+    $('#ringPct').textContent = `${pct}%`;
+    $('#ringValue').style.strokeDashoffset = String(ringCircumference * (1 - pendingCount / tiles.length));
+
+    [['#segOpen', openCount], ['#segStaged', pendingCount], ['#segRest', restCount]].forEach(([selector, count]) => {
+      const part = $(selector);
+      part.style.display = count > 0 ? 'block' : 'none';
+      part.style.flexGrow = String(count);
+    });
+    $('#legendOpen').textContent = String(openCount);
+    $('#legendStaged').textContent = String(pendingCount);
+    $('#legendRest').textContent = String(restCount);
+
+    $('#saveCount').textContent = `${savePending.length} 张`;
+    $('#serverCount').textContent = `${serverPending.length} 张`;
+    renderChips($('#saveChips'), savePending);
+    renderChips($('#serverChips'), serverPending);
+
+    const applyBtn = $('#applyBtn');
+    applyBtn.disabled = pendingCount === 0;
+    $('#applyLabel').textContent = pendingCount > 0 ? '应用解锁' : appliedOnce ? '解锁方案已应用' : '选择地图后应用';
+    $('#applyCount').textContent = `${pendingCount} 张`;
+    $('#restoreTop').disabled = !appliedOnce;
+    $('#toast').classList.toggle('done', appliedOnce && pendingCount === 0);
+
+    const selectAll = $('#selectAll');
+    if (remaining.length === 0) {
+      selectAll.classList.add('complete');
+      selectAll.disabled = true;
+      if (lockedCount === 0) {
+        $('#allTitle').textContent = '所有战区均已开放';
+        $('#allNote').textContent = '没有需要解锁的地图';
+      } else {
+        $('#allTitle').textContent = '已全部加入方案';
+        $('#allNote').textContent = `${lockedCount} 张受限地图都在方案中`;
+      }
+    } else {
+      selectAll.classList.remove('complete');
+      selectAll.disabled = false;
+      $('#allTitle').textContent = '全部加入方案';
+      $('#allNote').textContent = `还有 ${remaining.length} 张受限地图`;
+    }
+  }
+
+  function showToast(message) {
+    window.clearTimeout(toastTimer);
+    $('#toastText').textContent = message;
+    $('#toast').classList.add('on');
+    toastTimer = window.setTimeout(() => $('#toast').classList.remove('on'), 2800);
+  }
+
+  function openModal(mode) {
+    if (mode === 'apply' && pendingTiles().length === 0) return;
+    if (mode === 'restore' && !appliedOnce) return;
+    modalMode = mode;
+    lastFocus = document.activeElement;
+    const savePending = pendingTiles().filter((t) => t.scope === 'save');
+    const serverPending = pendingTiles().filter((t) => t.scope === 'server');
+    const icon = $('#modal .modal-mark use');
+    if (mode === 'apply') {
+      const n = pendingTiles().length;
+      icon.setAttribute('href', '#i-key');
+      $('#modalTitle').textContent = `确认解锁 ${n} 张地图？`;
+      $('#modalLead').textContent = 'Phoenix 会先备份原始配置，再应用以下改动。';
+      $('#modalSummary').hidden = false;
+      $('#modalRestore').hidden = true;
+      $('#modalSaveScope').hidden = savePending.length === 0;
+      $('#modalGlobalScope').hidden = serverPending.length === 0;
+      $('#modalSaveNames').textContent = savePending.map((t) => t.name).join('、');
+      $('#modalGlobalNames').textContent = serverPending.map((t) => t.name).join('、');
+      $('#modalBackupText').textContent = '写入前自动备份原始配置，随时可以恢复。';
+      $('#modalConfirm').textContent = '备份并解锁';
+    } else {
+      icon.setAttribute('href', '#i-undo');
+      $('#modalTitle').textContent = '恢复原始地图？';
+      $('#modalLead').textContent = '将上一次应用解锁前保存的原始配置恢复回去。';
+      $('#modalSummary').hidden = true;
+      $('#modalRestore').hidden = false;
+      $('#modalBackupText').textContent = '恢复后，解锁前的地图状态会被还原。';
+      $('#modalConfirm').textContent = '确认恢复';
+    }
+    $('#modalLayer').classList.add('on');
+    $('#modalLayer').setAttribute('aria-hidden', 'false');
+    $('#modalConfirm').focus();
+  }
+
+  function closeModal() {
+    $('#modalLayer').classList.remove('on');
+    $('#modalLayer').setAttribute('aria-hidden', 'true');
+    if (lastFocus && !lastFocus.disabled && document.contains(lastFocus)) lastFocus.focus();
+  }
+
+  function confirmModal() {
+    if (modalMode === 'apply') {
+      const chosen = pendingTiles().slice();
+      if (chosen.length === 0) return closeModal();
+      chosen.forEach((t) => { t.state = 'open'; t.pending = false; });
+      appliedOnce = true;
+      lastApplied = chosen.length;
+      closeModal();
+      render();
+      showToast(`原型演示：已应用 ${chosen.length} 张地图的解锁方案，未改动真实文件`);
+    } else if (modalMode === 'restore' && appliedOnce) {
+      tiles.forEach((t) => { t.state = t.baseline; t.pending = false; });
+      appliedOnce = false;
+      lastApplied = 0;
+      closeModal();
+      render();
+      showToast('原型演示：已恢复原始地图，未改动真实文件');
+    }
+  }
+
+  tiles.forEach((t) => t.el.addEventListener('click', () => {
+    if (t.state !== 'locked') return;
+    t.pending = !t.pending;
+    render();
+  }));
+  $$('.filter').forEach((btn) => btn.addEventListener('click', () => {
+    filter = btn.dataset.filter;
+    $$('.filter').forEach((b) => { b.classList.toggle('on', b === btn); b.setAttribute('aria-pressed', String(b === btn)); });
+    render();
+  }));
+  $('#selectAll').addEventListener('click', () => {
+    const remaining = lockedTiles().filter((t) => !t.pending);
+    if (remaining.length === 0) return;
+    remaining.forEach((t) => { t.pending = true; });
+    render();
+  });
+  $('#applyBtn').addEventListener('click', () => openModal('apply'));
+  $('#restoreTop').addEventListener('click', () => openModal('restore'));
+  $('#modalClose').addEventListener('click', closeModal);
+  $('#modalCancel').addEventListener('click', closeModal);
+  $('#modalConfirm').addEventListener('click', confirmModal);
+  $('#modalLayer').addEventListener('click', (event) => { if (event.target === $('#modalLayer')) closeModal(); });
+  document.addEventListener('keydown', (event) => {
+    if (!$('#modalLayer').classList.contains('on')) return;
+    if (event.key === 'Escape') { event.preventDefault(); closeModal(); }
+    if (event.key === 'Tab') {
+      const focusable = $$('#modal button').filter((el) => !el.hidden && getComputedStyle(el).display !== 'none');
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+  });
+  render();
+  if (location.hash === '#confirm') openModal('apply');
+})();
+</script>
+</body>
+</html>

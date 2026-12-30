@@ -29,11 +29,13 @@ mod checkup;
 mod encyclopedia;
 mod health;
 mod hideout;
+mod map_unlock;
 mod inspect;
 mod issues;
 mod presets;
 mod profile;
 mod quests;
+mod runtime_guard;
 mod scav;
 mod boxes;
 mod organize;
@@ -749,6 +751,7 @@ pub fn run() {
             skills_load, skills_save,
             health_load, health_save,
             hideout_load, hideout_save,
+            map_unlock::map_unlock_load, map_unlock::map_unlock_apply, map_unlock::map_unlock_restore,
     stash_load, stash_save, stash_transfer_item, stash_box, stash_tidy_box,
     stash_organize,
             stash_checkup,
@@ -781,7 +784,7 @@ pub fn run() {
         expansion::expansions_set_owned, expansion::expansions_set_pieces,
         expansion::expansions_art,
         archives::prestige_load, archives::prestige_set_level, archives::flea_load,
-        prestige_run::prestige_execute,
+        prestige_run::prestige_execute, prestige_run::prestige_repair_rewards,
     modclean::mods_scan, modclean::mods_clean,
     icons::icons_cached, icons::icons_ensure, icons::icons_stat,
             arsenal::arsenal_load, arsenal::arsenal_apply,

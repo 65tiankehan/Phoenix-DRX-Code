@@ -154,7 +154,12 @@
   let skills = $state<PhxSkillsData | null>(null)
   let health = $state<PhxHealthData | null>(null)
 
-  const ddOptions = $derived(profiles.map((p) => ({ value: p.id, label: p.id })))
+  const ddOptions = $derived(
+    profiles.map((p) => ({
+      value: p.id,
+      label: p.nickname ? `${p.nickname} · ${t('tray.meta', { n: p.level, side: p.side })}` : p.id
+    }))
+  )
 
   const metaText = $derived.by(() => {
     if (!hero) return t('home.meta.none')
@@ -1064,7 +1069,8 @@
   @keyframes breathe { 0%,100% { opacity:.72; } 50% { opacity:1; } }
   @keyframes enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
   .head { animation:enter .36s var(--phx-ease-out) both; }
-  .card { animation:enter .42s var(--phx-ease-out) both; }
+  /* backwards：结束不保留恒等 transform，避免把子级 fixed 浮层的包含块关进裁切卡片。 */
+  .card { animation:enter .42s var(--phx-ease-out) backwards; }
   .tasks,.operator { animation-delay:.04s; } .hideout,.traders,.skills,.health { animation-delay:.1s; } .stash,.shortcuts { animation-delay:.16s; }
   @media (prefers-reduced-motion:reduce) { .page :global(*), .page :global(*::before), .page :global(*::after) { animation:none !important; transition:none !important; } }
 

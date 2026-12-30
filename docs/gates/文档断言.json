@@ -649,6 +649,54 @@
         "pattern": "phxPrestige\\.execute\\(",
         "expect": "present"
       }
+    },
+    {
+      "id": "prestige-only-next-real-action",
+      "say": "真实转生页只提供执行下一次转生，不再保留手动阶位草稿",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "正常入口只提供“执行下一次转生”",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/prestige/+page.svelte",
+        "pattern": "function requestNextPrestige",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "prestige-real-level-reset",
+      "say": "真实转生对特殊版本模板显式重置 1 级、0 经验",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "克隆后必须显式设 `Info.Level=1`、`Info.Experience=0`",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/prestige_run.rs",
+        "pattern": "new_pmc\\[\"Info\"\\]\\[\"Level\"\\] = json!\\(1\\);",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "prestige-real-traders-reset",
+      "say": "真实转生按官方重置口径重建全部商人的 TradersInfo，而非清空",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "**18 名商人全部存在且已启用**",
+      "probe": {
+        "kind": "grep",
+        "path": "src-tauri/src/prestige_run.rs",
+        "pattern": "fn reset_traders",
+        "expect": "present"
+      }
+    },
+    {
+      "id": "prestige-no-fake-level-stepper",
+      "say": "真实转生页不再展示可手动预支阶位的步进器",
+      "doc": "docs/guides/交接-新对话必读.md",
+      "anchor": "专职转生页已移除“手改档内转生等级”的步进与草稿",
+      "probe": {
+        "kind": "grep",
+        "path": "src/routes/prestige/+page.svelte",
+        "pattern": "level-stepper",
+        "expect": "absent"
+      }
     }
   ]
 }

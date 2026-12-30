@@ -34,6 +34,9 @@ export default {
   try { await ctx.screenshot('prestige-real-03-done') } catch (e) { console.warn(`完成后截图受隐藏窗口限制，继续做盘面断言：${e.message}`) }
   const raw1=fs.readFileSync(PROFILE); const next=JSON.parse(raw1.toString()); const p=next.characters.pmc; const ids=['6aad4b9ebe4ab598ffc34517']
   assert(p.Info.PrestigeLevel===1 && p.Info.PrestigeLevels.pve===1 && p.Info.PrestigeLevels.regular===0 && p.Info.SelectedPrestigeGameMode==='pve','当前显示档位与 PvE 档位写为 1，常规档保持 0')
+  for(const key of ['CarExtractCounts','CoopExtractCounts']){const v=p[key];assert(v!==null&&typeof v==='object'&&!Array.isArray(v),`PMC 运行期字段 ${key} 必须保留为 JSON 对象，不能缺失或写成 null`)}
+  assert(JSON.stringify(next.characters.scav)===JSON.stringify(old.characters.scav),'Scav 角色原样保留，不套用 PMC 的补字段规则')
+  for(const key of Object.keys(old.characters.pmc)){if(key==='CarExtractCounts'||key==='CoopExtractCounts'||key in base)continue;assert(key in p&&JSON.stringify(p[key])===JSON.stringify(old.characters.pmc[key]),`旧 PMC 未建模字段 ${key} 必须原样保留`)}
   assert(typeof p.Prestige[ids[0]]==='number' && Object.keys(p.Prestige).length===1,'晋升记录写入官方第一阶 ID 与时间')
  assert(p.Info.Level===1 && p.Info.Experience===0,'转生后角色从 1 级、0 经验重新开始，不继承特殊版本模板的预设等级')
  const tcfg=profilesTpl[old.info.edition][p.Info.Side.toLowerCase()].trader; const tids=Object.keys(tcfg.initialLoyaltyLevel)

@@ -137,6 +137,7 @@
   const total = $derived(rows.length)
   const doneCount = $derived(rows.filter((r) => r.status === 'Success').length)
   const pct = $derived(total ? Math.round((doneCount / total) * 100) : 0)
+  const hasEditable = $derived(rows.some((r) => !r.story))
 
   /** 关键词与完成状态筛选（不含商人）：左栏候选商人与计数必须用这个口径，不能随当前商人自锁 */
   const traderScopeRows = $derived.by(() => {
@@ -234,6 +235,7 @@
   /** 弹出状态菜单：贴行右对齐（fixed，宽 160 + 边距 8） */
   function openMenu(e: MouseEvent, row: PhxQuestRow): void {
     e.stopPropagation()
+    if (row.story || refreshing) return
     playSound('pop')
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
     menuX = Math.max(8, Math.min(r.right - 160, window.innerWidth - 168))
@@ -243,6 +245,7 @@
 
   function setStatus(row: PhxQuestRow, s: string): void {
     if (!loaded || refreshing) return
+    if (row.story) return
     if (row.status === s) {
       menuRow = null
       return
@@ -254,6 +257,10 @@
 
   function askRemove(row: PhxQuestRow): void {
     if (!loaded || refreshing) return
+    if (row.story) {
+      toast.error(t('quests.hint.story'))
+      return
+    }
     playSound('alert')
     dlgRow = row
     dlgOpen = true
@@ -261,24 +268,29 @@
 
   function confirmRemove(): void {
     if (!dlgRow || refreshing) return
+    if (dlgRow.story) {
+      dlgRow = null
+      return
+    }
     rows = rows.filter((r) => r.qid !== dlgRow?.qid)
     scheduleSave()
   }
 
   /** 补齐缺失：把 templates 有而档案没有的任务按锁定态补入（Rust 侧已带判型与名字） */
   function fillMissing(): void {
-    if (!loaded || refreshing || !missing.length) return
+    const addable = missing.filter((r) => !r.story)
+    if (!loaded || refreshing || !addable.length) return
     playSound('gain')
-    rows = [...rows, ...missing]
+    rows = [...rows, ...addable]
     missing = []
     scheduleSave()
   }
 
-  /** 标记全部完成：含补入行，全部置为已完成 */
+  /** 标记全部完成：只含可编辑任务，主线剧情由服务端推进。 */
   function markAllDone(): void {
-    if (!loaded || refreshing || !rows.length) return
+    if (!loaded || refreshing || !hasEditable) return
     playSound('success')
-    for (const r of rows) r.status = 'Success'
+    for (const r of rows) if (!r.story) r.status = 'Success'
     scheduleSave()
   }
 
@@ -302,9 +314,10 @@
       toast.success(t('quests.toast.saved'))
       playSound('success')
       return true
-    } catch {
+    } catch (e) {
       dirty = true
-      toast.error(t('quests.toast.failed'))
+      const detail = e instanceof Error ? e.message : typeof e === 'string' ? e : ''
+      toast.error(detail ? `${t('quests.toast.failed')}：${detail}` : t('quests.toast.failed'))
       return false
     } finally {
       saving = false
@@ -441,7 +454,7 @@
       <div class="head-meta">{metaText}</div>
     </div>
     <div class="head-actions">
-      <button class="btn primary" type="button" onclick={markAllDone} disabled={!loaded || !rows.length || saving || refreshing}>
+      <button class="btn primary" type="button" onclick={markAllDone} disabled={!loaded || !hasEditable || saving || refreshing}>
         {t('quests.act.markAll')}
       </button>
     </div>
@@ -588,11 +601,11 @@
                         </div>
                       </div>
                     </button>
-                    <button class="pill {pillOf(row.status)}" type="button" onclick={(e) => openMenu(e, row)} disabled={refreshing}>
+                    <button class="pill {pillOf(row.status)}" type="button" aria-label={row.story ? t('quests.hint.story') : undefined} onclick={(e) => openMenu(e, row)} disabled={refreshing || row.story}>
                       {statusLabel(row.status)}
                     </button>
-                    <PhxTooltip label={t('quests.aria.del')}>
-                      <button class="qdel" type="button" aria-label={t('quests.aria.del')} onclick={() => askRemove(row)} disabled={refreshing}>
+                    <PhxTooltip label={row.story ? t('quests.hint.story') : t('quests.aria.del')}>
+                      <button class="qdel" type="button" aria-label={row.story ? t('quests.hint.story') : t('quests.aria.del')} onclick={() => askRemove(row)} disabled={refreshing || row.story}>
                         <PhxIcon markup={ICON.trash} />
                       </button>
                     </PhxTooltip>
@@ -640,9 +653,10 @@
                   {#if selQuest.rewardMoney}<div class="drow"><span>{t('quests.detail.money')}</span><span class="dnum">+{selQuest.rewardMoney.toLocaleString('en-US')}</span></div>{/if}
                 </div>
               {/if}
+              {#if selQuest.story}<p class="story-note">{t('quests.hint.story')}</p>{/if}
               <div class="dacts">
-                <button class="btn ghost sm" type="button" onclick={(e) => openMenu(e, selQuest!)} disabled={refreshing}>{t('quests.detail.setStatus')}</button>
-                <button class="btn danger-ghost sm" type="button" onclick={() => askRemove(selQuest!)} disabled={refreshing}>{t('quests.aria.del')}</button>
+                <button class="btn ghost sm" type="button" onclick={(e) => openMenu(e, selQuest!)} disabled={refreshing || selQuest.story}>{t('quests.detail.setStatus')}</button>
+                <button class="btn danger-ghost sm" type="button" onclick={() => askRemove(selQuest!)} disabled={refreshing || selQuest.story}>{t('quests.aria.del')}</button>
               </div>
             </div>
           {:else}
@@ -1249,5 +1263,14 @@
     padding: 2px 0;
   }
   .dnum { font-variant-numeric: tabular-nums; color: var(--phx-text); }
+  .story-note {
+    margin: 2px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--phx-fill-tertiary);
+    color: var(--phx-text-2);
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
   .dacts { display: flex; gap: 8px; margin-top: 4px; }
   .empty-detail { font-size: 12px; color: var(--phx-text-3); line-height: 1.6; }</style>

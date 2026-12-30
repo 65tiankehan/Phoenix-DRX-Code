@@ -101,27 +101,29 @@ pub(crate) fn set_stash_rows_bonus(raw: &mut Value, count: i64) -> Result<(), St
     let Some(bonuses) = pmc.get_mut("Bonuses").and_then(Value::as_array_mut) else {
         return Err("Bonuses 非数组".into());
     };
-    match bonuses
-        .iter()
-        .position(|b| b.get("type").and_then(Value::as_str) == Some("StashRows"))
-    {
-        Some(i) if count == 0 => {
-            bonuses.remove(i);
+    // 旧版只改第一条同类型项，模组或旧数据留下重复项时会越调越多。
+    // 收敛为唯一一条：0 清理全部旧项；正数保留第一条并改写，其余同类型项删除。
+    let mut kept = false;
+    bonuses.retain_mut(|b| {
+        if b.get("type").and_then(Value::as_str) != Some("StashRows") {
+            return true;
         }
-        Some(i) => {
-            bonuses[i]["value"] = json!(count);
+        if count == 0 || kept {
+            return false;
         }
-        None if count > 0 => {
-            bonuses.push(json!({
-                "id": "fac7b58e9883cd4945a8d5b0",
-                "value": count,
-                "type": "StashRows",
-                "passive": true,
-                "visible": true,
-                "production": false
-            }));
-        }
-        None => {}
+        kept = true;
+        b["value"] = json!(count);
+        true
+    });
+    if count > 0 && !kept {
+        bonuses.push(json!({
+            "id": "fac7b58e9883cd4945a8d5b0",
+            "value": count,
+            "type": "StashRows",
+            "passive": true,
+            "visible": true,
+            "production": false
+        }));
     }
     Ok(())
 }
@@ -1468,6 +1470,7 @@ pub fn save_stash(app: &AppHandle, id: &str, data: &StashSaveData) -> Result<Sav
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
+    crate::runtime_guard::ensure_spt_stopped()?;
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
@@ -1655,6 +1658,7 @@ pub fn transfer_item(
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
+    crate::runtime_guard::ensure_spt_stopped()?;
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
@@ -3563,6 +3567,33 @@ pub(crate) fn load_box(
 
 #[cfg(test)]
 mod tests {    use super::*;
+
+    #[test]
+    fn stash_rows_updates_one_bonus_even_with_legacy_duplicates() {
+        let mut raw = json!({"characters": {"pmc": {"Bonuses": [
+            {"id": "old-1", "type": "StashRows", "value": 2, "passive": true},
+            {"id": "skill", "type": "SkillRate", "value": 5},
+            {"id": "old-2", "type": "StashRows", "value": 8, "passive": true}
+        ]}}});
+        set_stash_rows_bonus(&mut raw, 3).unwrap();
+        let list = raw["characters"]["pmc"]["Bonuses"].as_array().unwrap();
+        assert_eq!(list.len(), 2, "重复的 StashRows 应收敛为一条");
+        assert_eq!(list.iter().filter(|b| b["type"] == "StashRows").count(), 1);
+        assert_eq!(list[0]["value"], json!(4), "奇数按官方口径进位为偶数");
+        assert_eq!(list[1]["id"], json!("skill"), "其他奖励不得改动");
+        assert_eq!(stash_rows_bonus(&raw["characters"]["pmc"]), 4);
+
+        set_stash_rows_bonus(&mut raw, 0).unwrap();
+        let list = raw["characters"]["pmc"]["Bonuses"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["id"], json!("skill"));
+
+        set_stash_rows_bonus(&mut raw, 2).unwrap();
+        let list = raw["characters"]["pmc"]["Bonuses"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.iter().filter(|b| b["type"] == "StashRows").count(), 1);
+        assert_eq!(list.iter().find(|b| b["type"] == "StashRows").unwrap()["id"], json!("fac7b58e9883cd4945a8d5b0"));
+    }
 
     /// 前端发的是 camelCase（`{op:'addBuild', presetId}`），
     /// enum 光加 rename_all 不会重命名字段，必须 rename_all_fields —— 否则报

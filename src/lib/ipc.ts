@@ -331,6 +331,7 @@ export interface PhxQuestRow {
   rewardExp: number // 奖励摘要：经验
   rewardStanding: number // 奖励摘要：商人好感
   rewardMoney: number // 奖励摘要：卢布现金
+  story: boolean // 主线剧情任务只读，由服务端剧情流程推进
 }
 
 export interface PhxQuestsData {
@@ -1358,6 +1359,8 @@ export interface PhxPrestigeOverview {
   prestigeLevel: number | null
   /** SPT 5 服务器模板的有效档位上限；读不到为 null，不代表上限为 0。 */
   prestigeMax: number | null
+  /** 旧版转生写坏、待修复的外观奖励解锁条数。 */
+  legacyRewardEntries: number
 }
 export interface PhxPrestigeLevelSaved {
   level: number
@@ -1375,6 +1378,10 @@ export interface PhxPrestigeRunResult {
   dailyQuestsGranted: number
   achievementsGranted: number
 }
+export interface PhxPrestigeRepairResult {
+  repaired: number
+  backupPath: string | null
+}
 export const phxPrestige = {
   /** 读取当前存档的转生记录与 PMC 档内等级。 */
   load: (): Promise<PhxPrestigeOverview> => invoke('prestige_load'),
@@ -1383,7 +1390,9 @@ export const phxPrestige = {
     invoke('prestige_set_level', { expectedLevel, targetLevel }),
   /** 按 SPT 5 官方模板执行一次真实转生：备份、重建 PMC、转移技能、发奖并写回。 */
   execute: (expectedLevel: number, targetLevel: number): Promise<PhxPrestigeRunResult> =>
-    invoke('prestige_execute', { expectedLevel, targetLevel })
+    invoke('prestige_execute', { expectedLevel, targetLevel }),
+  /** 修复旧版写坏的奖励解锁类型；幂等，只修已知类别并先备份。 */
+  repairRewards: (): Promise<PhxPrestigeRepairResult> => invoke('prestige_repair_rewards')
 }
 
 export interface PhxFleaOffer {
@@ -1405,4 +1414,44 @@ export interface PhxFleaOverview {
 export const phxFlea = {
   /** 只读当前存档的账本与在售报价，不修改报价、信誉或累计成交。 */
   load: (locale: string): Promise<PhxFleaOverview> => invoke('flea_load', { locale })
+}
+
+export interface PhxMapZone {
+  id: string
+  byProfile: boolean
+  byServer: boolean
+  open: boolean
+  canUnlock: boolean
+  /** `profile` 只影响当前存档；`server` 影响该服务器全部存档。 */
+  scope: 'profile' | 'server'
+  requiresRestart: boolean
+}
+export interface PhxMapRestorable {
+  serverCount: number
+  profileCount: number
+  total: number
+}
+export interface PhxMapUnlockState {
+  profileId: string
+  profileName: string
+  zones: PhxMapZone[]
+  restorable: PhxMapRestorable
+}
+export interface PhxMapApplyOutcome {
+  unlocked: number
+  globalCount: number
+  profileCount: number
+  backupCount: number
+}
+export interface PhxMapRestoreOutcome {
+  globalCount: number
+  profileCount: number
+}
+export const phxMapUnlock = {
+  /** 只读当前存档与服务器门禁，不上写；实际可解锁项由后端判定。 */
+  load: (): Promise<PhxMapUnlockState> => invoke('map_unlock_load'),
+  /** 写入前列出全部门禁变更并备份；任一冲突会拒绝整批。 */
+  apply: (ids: string[]): Promise<PhxMapApplyOutcome> => invoke('map_unlock_apply', { ids }),
+  /** 只撤销本工具留下的解锁记录，先备份当前文件。 */
+  restore: (): Promise<PhxMapRestoreOutcome> => invoke('map_unlock_restore')
 }

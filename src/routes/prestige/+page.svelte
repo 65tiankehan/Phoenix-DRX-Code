@@ -74,6 +74,20 @@
         mode = next.selectedMode === 'pve' ? 'pve' : 'regular'
         const recorded = next.claims.map((claim) => claim.stage)
         selectedStage = recorded.length === 0 ? 1 : Math.min(6, Math.max(...recorded) + 1)
+        if (next.legacyRewardEntries > 0) {
+          try {
+            const repaired = await phxPrestige.repairRewards()
+            if (id !== requestId) return
+            if (repaired.repaired > 0) {
+              const refreshed = await phxPrestige.load()
+              if (id !== requestId) return
+              overview = refreshed
+              toast.success(t('pre.rewardsRepaired', { n: repaired.repaired }))
+            }
+          } catch (e) {
+            if (id === requestId) toast.error(errorText(e))
+          }
+        }
       }
     } catch {
       if (id === requestId) {

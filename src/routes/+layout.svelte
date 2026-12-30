@@ -42,6 +42,7 @@
   /** 转生 / 跳蚤：同样的全窗氛围底，各页沿用自身专属色调。 */
   const prestige = $derived(page.route.id === '/prestige')
   const flea = $derived(page.route.id === '/flea')
+  const mapUnlock = $derived(page.route.id === '/map-unlock')
   /** 档案主题：关系、基地、装备、回溯、身份、设定与说明共用同一套沉浸表面。 */
   const archive = $derived(['/traders', '/hideout', '/presets', '/backup', '/account', '/settings', '/about'].includes(page.route.id ?? ''))
   const archTraders = $derived(page.route.id === '/traders')
@@ -228,7 +229,7 @@
   <!-- 薄窗（托盘面板/更新窗）：无窗口框架，仅渲染页面本体 -->
   {@render children()}
 {:else}
-  <div class="shell" class:maximized class:home class:prestige class:flea class:archive class:archTraders class:archHideout class:archPresets class:archBackup class:archAccount class:archSettings class:archAbout>
+  <div class="shell" class:maximized class:home class:prestige class:flea class:mapUnlock class:archive class:archTraders class:archHideout class:archPresets class:archBackup class:archAccount class:archSettings class:archAbout>
     <PhxTitlebar />
     {#key page.url.pathname}
       <main class="main" class:bare>
@@ -306,7 +307,8 @@
 
   /* 转生 / 跳蚤：页面自己的 .ambient 铺到整窗，内容仍从 44px 标题栏以下开始。 */
   .shell.prestige .main,
-  .shell.flea .main {
+  .shell.flea .main,
+  .shell.mapUnlock .main {
     padding-top: 0;
   }
 

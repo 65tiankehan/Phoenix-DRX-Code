@@ -118,7 +118,19 @@
   }
 
   function onDocClick(e: MouseEvent): void {
-    if (open && rootEl && !rootEl.contains(e.target as Node)) open = false
+    const target = e.target as Node
+    if (open && rootEl && !rootEl.contains(target) && !menuEl?.contains(target)) open = false
+  }
+
+  // 菜单挂到 body：fixed 仍可能被入场动画的恒等 transform 建出的包含块关在卡片 overflow:hidden 里。
+  // 显式回收搬出的节点，避免关闭菜单后留下吃点击的僵尸浮层。
+  function portal(node: HTMLElement): { destroy: () => void } {
+    document.body.appendChild(node)
+    return {
+      destroy() {
+        node.remove()
+      }
+    }
   }
 </script>
 
@@ -143,7 +155,7 @@
     </svg>
   </button>
   {#if open}
-    <div bind:this={menuEl} class="dd-menu" role="listbox" tabindex="-1" onkeydown={onMenuKeydown}>
+    <div bind:this={menuEl} use:portal class="dd-menu" role="listbox" tabindex="-1" onkeydown={onMenuKeydown}>
       {#each options as o (o.value)}
         <!-- 键盘操作（上下/Enter/空格）由菜单容器 onMenuKeydown 统一处理，事件冒泡至此生效 -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->

@@ -21,7 +21,10 @@ use tauri::AppHandle;
 
 use crate::backup::backup_before_write;
 use crate::clothing::PhxLookOption;
-use crate::profile::{is_safe_id, profiles_dir, SaveResult};
+use crate::profile::{
+    ensure_pmc_extract_counts, is_safe_id, profiles_dir, verify_pmc_save_fidelity,
+    SaveResult,
+};
 use crate::server::current_server;
 
 /// 口袋物品的 _parent 判定 id（SPT DefaultValues.cs 权威值）
@@ -706,7 +709,8 @@ pub fn save_char(app: &AppHandle, id: &str, data: &CharSaveData) -> Result<SaveR
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    let backup_path = backup_before_write(app, &path)?;
+    let before = raw.clone();
+    ensure_pmc_extract_counts(&mut raw)?;
 
     // 阵营仅 PMC 写 Info.Side；Scav 侧传 is_pmc=false，write_side 不触碰 Info.Side
     // 转生等级按 `templates/prestige.json` 的档位数卡上限；读不到上限时只挡负数，绝不静默压 0
@@ -720,6 +724,10 @@ pub fn save_char(app: &AppHandle, id: &str, data: &CharSaveData) -> Result<SaveR
     repair_pmc_looks_for_new_side(app, &raw, &mut pmc, &previous_side);
     write_side(raw.pointer_mut("/characters/pmc"), &pmc, true);
     write_side(raw.pointer_mut("/characters/scav"), &data.scav, false);
+    // 写前安全闸：补全只允许增加字段；原 PMC 的任何顶层字段都不能丢失。
+    ensure_pmc_extract_counts(&mut raw)?;
+    verify_pmc_save_fidelity(&before, &raw)?;
+    let backup_path = backup_before_write(app, &path)?;
 
     // 存档写回一律用**紧凑** JSON：游戏自己写出的 profile 是单行，
     // 用 pretty 会把体积近乎翻倍（实测 452KB → 980KB）且与游戏格式不一致。
@@ -991,6 +999,45 @@ mod tests {
         };
         assert_eq!(mk(true).pointer("/Info/PrestigeLevel"), Some(&json!(2)));
         assert!(mk(false).pointer("/Info/PrestigeLevel").is_none());
+    }
+
+    #[test]
+    fn ordinary_character_save_passes_schema_guard_and_keeps_runtime_fields() {
+        let before = json!({
+            "characters": {"pmc": {
+                "Info": {"Nickname": "old", "Level": 20, "Experience": 500, "PrestigeLevel": 2},
+                "Customization": {"Head": "h1"},
+                "Health": {
+                    "Energy": {"Current": 95, "Maximum": 100},
+                    "Hydration": {"Current": 90, "Maximum": 100},
+                    "BodyParts": {}
+                },
+                "Inventory": {"items": [{"slotId": "Pockets", "_tpl": "old-pocket"}]},
+                "CarExtractCounts": {"Factory": 1},
+                "CoopExtractCounts": {},
+                "modField": {"precise": 123.45, "large": 1234567890123456789_i64}
+            }}
+        });
+        let mut raw = before.clone();
+        assert!(!crate::profile::ensure_pmc_extract_counts(&mut raw).unwrap());
+        let data = CharSideData {
+            nickname: "old".into(),
+            level: 21,
+            experience: 500,
+            health: CharHealth {
+                energy: CharVital { current: 90.0, maximum: 100.0 },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        write_side(raw.pointer_mut("/characters/pmc"), &data, true);
+        crate::profile::verify_pmc_save_fidelity(&before, &raw).unwrap();
+        let pmc = &raw["characters"]["pmc"];
+        assert_eq!(pmc["Info"]["Level"], json!(21));
+        assert_eq!(pmc["CarExtractCounts"], json!({"Factory": 1}));
+        assert_eq!(pmc["CoopExtractCounts"], json!({}));
+        assert_eq!(pmc["modField"], before["characters"]["pmc"]["modField"]);
+        assert_eq!(pmc["Inventory"], before["characters"]["pmc"]["Inventory"]);
     }
 
     /// 本机真实库自检（默认忽略）：4.1.6 转生档位是 4 个

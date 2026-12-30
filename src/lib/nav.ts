@@ -15,6 +15,7 @@ export type NavPath =
   | '/home'
   | '/character'
   | '/prestige'
+  | '/map-unlock'
   | '/flea'
   | '/quests'
   | '/traders'
@@ -50,6 +51,14 @@ export const NAV: NavItem[] = [
     icon: [
       'M20 8a8.5 8.5 0 0 0-15.8-1M4 3v4h4M4 16a8.5 8.5 0 0 0 15.8 1M20 21v-4h-4',
       'm12 8 1.5 2.9 3.1.4-2.3 2.2.6 3.1-2.9-1.6-2.9 1.6.6-3.1-2.3-2.2 3.1-.4z'
+    ]
+  },
+  {
+    path: '/map-unlock',
+    key: 'nav.mapUnlock',
+    icon: [
+      'M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20',
+      'M12 10.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 1 0 0-3.2'
     ]
   },
   {

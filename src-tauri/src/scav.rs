@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::AppHandle;
 
+use crate::adapter::scav_wire::scav_inventory;
 use crate::backup::backup_before_write;
 use crate::profile::{is_safe_id, profiles_dir, SaveResult};
 use crate::stash::{
@@ -71,18 +72,12 @@ pub fn load_scav(app: &AppHandle, id: &str) -> Option<ScavData> {
     let raw: Value =
         serde_json::from_str(&fs::read_to_string(Path::new(&dir).join(format!("{}.json", id))).ok()?)
             .ok()?;
-    let scav = raw.pointer("/characters/scav")?;
-    let inv = scav.get("Inventory");
-    let items_raw = inv
-        .and_then(|i| i.get("items"))
-        .and_then(|i| i.as_array())?;
+    let inv = scav_inventory(&raw)?;
+    let items_raw = inv.items;
     // 口袋列表用物品 id 做 `{#each}` 的 key，重复会整页崩（同任务页事故），读侧先收敛
     let items_owned = crate::stash::dedupe_items(items_raw);
     let items = &items_owned;
-    let equip_id = inv
-        .and_then(|i| i.get("equipment"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let equip_id = inv.equipment_id.unwrap_or("");
 
     let lang = crate::server::data_language(app, Some(&raw));
     let names = locales_table(app, &lang);
@@ -151,10 +146,9 @@ pub fn load_scav(app: &AppHandle, id: &str) -> Option<ScavData> {
 /// Scav 自己的口袋容器 id：只认 characters.scav.Inventory.equipment 下 slotId == "Pockets"
 /// 的条目；不借用 PMC 的口袋，也不信任前端传入的容器 id。
 pub(crate) fn scav_pockets_id(raw: &Value) -> Option<String> {
-    let inv = raw.pointer("/characters/scav/Inventory")?;
-    let equip_id = inv.get("equipment")?.as_str()?;
-    inv.get("items")?
-        .as_array()?
+    let inv = scav_inventory(raw)?;
+    let equip_id = inv.equipment_id?;
+    inv.items
         .iter()
         .find(|it| {
             it.get("parentId").and_then(Value::as_str) == Some(equip_id)
@@ -214,6 +208,16 @@ pub(crate) fn apply_scav_ops(
 }
 
 /// Scav 页写回：先在内存完成全部校验/修改，再强制备份（领域铁律）并原子替换。
+pub(crate) fn next_scav_value(
+    raw: &Value,
+    ops: &[ScavOp],
+    db: &ItemsDb,
+) -> Result<Option<Value>, String> {
+    let mut updated = raw.clone();
+    apply_scav_ops(&mut updated, ops, db)?;
+    Ok((updated != *raw).then_some(updated))
+}
+
 pub fn save_scav(app: &AppHandle, id: &str, data: &ScavSaveData) -> Result<SaveResult, String> {
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
@@ -221,15 +225,18 @@ pub fn save_scav(app: &AppHandle, id: &str, data: &ScavSaveData) -> Result<SaveR
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+    let raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
 
     // 余量/上限与特殊槽移动都要对照当前服务器模板规则；与仓库保存同一套加载口径。
     let lang = crate::server::data_language(app, Some(&raw));
     let names = locales_table(app, &lang);
     let db = ItemsDb::load(app, names.as_ref());
-    apply_scav_ops(&mut raw, &data.ops, &db)?;
+    // 空操作、重复删除或不改变字节的编辑：校验照跑，但没有变化就不占备份也不重写徽标。
+    let Some(updated) = next_scav_value(&raw, &data.ops, &db)? else {
+        return Ok(SaveResult { backup_path: None });
+    };
 
-    let out = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&updated).map_err(|e| e.to_string())?;
     // 先在内存完成全部校验/删除，只有确实要原子替换前才做写前备份。
     let backup_path = backup_before_write(app, &path)?;
     crate::atomic::write_atomic(&path, out).map_err(|e| e.to_string())?;
@@ -620,6 +627,28 @@ mod tests {
             raw.pointer("/characters/pmc/Inventory/items").unwrap(),
             base.pointer("/characters/pmc/Inventory/items").unwrap()
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scav_noop_or_missing_target_returns_no_candidate_and_real_edit_is_pure() {
+        let (dir, db) = test_db();
+        let raw = scav_raw(vec![armor_item("ARMOR", "SpecialSlot1")], vec![]);
+        let before = raw.clone();
+        assert!(next_scav_value(&raw, &[], &db).unwrap().is_none());
+        assert!(next_scav_value(
+            &raw,
+            &[ScavOp::RemoveItems { ids: vec!["NO_SUCH_ITEM".into()] }],
+            &db
+        ).unwrap().is_none(), "未命中任何物品不应占备份");
+        let changed = next_scav_value(
+            &raw,
+            &[ScavOp::RemoveItems { ids: vec!["ARMOR".into()] }],
+            &db
+        ).unwrap().expect("真实删除应产生新候选");
+        assert!(!scav_items(&changed).iter().any(|it| it["_id"] == "ARMOR"));
+        assert_eq!(raw, before, "纯计算不修改调用方输入");
+        assert!(next_scav_value(&raw, &[move_op("NO_SUCH_ITEM", "SpecialSlot2")], &db).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -10,8 +10,11 @@
 //! - 同一字段多种合法形状同时兼容，写回形状仍由各业务模块按基线规则决定。
 
 pub(crate) mod identity;
+pub(crate) mod health_wire;
 pub(crate) mod item_grid;
 pub(crate) mod layout;
 pub(crate) mod preset_wire;
 pub(crate) mod quest_wire;
+pub(crate) mod scav_wire;
 pub(crate) mod skills_wire;
+pub(crate) mod traders_wire;

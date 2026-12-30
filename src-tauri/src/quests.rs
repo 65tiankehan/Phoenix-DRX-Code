@@ -67,6 +67,8 @@ pub struct QuestRow {
     pub reward_exp: i64,
     pub reward_standing: f64,
     pub reward_money: i64,
+    /// SPT 5 主线剧情任务：进度由服务端剧情章节/状态机推进，编辑器不得改状态或删除。
+    pub story: bool,
 }
 
 /// 任务页全量数据
@@ -121,6 +123,8 @@ struct QuestCtx {
     quest_conds: HashMap<String, Vec<String>>,
     /// qid → 奖励摘要（经验, 好感, 卢布）
     quest_rewards: HashMap<String, (i64, f64, i64)>,
+    /// SPT 5 主线剧情任务 qid（templates.quests[*].isStoryQuest / 服务端剧情状态）
+    story_quests: HashSet<String>,
 }
 
 /// 条件进度：(总数, 已完成数, 逐条完成标记)。archive 为空表示缺失任务（没进档，按 0 完成）
@@ -199,6 +203,11 @@ fn load_ctx(app: &AppHandle, language: &str) -> QuestCtx {
                     .to_string();
                 ctx.quest_conds.insert(qid.clone(), cond_ids_of(&t));
                 ctx.quest_rewards.insert(qid.clone(), reward_summary(&t));
+                if t.get("isStoryQuest").and_then(Value::as_bool) == Some(true)
+                    || t.get("sptStatus").is_some_and(|v| !v.is_null())
+                {
+                    ctx.story_quests.insert(qid.clone());
+                }
                 let name = embedded_quest_name(&t, &qid, &[language, "en"]);
                 if !name.is_empty() {
                     ctx.template_names.insert(qid.clone(), name);
@@ -452,6 +461,7 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
                 reward_exp,
                 reward_standing,
                 reward_money,
+                story: ctx.story_quests.contains(qid),
             });
         }
     }
@@ -479,7 +489,9 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
         .template_ids
         .iter()
         .filter(|qid| {
-            !present.contains(qid.as_str()) && !ctx.event_quests.contains(qid.as_str())
+            !present.contains(qid.as_str())
+                && !ctx.event_quests.contains(qid.as_str())
+                && !ctx.story_quests.contains(qid.as_str())
         })
         .cloned()
         .collect();
@@ -508,6 +520,7 @@ pub fn load_quests(app: &AppHandle, id: &str) -> Option<QuestsData> {
                 reward_exp,
                 reward_standing,
                 reward_money,
+                story: false,
             }
         })
         .collect();
@@ -579,12 +592,11 @@ fn save_quests_impl(
     if !is_safe_id(id) {
         return Err(format!("Invalid profile id: {}", id));
     }
+    crate::runtime_guard::ensure_spt_stopped()?;
     let dir = profiles_dir(app).ok_or_else(|| "未选择 SPT 服务器".to_string())?;
     let path = Path::new(&dir).join(format!("{}.json", id));
     let txt = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut raw: Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
-    let backup_path = backup_before_write(app, &path)?;
-
     // 助手路径：从本次读到的 raw 组装完整表，只把目标 qid 的状态改成 Success。
     // 其余 qid（含目标同名的重复条目）都保留，save 的核心差分不会把它们当“缺失”删掉。
     let merged = if merge_existing {
@@ -599,6 +611,26 @@ fn save_quests_impl(
     if let Some(pmc) = raw.pointer("/characters/pmc") {
         ctx.repeatable = repeatable_groups(pmc);
     }
+
+    // 剧情任务由官方剧情章节、变量门与对话流程共同推进。普通任务状态写入会绕过这些状态，
+    // 造成客户端不生效或卡住主线；这里拒绝任何修改或伪造，但允许随整表原样回传。
+    for row in rows {
+        if !ctx.story_quests.contains(&row.qid) {
+            continue;
+        }
+        let existing = raw
+            .pointer("/characters/pmc/Quests")
+            .and_then(Value::as_array)
+            .and_then(|list| list.iter().find(|entry| entry.get("qid").and_then(Value::as_str) == Some(row.qid.as_str())));
+        match existing {
+            None => return Err("该任务属于主线剧情，不能在这里新增，未写入任何改动。".into()),
+            Some(entry) if status_of(entry) != row.status => {
+                return Err("该任务属于主线剧情，进度由游戏剧情流程推进，不能在这里更改状态，未写入任何改动。".into())
+            }
+            Some(_) => {}
+        }
+    }
+    let backup_path = backup_before_write(app, &path)?;
 
     let wanted: HashMap<&str, &str> = rows
         .iter()
@@ -632,6 +664,9 @@ fn save_quests_impl(
             else {
                 continue;
             };
+            if ctx.story_quests.contains(&qid) {
+                continue;
+            }
             match wanted.get(qid.as_str()) {
                 None => {
                     remove.insert(qid);
@@ -682,6 +717,9 @@ fn save_quests_impl(
         });
         // 三轮：新增条目（Locked 起 + 目标状态计时）
         for row in rows {
+            if ctx.story_quests.contains(&row.qid) {
+                continue;
+            }
             if quests.iter().any(|e| {
                 e.get("qid").and_then(|v| v.as_str()) == Some(row.qid.as_str())
             }) {

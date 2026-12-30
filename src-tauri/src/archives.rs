@@ -95,6 +95,8 @@ pub struct PrestigeOverview {
     pub prestige_level: Option<i64>,
     /// 当前服务器 `templates/prestige.json` 的有效档位数；读不到时为 `None`。
     pub prestige_max: Option<i64>,
+    /// 旧版转生写坏的奖励解锁类型条数；读取时由编辑器备份后修复，不计入未知记录。
+    pub legacy_reward_entries: u32,
 }
 
 pub(crate) fn unsupported_prestige(version: String) -> PrestigeOverview {
@@ -107,6 +109,7 @@ pub(crate) fn unsupported_prestige(version: String) -> PrestigeOverview {
         unknown_records: 0,
         prestige_level: None,
         prestige_max: None,
+        legacy_reward_entries: 0,
     }
 }
 
@@ -167,6 +170,7 @@ pub fn prestige_overview(raw: &Value, prestige_max: Option<i64>) -> Result<Prest
         unknown_records,
         prestige_level,
         prestige_max: prestige_max.filter(|n| *n > 0),
+        legacy_reward_entries: crate::prestige_run::repairable_prestige_unlocks(raw) as u32,
     })
 }
 
